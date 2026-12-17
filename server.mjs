@@ -248,12 +248,16 @@ const server = http.createServer(async (req, res) => {
     const pathname = url.pathname;
 
     // Health check
-    if (req.method === 'GET' && pathname === '/healthz') {
+    if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/healthz') {
+      if (req.method === 'HEAD') {
+        res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+        return res.end();
+      }
       return sendJson(res, 200, { ok: true });
     }
 
     // Serve main HTML page
-    if (req.method === 'GET' && (pathname === '/' || pathname === '/index.html')) {
+    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/index.html')) {
       if (req.headers['if-none-match'] === htmlEtag) {
         res.writeHead(304, { ETag: htmlEtag, 'Cache-Control': 'no-cache' });
         return res.end();
@@ -269,11 +273,11 @@ const server = http.createServer(async (req, res) => {
         headers['Content-Encoding'] = 'gzip';
         headers['Content-Length'] = htmlGzipBuf.length;
         res.writeHead(200, headers);
-        return res.end(htmlGzipBuf);
+        return res.end(req.method === 'HEAD' ? undefined : htmlGzipBuf);
       }
       headers['Content-Length'] = htmlRawBuf.length;
       res.writeHead(200, headers);
-      return res.end(htmlRawBuf);
+      return res.end(req.method === 'HEAD' ? undefined : htmlRawBuf);
     }
 
     // GET /api/me
