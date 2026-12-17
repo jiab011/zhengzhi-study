@@ -1,0 +1,17 @@
+# Original study PDFs (not uploaded)
+*.pdf
+
+# Runtime SQLite database & local data
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Local / OS / editor artifacts
+.env
+.env.*
+*.log
+node_modules/
+.DS_Store
+Thumbs.db
+政治理论互动学习.html
