@@ -163,7 +163,7 @@ function getAuthUser(req) {
 }
 
 function emptyStudyState() {
-  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
+  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
 }
 
 function loadUserStudyState(userId) {
@@ -178,6 +178,7 @@ function loadUserStudyState(userId) {
         mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
         mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
         notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+        xhHighlights: parsed.xhHighlights && typeof parsed.xhHighlights === 'object' ? parsed.xhHighlights : {},
       },
       updatedAt: row.updated_at || 0,
     };
@@ -385,6 +386,7 @@ const server = http.createServer(async (req, res) => {
         mcqs: st.mcqs && typeof st.mcqs === 'object' ? st.mcqs : {},
         mcqMarks: st.mcqMarks && typeof st.mcqMarks === 'object' ? st.mcqMarks : {},
         notes: st.notes && typeof st.notes === 'object' ? st.notes : {},
+        xhHighlights: st.xhHighlights && typeof st.xhHighlights === 'object' ? st.xhHighlights : {},
       };
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
