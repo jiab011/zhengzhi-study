@@ -119,6 +119,51 @@
     const xhSegTextMap = new Map(); // segKey -> original plain text
     const allBlankIds = [];
 
+    // Strictly audited parallel blank groups (both syntactically symmetric AND semantically commutative).
+    // Ordered / directional / distinct-role blanks (e.g. 制度 vs 治理, 物质决定意识, 做大做好 vs 切好分好, 享乐主义 vs 奢靡之风) are strictly excluded.
+    const UNORDERED_BLANK_GROUPS = [
+      ['b-11', 'b-12'],                         // 同中国具体实际相结合、同中华优秀传统文化相结合
+      ['b-35', 'b-36'],                         // 实现社会主义现代化和中华民族伟大复兴
+      ['b-38', 'b-39', 'b-40', 'b-41', 'b-42'], // 经济/政治/文化/社会/生态文明建设（五位一体）
+      ['b-43', 'b-44', 'b-45'],                 // 全面深化改革/全面依法治国/全面从严治党（四个全面）
+      ['b-59', 'b-60'],                         // 世界观、方法论
+      ['b-85', 'b-86', 'b-87', 'b-88', 'b-89'], // 教育/科技/人才/文化/体育强国（不含健康中国）
+      ['b-101', 'b-102'],                       // 物质文明和精神文明相协调
+      ['b-120', 'b-121'],                       // 发展的出发点和落脚点
+      ['b-153', 'b-154'],                       // 巩固和发展公有制经济
+      ['b-155', 'b-156', 'b-157'],              // 鼓励、支持、引导非公有制经济发展
+      ['b-165', 'b-166'],                       // 处理好政府和市场的关系
+      ['b-198', 'b-199'],                       // 村民委员会、居民委员会
+      ['b-200', 'b-201', 'b-202', 'b-203', 'b-204', 'b-205'], // 过程/成果/程序/实质/直接/间接民主
+      ['b-306', 'b-307'],                       // 形式主义、官僚主义
+      ['b-365', 'b-366'],                       // 联系和发展的观点
+      ['b-373', 'b-374'],                       // 事物发展的源泉和动力
+      ['b-376', 'b-377'],                       // 矛盾的同一性和斗争性
+      ['b-399', 'b-400'],                       // 事物发展的形式和状态
+      ['b-407', 'b-408'],                       // 事物发展的方向和道路
+      ['b-413', 'b-414'],                       // 前进性和曲折性的统一
+      ['b-431', 'b-432'],                       // 政治法律思想、道德、艺术、宗教、哲学
+      ['b-435', 'b-436'],                       // 生产力和生产关系的矛盾
+      ['b-437', 'b-438'],                       // 经济基础和上层建筑的矛盾
+      ['b-443', 'b-444'],                       // 投资于物和投资于人紧密结合
+      ['b-450', 'b-451'],                       // 科技创新和产业创新深度融合
+      ['b-465', 'b-466'],                       // 逆周期和跨周期调节力度
+      ['b-537', 'b-538'],                       // 持续整治形式主义、官僚主义
+      ['b-575', 'b-576'],                       // 底线思维、极限思维
+      ['b-615', 'b-616'],                       // 全球发展倡议、...、全球治理倡议
+      ['b-637', 'b-638'],                       // 辩证唯物主义和历史唯物主义
+      ['b-655', 'b-656'],                       // 以人为本、向上向善理念
+      ['b-664', 'b-665'],                       // 互信、互利、平等、协商...
+      ['b-714', 'b-715'],                       // 立党为公、为民造福、科学决策、真抓实干
+      ['b-765', 'b-766'],                       // 以常见病、慢性病为重点
+      ['b-783', 'b-784'],                       // 习近平生态文明思想和习近平法治思想
+      ['b-828', 'b-829'],                       // 所有权、承包权、经营权分置
+    ];
+    const blankGroupMap = new Map();
+    for (const grp of UNORDERED_BLANK_GROUPS) {
+      for (const bid of grp) blankGroupMap.set(bid, grp);
+    }
+
     for (const part of DATA.parts) {
       for (const ch of part.chapters) {
         for (const u of ch.units) {
@@ -295,25 +340,87 @@
       return Math.min(26, Math.max(base, typed)).toFixed(1) + 'em';
     }
 
+    // ===== Unordered Parallel Blank Group Helpers =====
+    function getUnclaimedGroupAnswers(id) {
+      const grp = blankGroupMap.get(id);
+      const info = blankMap.get(id);
+      if (!grp || !info) return info ? [info.answer] : [];
+      const pool = grp.map(bid => blankMap.get(bid)?.answer).filter(Boolean);
+      for (const sib of grp) {
+        if (sib === id) continue;
+        const sst = state.blanks[sib];
+        if (!sst) continue;
+        if ((sst.graded && sst.ok) || sst.revealed) {
+          const claimed = sst.matchedAnswer || blankMap.get(sib)?.answer;
+          const idx = pool.findIndex(a => isAnswerEqual(a, claimed));
+          if (idx >= 0) pool.splice(idx, 1);
+        }
+      }
+      return pool.length > 0 ? pool : [info.answer];
+    }
+
+    function lcsSimilarity(aRaw, bRaw) {
+      const a = Array.from(normAnswer(aRaw));
+      const b = Array.from(normAnswer(bRaw));
+      if (!a.length || !b.length) return 0;
+      const m = a.length, n = b.length;
+      const dp = Array.from({ length: m + 1 }, () => new Int16Array(n + 1));
+      for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+          dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+        }
+      }
+      return dp[0][0] / Math.max(m, n);
+    }
+
+    function evaluateSingleBlank(id, val) {
+      const info = blankMap.get(id);
+      if (!info) return { ok: false, matchedAnswer: '' };
+      if (!blankGroupMap.has(id)) {
+        return { ok: isAnswerEqual(val, info.answer), matchedAnswer: info.answer };
+      }
+      const pool = getUnclaimedGroupAnswers(id);
+      if (pool.some(a => isAnswerEqual(a, info.answer)) && isAnswerEqual(val, info.answer)) {
+        return { ok: true, matchedAnswer: info.answer };
+      }
+      const exactHit = pool.find(a => isAnswerEqual(val, a));
+      if (exactHit) {
+        return { ok: true, matchedAnswer: exactHit };
+      }
+      let bestTarget = pool.includes(info.answer) ? info.answer : pool[0];
+      if (val && val.trim().length > 0) {
+        let bestScore = 0;
+        for (const cand of pool) {
+          const score = lcsSimilarity(val, cand);
+          if (score > bestScore) {
+            bestScore = score;
+            bestTarget = cand;
+          }
+        }
+      }
+      return { ok: false, matchedAnswer: bestTarget };
+    }
+
     function renderBlankInner(id) {
       const info = blankMap.get(id);
       const st = state.blanks[id];
+      const displayAns = st?.matchedAnswer || info.answer;
       if (st && st.revealed) {
         return '<span class="blank-graded is-revealed" data-blank-reedit="' + id + '" title="点击重新作答">' +
-          '<span class="blank-diff-line">' + esc(info.answer) + '</span>' +
+          '<span class="blank-diff-line">' + esc(displayAns) + '</span>' +
           '</span>';
       }
       if (st && st.graded) {
         if (st.ok) {
           return '<span class="blank-graded is-ok" data-blank-reedit="' + id + '" title="点击重新作答">' +
-            '<span class="blank-diff-line">' + esc(info.answer) + '<span class="d-check-ok">✓</span></span>' +
+            '<span class="blank-diff-line">' + esc(displayAns) + '<span class="d-check-ok">✓</span></span>' +
             '</span>';
         } else {
-          const diffHtml = buildInlineDiffHtml(st.val, info.answer);
+          const diffHtml = buildInlineDiffHtml(st.val, displayAns);
           const hasTyped = (st.val || '').trim().length > 0;
           return '<span class="blank-graded is-err" data-blank-reedit="' + id + '" title="点击重新作答">' +
             '<span class="blank-diff-line">' + diffHtml + '</span>' +
-            (hasTyped ? '<span class="blank-ans-pill">✓ ' + esc(info.answer) + '</span>' : '') +
+            (hasTyped ? '<span class="blank-ans-pill">✓ ' + esc(displayAns) + '</span>' : '') +
             '</span>';
         }
       }
@@ -850,8 +957,10 @@
       const info = blankMap.get(id);
       if (!info) return;
       const val = (currentVal !== undefined ? currentVal : (state.blanks[id]?.val || '')).trim();
-      const ok = isAnswerEqual(val, info.answer);
-      state.blanks[id] = { val, graded: true, ok };
+      const { ok, matchedAnswer } = evaluateSingleBlank(id, val);
+      state.blanks[id] = matchedAnswer && matchedAnswer !== info.answer
+        ? { val, graded: true, ok, matchedAnswer }
+        : { val, graded: true, ok };
       saveState();
       rerenderBlank(id);
       updateUnitStats(info.unitId);
@@ -1460,17 +1569,41 @@
       if (checkXh) {
         const uid = checkXh.dataset.unitCheckXh;
         const u = unitMap.get(uid);
+        const pendingIds = [];
         for (const b of u.blocks) {
           for (const seg of (b.segments || [])) {
             if (seg.type === 'blank') {
               const st = state.blanks[seg.id];
               if (st && (st.val || '').trim().length > 0 && !st.graded && !st.revealed) {
-                const ok = isAnswerEqual(st.val, seg.answer);
-                state.blanks[seg.id] = { val: st.val.trim(), graded: true, ok };
-                rerenderBlank(seg.id);
+                pendingIds.push(seg.id);
               }
             }
           }
+        }
+        // Pass 1: claim exact matches first (ensures unordered groups resolve cleanly regardless of fill order)
+        const remaining = [];
+        for (const bid of pendingIds) {
+          const val = (state.blanks[bid]?.val || '').trim();
+          const res = evaluateSingleBlank(bid, val);
+          if (res.ok) {
+            const info = blankMap.get(bid);
+            state.blanks[bid] = res.matchedAnswer !== info.answer
+              ? { val, graded: true, ok: true, matchedAnswer: res.matchedAnswer }
+              : { val, graded: true, ok: true };
+            rerenderBlank(bid);
+          } else {
+            remaining.push(bid);
+          }
+        }
+        // Pass 2: grade remaining non-exact blanks against remaining unclaimed answers
+        for (const bid of remaining) {
+          const val = (state.blanks[bid]?.val || '').trim();
+          const res = evaluateSingleBlank(bid, val);
+          const info = blankMap.get(bid);
+          state.blanks[bid] = res.matchedAnswer && res.matchedAnswer !== info.answer
+            ? { val, graded: true, ok: res.ok, matchedAnswer: res.matchedAnswer }
+            : { val, graded: true, ok: res.ok };
+          rerenderBlank(bid);
         }
         saveState(); updateUnitStats(uid); updateGlobalStats();
         return;
@@ -1485,7 +1618,11 @@
             if (seg.type === 'blank') {
               const cur = state.blanks[seg.id];
               if (cur && cur.graded && cur.ok) continue;
-              state.blanks[seg.id] = { val: cur?.val || '', graded: false, ok: false, revealed: true };
+              const pool = getUnclaimedGroupAnswers(seg.id);
+              const ans = pool.includes(seg.answer) ? seg.answer : (pool[0] || seg.answer);
+              state.blanks[seg.id] = ans !== seg.answer
+                ? { val: cur?.val || '', graded: false, ok: false, revealed: true, matchedAnswer: ans }
+                : { val: cur?.val || '', graded: false, ok: false, revealed: true };
               rerenderBlank(seg.id);
             }
           }
