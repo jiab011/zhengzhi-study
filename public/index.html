@@ -53,6 +53,7 @@
     --topbar-h: 58px;
     --font-sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
     --font-serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+    --font-note: "KaiTi", "STKaiti", "Kaiti SC", "BiauKai", "FangSong", "STFangsong", Georgia, serif;
   }
 
   * { box-sizing: border-box; }
@@ -637,6 +638,168 @@
     color: #B45309;
     margin-right: 6px;
   }
+
+  /* ===== 消化清单 Expansion Note Cards (Quoted “ ” Style + Distinct KaiTi Font) ===== */
+  .xh-block-wrap {
+    margin: 0;
+  }
+  .xh-block-wrap .xh-h3,
+  .xh-block-wrap .xh-h4,
+  .xh-block-wrap .xh-h5,
+  .xh-block-wrap p,
+  .xh-block-wrap .xh-callout {
+    user-select: text;
+  }
+  .xh-block-wrap ::selection {
+    background: #FEF08A;
+    color: #713F12;
+  }
+  .xh-notes-slot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .xh-notes-slot:not(:empty) {
+    margin: 6px 0 14px;
+  }
+  .xh-note-card {
+    position: relative;
+    background: linear-gradient(135deg, #FFFDF5 0%, #FAF4E4 100%);
+    border: 1px solid #E6D5AC;
+    border-left: 3.5px solid #C27803;
+    border-radius: 10px;
+    padding: 10px 36px 12px 36px;
+    box-shadow: 0 2px 8px rgba(180, 83, 9, 0.06);
+    animation: noteExpand 0.16s ease-out;
+  }
+  @keyframes noteExpand {
+    from { opacity: 0; transform: translateY(-4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .xh-note-card::before {
+    content: "“";
+    position: absolute;
+    left: 10px;
+    top: 2px;
+    font-family: Georgia, "Songti SC", serif;
+    font-size: 38px;
+    line-height: 1;
+    color: rgba(180, 83, 9, 0.28);
+    pointer-events: none;
+    user-select: none;
+  }
+  .xh-note-card::after {
+    content: "”";
+    position: absolute;
+    right: 12px;
+    bottom: -10px;
+    font-family: Georgia, "Songti SC", serif;
+    font-size: 38px;
+    line-height: 1;
+    color: rgba(180, 83, 9, 0.28);
+    pointer-events: none;
+    user-select: none;
+  }
+  .xh-note-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .xh-note-quote {
+    display: inline-block;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    font-weight: 600;
+    color: #92400E;
+    background: rgba(251, 191, 36, 0.22);
+    border: 1px solid rgba(217, 119, 6, 0.28);
+    padding: 1px 8px;
+    border-radius: 999px;
+    max-width: 78%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .xh-note-ops {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    opacity: 0.45;
+    transition: opacity 0.15s;
+    flex-shrink: 0;
+  }
+  .xh-note-card:hover .xh-note-ops,
+  .xh-note-ops:focus-within { opacity: 1; }
+  .xh-note-op {
+    border: none;
+    background: transparent;
+    color: #92400E;
+    font-size: 12px;
+    padding: 2px 6px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-family: var(--font-sans);
+  }
+  .xh-note-op:hover { background: rgba(180, 83, 9, 0.12); color: #78350F; }
+  .xh-note-op.del:hover { background: var(--red-soft); color: var(--red); }
+  .xh-note-body {
+    font-family: var(--font-note);
+    font-size: 16.5px;
+    line-height: 1.82;
+    color: #3E2C14;
+    white-space: pre-wrap;
+    word-break: break-word;
+    letter-spacing: 0.02em;
+  }
+
+  /* Floating Expansion Note Editor Popover */
+  .float-popover.xh-note-theme {
+    border-color: #C27803;
+    width: 372px;
+    padding: 10px 12px;
+  }
+  .xh-note-pop-target {
+    color: #92400E;
+    font-weight: 700;
+    background: #FEF3C7;
+    padding: 1px 7px;
+    border-radius: 4px;
+    max-width: 265px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: inline-block;
+  }
+  .pop-textarea {
+    width: 100%;
+    min-height: 82px;
+    max-height: 220px;
+    padding: 8px 10px;
+    border: 1.5px solid var(--border-strong);
+    border-radius: 8px;
+    font-family: var(--font-note);
+    font-size: 15.5px;
+    line-height: 1.65;
+    color: #3E2C14;
+    background: #FFFDF8;
+    resize: vertical;
+    outline: none;
+    display: block;
+  }
+  .pop-textarea:focus {
+    border-color: #C27803;
+    box-shadow: 0 0 0 3px rgba(194, 120, 3, 0.12);
+  }
+  .pop-note-foot {
+    margin-top: 7px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .pop-submit.amber-btn { background: #B45309; }
 
   /* Inline Blank Component */
   .blank-wrap {
@@ -1376,6 +1539,18 @@
   </div>
 </div>
 
+<!-- Floating Expansion Note Popover for 消化清单 -->
+<div class="float-popover xh-note-theme" id="xhNotePopover" role="dialog" aria-label="添加拓展笔记">
+  <div class="pop-head">
+    <span class="xh-note-pop-target" id="xhNotePopTarget"></span>
+    <button class="mini-btn" id="xhNotePopClose" type="button" style="height:22px;padding:0 6px;">Esc</button>
+  </div>
+  <textarea class="pop-textarea" id="xhNoteInput" aria-label="输入笔记内容"></textarea>
+  <div class="pop-note-foot">
+    <button class="pop-submit amber-btn" id="xhNoteSaveBtn" type="button">保存笔记 (Ctrl+Enter)</button>
+  </div>
+</div>
+
 <button class="fab-top" id="fabTop" title="回到顶部">↑</button>
 
 <!-- Login / Register Modal -->
@@ -1425,7 +1600,7 @@
   let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
 
   function emptyState() {
-    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {} };
+    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
   }
   function normalizeStateObj(parsed) {
     if (!parsed || typeof parsed !== 'object') return emptyState();
@@ -1434,6 +1609,7 @@
       pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
       mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
       mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
+      notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
     };
   }
   function getActiveStorageKey() {
@@ -1977,6 +2153,29 @@
     '</div>';
   }
 
+  // ===== Render 消化清单 Expansion Notes Below a Block =====
+  function renderNotesForBlock(blockKey) {
+    const list = state.notes?.[blockKey];
+    if (!list || list.length === 0) return '';
+    return list.map(n =>
+      '<div class="xh-note-card" data-note-id="' + esc(n.id) + '">' +
+        '<div class="xh-note-head">' +
+          '<span class="xh-note-quote" title="' + esc(n.quote) + '">✎ ' + esc(n.quote) + '</span>' +
+          '<span class="xh-note-ops">' +
+            '<button type="button" class="xh-note-op" data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '">编辑</button>' +
+            '<button type="button" class="xh-note-op del" data-note-del="' + esc(blockKey) + '|' + esc(n.id) + '">删除</button>' +
+          '</span>' +
+        '</div>' +
+        '<div class="xh-note-body">' + esc(n.content) + '</div>' +
+      '</div>'
+    ).join('');
+  }
+
+  function rerenderBlockNotes(blockKey) {
+    const slot = document.querySelector('[data-notes-for="' + blockKey + '"]');
+    if (slot) slot.innerHTML = renderNotesForBlock(blockKey);
+  }
+
   // ===== Initial Full Render (All 60 Units Top-to-Bottom) =====
   function renderAll() {
     const tocParts = [];
@@ -2007,18 +2206,25 @@
             '</a>'
           );
 
-          const xhHtml = u.blocks.map(b => {
+          const xhHtml = u.blocks.map((b, bi) => {
+            const blockKey = u.id + '-b-' + bi;
+            let mainEl = '';
             if (b.kind === 'callout') {
-              return '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span>' + esc(b.text) + '</div>';
+              mainEl = '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span>' + esc(b.text) + '</div>';
+            } else {
+              const inner = (b.segments || []).map(seg => {
+                if (seg.type === 'text') return esc(seg.text);
+                return '<span class="blank-wrap" data-blank-wrap="' + seg.id + '">' + renderBlankInner(seg.id) + '</span>';
+              }).join('');
+              if (b.kind === 'h3') mainEl = '<div class="xh-h3">' + inner + '</div>';
+              else if (b.kind === 'h4') mainEl = '<div class="xh-h4">' + inner + '</div>';
+              else if (b.kind === 'h5') mainEl = '<div class="xh-h5">' + inner + '</div>';
+              else mainEl = '<p>' + inner + '</p>';
             }
-            const inner = (b.segments || []).map(seg => {
-              if (seg.type === 'text') return esc(seg.text);
-              return '<span class="blank-wrap" data-blank-wrap="' + seg.id + '">' + renderBlankInner(seg.id) + '</span>';
-            }).join('');
-            if (b.kind === 'h3') return '<div class="xh-h3">' + inner + '</div>';
-            if (b.kind === 'h4') return '<div class="xh-h4">' + inner + '</div>';
-            if (b.kind === 'h5') return '<div class="xh-h5">' + inner + '</div>';
-            return '<p>' + inner + '</p>';
+            return '<div class="xh-block-wrap" data-xh-block="' + blockKey + '">' +
+              mainEl +
+              '<div class="xh-notes-slot" data-notes-for="' + blockKey + '">' + renderNotesForBlock(blockKey) + '</div>' +
+            '</div>';
           }).join('');
 
           const pkHtml = u.paikengGroups.map((g, gi) => {
@@ -2219,11 +2425,21 @@
   let activeMcqSel = null; // { mcqId, slotKey, start, end, orig }
   let justFinishedDragSelect = false;
 
+  // ===== Interaction 4: 消化清单 Expansion Notes Popover =====
+  const xhNotePopover = document.getElementById('xhNotePopover');
+  const xhNotePopTarget = document.getElementById('xhNotePopTarget');
+  const xhNoteInput = document.getElementById('xhNoteInput');
+  const xhNoteSaveBtn = document.getElementById('xhNoteSaveBtn');
+  const xhNotePopClose = document.getElementById('xhNotePopClose');
+  let activeXhNote = null; // { blockKey, quote, editId?: string }
+
   function closeAllPopovers() {
     pkPopover.classList.remove('show');
     mcqPopover.classList.remove('show');
+    xhNotePopover.classList.remove('show');
     activePkSel = null;
     activeMcqSel = null;
+    activeXhNote = null;
   }
 
   function positionPopover(popEl, rect) {
@@ -2516,6 +2732,27 @@
       mcqPopInput.value = '';
       positionPopover(mcqPopover, range.getBoundingClientRect());
       setTimeout(() => mcqPopInput.focus(), 10);
+      return;
+    }
+
+    // 3. Check 消化清单 block text -> drag-select to add expansion note directly below this block!
+    const xhBlockEl = e.target.closest('[data-xh-block]');
+    if (xhBlockEl && !e.target.closest('.xh-notes-slot') && !e.target.closest('input.blank-input')) {
+      // Ensure selection stays inside this block (and outside existing notes slot)
+      const notesSlot = xhBlockEl.querySelector('.xh-notes-slot');
+      if (notesSlot && (notesSlot.contains(range.startContainer) || notesSlot.contains(range.endContainer))) return;
+      if (!xhBlockEl.contains(range.startContainer) || !xhBlockEl.contains(range.endContainer)) return;
+
+      // Clean quote text (strip checkmark ✓ if selection crossed a graded blank)
+      const quote = selectedStr.replace(/✓/g, '').replace(/s+/g, ' ').trim();
+      if (!quote) return;
+
+      closeAllPopovers();
+      activeXhNote = { blockKey: xhBlockEl.dataset.xhBlock, quote, editId: null };
+      xhNotePopTarget.textContent = quote;
+      xhNoteInput.value = '';
+      positionPopover(xhNotePopover, range.getBoundingClientRect());
+      setTimeout(() => xhNoteInput.focus(), 10);
     }
   });
 
@@ -2547,6 +2784,44 @@
     }
   });
 
+  function saveXhNote() {
+    if (!activeXhNote) return;
+    const content = xhNoteInput.value.trim();
+    if (!content) { xhNoteInput.focus(); return; }
+    const { blockKey, quote, editId } = activeXhNote;
+    if (!state.notes) state.notes = {};
+    if (!state.notes[blockKey]) state.notes[blockKey] = [];
+    if (editId) {
+      const target = state.notes[blockKey].find(n => n.id === editId);
+      if (target) {
+        target.content = content;
+        target.updatedAt = Date.now();
+      }
+    } else {
+      state.notes[blockKey].push({
+        id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        quote,
+        content,
+        updatedAt: Date.now(),
+      });
+    }
+    saveState();
+    closeAllPopovers();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    rerenderBlockNotes(blockKey);
+  }
+
+  xhNoteSaveBtn.addEventListener('click', saveXhNote);
+  xhNotePopClose.addEventListener('click', closeAllPopovers);
+  xhNoteInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      saveXhNote();
+    } else if (e.key === 'Escape') {
+      closeAllPopovers();
+    }
+  });
+
   document.addEventListener('mousedown', (e) => {
     if (pkPopover.classList.contains('show') && !pkPopover.contains(e.target) && !e.target.closest('.pk-text')) {
       closeAllPopovers();
@@ -2554,10 +2829,42 @@
     if (mcqPopover.classList.contains('show') && !mcqPopover.contains(e.target) && !e.target.closest('[data-mcq-mark-target]')) {
       closeAllPopovers();
     }
+    if (xhNotePopover.classList.contains('show') && !xhNotePopover.contains(e.target) && !e.target.closest('[data-xh-block]')) {
+      closeAllPopovers();
+    }
   });
 
   // ===== Delegated Click Handler =====
   contentRoot.addEventListener('click', (e) => {
+    // -1. Edit or delete a 消化清单 expansion note
+    const noteEditBtn = e.target.closest('[data-note-edit]');
+    if (noteEditBtn) {
+      const [blockKey, noteId] = noteEditBtn.dataset.noteEdit.split('|');
+      const note = (state.notes?.[blockKey] || []).find(n => n.id === noteId);
+      if (note) {
+        closeAllPopovers();
+        activeXhNote = { blockKey, quote: note.quote, editId: noteId };
+        xhNotePopTarget.textContent = note.quote;
+        xhNoteInput.value = note.content;
+        positionPopover(xhNotePopover, noteEditBtn.getBoundingClientRect());
+        setTimeout(() => xhNoteInput.focus(), 10);
+      }
+      return;
+    }
+
+    const noteDelBtn = e.target.closest('[data-note-del]');
+    if (noteDelBtn) {
+      const [blockKey, noteId] = noteDelBtn.dataset.noteDel.split('|');
+      const list = state.notes?.[blockKey];
+      if (list) {
+        state.notes[blockKey] = list.filter(n => n.id !== noteId);
+        if (state.notes[blockKey].length === 0) delete state.notes[blockKey];
+        saveState();
+        rerenderBlockNotes(blockKey);
+      }
+      return;
+    }
+
     // 0. Click on personal MCQ mark -> remove that single mark!
     const rmMark = e.target.closest('[data-rm-mark]');
     if (rmMark) {
@@ -2575,9 +2882,11 @@
       return;
     }
 
-    // 1. Click on graded/revealed blank -> re-edit in black text
+    // 1. Click on graded/revealed blank -> re-edit in black text (ignore if user was drag-selecting for notes!)
     const reedit = e.target.closest('[data-blank-reedit]');
     if (reedit) {
+      if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+      if (xhNotePopover.classList.contains('show')) return;
       const id = reedit.dataset.blankReedit;
       const curVal = state.blanks[id]?.val || '';
       state.blanks[id] = { val: curVal, graded: false, ok: false };
@@ -2852,8 +3161,10 @@
 
   document.getElementById('btnResetAll').addEventListener('click', () => {
     const who = currentUser ? ('账号「' + currentUser.username + '」') : '当前游客';
-    if (!confirm('确定要清空' + who + '的所有挖空、排坑、选择题作答与个人标记吗？此操作无法撤销。')) return;
+    if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记会自动保留）')) return;
+    const preservedNotes = state.notes || {};
     state = emptyState();
+    state.notes = preservedNotes;
     if (!currentUser) {
       for (const lk of LEGACY_KEYS) { try { localStorage.removeItem(lk); } catch (e) {} }
     }

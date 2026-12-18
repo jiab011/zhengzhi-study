@@ -163,7 +163,7 @@ function getAuthUser(req) {
 }
 
 function emptyStudyState() {
-  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {} };
+  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
 }
 
 function loadUserStudyState(userId) {
@@ -177,6 +177,7 @@ function loadUserStudyState(userId) {
         pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
         mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
         mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
+        notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
       },
       updatedAt: row.updated_at || 0,
     };
@@ -383,6 +384,7 @@ const server = http.createServer(async (req, res) => {
         pk: st.pk && typeof st.pk === 'object' ? st.pk : {},
         mcqs: st.mcqs && typeof st.mcqs === 'object' ? st.mcqs : {},
         mcqMarks: st.mcqMarks && typeof st.mcqMarks === 'object' ? st.mcqMarks : {},
+        notes: st.notes && typeof st.notes === 'object' ? st.notes : {},
       };
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
