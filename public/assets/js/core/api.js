@@ -81,11 +81,25 @@
     });
   }
 
+  async function getModuleBlankOverrides(moduleId) {
+    return requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/blank-overrides');
+  }
+
+  async function putModuleBlankOverrides(moduleId, overrides, keepalive) {
+    return requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/blank-overrides', {
+      method: 'PUT',
+      keepalive: !!keepalive,
+      body: { overrides: overrides },
+    });
+  }
+
   global.ZZApi = {
     isOnline: isOnline,
     requestJson: requestJson,
     getModules: getModules,
     getModuleState: getModuleState,
     putModuleState: putModuleState,
+    getModuleBlankOverrides: getModuleBlankOverrides,
+    putModuleBlankOverrides: putModuleBlankOverrides,
   };
 })(typeof window !== 'undefined' ? window : globalThis);

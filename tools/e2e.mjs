@@ -172,6 +172,43 @@ async function accounts(db) {
     assert.deepEqual(await api(statePath), { state, updatedAt });
   }
   console.log('[PASS] Byte-identical migration with and without xhHighlights, bidirectional writes and field filtering');
+
+  // Shared global blank overrides API (public read, authenticated write, cross-account sharing, sanitization)
+  const overridesPath = '/api/modules/zhengzhi/blank-overrides';
+  const savedCookie = cookie;
+  cookie = '';
+  assert.deepEqual(await api(overridesPath), { overrides: { disabled: {}, added: {} }, updatedAt: 0, updatedBy: null });
+  await api(overridesPath, 'PUT', { overrides: { disabled: { 'b-58': true }, added: {} } }, 401);
+  cookie = savedCookie;
+  for (const method of ['GET', 'PUT']) await api('/api/modules/unknown/blank-overrides', method, undefined, 404);
+  await api(overridesPath, 'PUT', { overrides: [] }, 400);
+  const putOv = await api(overridesPath, 'PUT', {
+    overrides: {
+      disabled: { 'b-58': true, badKey: true, 'b-1': false },
+      added: {
+        'u-3-b-12': [
+          { start: 94, end: 98, answer: '社会革命' },
+          { start: 96, end: 99, answer: '重叠丢弃' },
+        ],
+        'invalid-key': [{ start: 0, end: 2, answer: '忽略' }],
+      },
+    },
+  });
+  const expectedOv = {
+    disabled: { 'b-58': true },
+    added: { 'u-3-b-12': [{ id: 'cb-u-3-b-12-94-98', start: 94, end: 98, answer: '社会革命' }] },
+  };
+  assert.equal(putOv.ok, true);
+  assert.deepEqual(putOv.overrides, expectedOv);
+  assert.equal(putOv.updatedBy, credentials.username);
+  assert.ok(putOv.updatedAt > 0);
+  // Guest (unauthenticated) and a second account both read the shared global overrides
+  cookie = '';
+  assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
+  await api('/api/register', 'POST', { username: '第二个用户', password: 'sample-456', confirmPassword: 'sample-456' }, 201);
+  assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
+  cookie = savedCookie;
+  console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
 }
 
 async function fixtures(tmp) {

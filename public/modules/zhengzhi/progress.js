@@ -3,7 +3,7 @@
  * Zero DOM access, zero side effects.
  *
  * Signature:
- *   window.ZZModuleProgress['zhengzhi'](state, moduleMeta?) =>
+ *   window.ZZModuleProgress['zhengzhi'](state, moduleMeta?, blankOverrides?) =>
  *     { done, total, parts: [{ key, label, done, total }] }
  */
 (function (global) {
@@ -26,16 +26,47 @@
     return DEFAULT_TOTALS[key];
   }
 
-  function summarizeZhengzhi(state, moduleMeta) {
+  function summarizeZhengzhi(state, moduleMeta, blankOverrides) {
     var st = state && typeof state === 'object' ? state : {};
     var blanksObj = st.blanks && typeof st.blanks === 'object' ? st.blanks : {};
     var pkObj = st.pk && typeof st.pk === 'object' ? st.pk : {};
     var mcqsObj = st.mcqs && typeof st.mcqs === 'object' ? st.mcqs : {};
 
+    var disabledMap = blankOverrides && blankOverrides.disabled && typeof blankOverrides.disabled === 'object'
+      ? blankOverrides.disabled
+      : {};
+    var addedMap = blankOverrides && blankOverrides.added && typeof blankOverrides.added === 'object'
+      ? blankOverrides.added
+      : {};
+
+    var disabledCount = 0;
+    var disabledKeys = Object.keys(disabledMap);
+    for (var d = 0; d < disabledKeys.length; d++) {
+      if (disabledMap[disabledKeys[d]] === true) disabledCount++;
+    }
+
+    var addedSet = {};
+    var addedCount = 0;
+    var addedBlocks = Object.keys(addedMap);
+    for (var a = 0; a < addedBlocks.length; a++) {
+      var arr = addedMap[addedBlocks[a]];
+      if (!Array.isArray(arr)) continue;
+      for (var ai = 0; ai < arr.length; ai++) {
+        var item = arr[ai];
+        if (item && typeof item.id === 'string' && !addedSet[item.id]) {
+          addedSet[item.id] = true;
+          addedCount++;
+        }
+      }
+    }
+
     var blanksDone = 0;
     var blankKeys = Object.keys(blanksObj);
     for (var i = 0; i < blankKeys.length; i++) {
-      var b = blanksObj[blankKeys[i]];
+      var bk = blankKeys[i];
+      if (disabledMap[bk] === true) continue;
+      if (bk.indexOf('cb-') === 0 && !addedSet[bk]) continue;
+      var b = blanksObj[bk];
       if (b && b.graded && b.ok) blanksDone++;
     }
 
@@ -53,7 +84,8 @@
       if (m && m.ok) mcqsDone++;
     }
 
-    var blanksTotal = resolveTotal(moduleMeta, 'blanks');
+    var baseBlanksTotal = resolveTotal(moduleMeta, 'blanks');
+    var blanksTotal = Math.max(0, baseBlanksTotal - disabledCount + addedCount);
     var pkTotal = resolveTotal(moduleMeta, 'pk');
     var mcqsTotal = resolveTotal(moduleMeta, 'mcqs');
 

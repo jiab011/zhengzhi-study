@@ -5,8 +5,88 @@
   const LEGACY_KEYS = ['zhengzhi_lilun_study_v2', 'zhengzhi_lilun_study_v1'];
   const LOCAL_USERS_KEY = 'zhengzhi_lilun_local_users_v1';
   const LOCAL_CUR_USER_KEY = 'zhengzhi_lilun_local_cur_user_v1';
+  const SHARED_OVERRIDES_CACHE_KEY = 'zz_shared_blank_overrides_v1';
   const IS_ONLINE = location.protocol === 'http:' || location.protocol === 'https:';
   let DATA = null;
+
+  function emptyBlankOverrides() {
+    return { disabled: {}, added: {} };
+  }
+
+  function normalizeBlankOverridesObj(raw) {
+    const clean = emptyBlankOverrides();
+    if (!raw || typeof raw !== 'object') return clean;
+    if (raw.disabled && typeof raw.disabled === 'object' && !Array.isArray(raw.disabled)) {
+      for (const [k, v] of Object.entries(raw.disabled)) {
+        if (v === true && /^b-\d+$/.test(k)) clean.disabled[k] = true;
+      }
+    }
+    if (raw.added && typeof raw.added === 'object' && !Array.isArray(raw.added)) {
+      for (const [blockKey, list] of Object.entries(raw.added)) {
+        if (!/^u-\d+-b-\d+$/.test(blockKey) || !Array.isArray(list)) continue;
+        const seen = new Set();
+        const items = [];
+        for (const item of list) {
+          if (!item || typeof item !== 'object') continue;
+          const start = Number(item.start);
+          const end = Number(item.end);
+          if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end - start > 80) continue;
+          const id = 'cb-' + blockKey + '-' + start + '-' + end;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          const answer = typeof item.answer === 'string' ? item.answer.slice(0, 80) : '';
+          items.push({ id, start, end, answer });
+        }
+        items.sort((a, b) => a.start - b.start);
+        const nonOverlap = [];
+        let lastEnd = -1;
+        for (const it of items) {
+          if (it.start < lastEnd) continue;
+          nonOverlap.push(it);
+          lastEnd = it.end;
+        }
+        if (nonOverlap.length > 0) clean.added[blockKey] = nonOverlap;
+      }
+    }
+    return clean;
+  }
+
+  function loadOverridesLocalCache() {
+    try {
+      const raw = localStorage.getItem(SHARED_OVERRIDES_CACHE_KEY);
+      if (raw) return normalizeBlankOverridesObj(JSON.parse(raw));
+    } catch (e) {}
+    return emptyBlankOverrides();
+  }
+
+  function saveOverridesLocalCache(ov) {
+    try { localStorage.setItem(SHARED_OVERRIDES_CACHE_KEY, JSON.stringify(ov)); } catch (e) {}
+  }
+
+  let blankOverrides = loadOverridesLocalCache();
+  let overridesSyncStatus = IS_ONLINE ? 'ok' : 'local'; // 'ok' | 'saving' | 'err' | 'local'
+  let overridesSaveTimer = null;
+  let overridesDirty = false;
+  let overridesSaving = false;
+
+  async function loadBlankOverridesInitial() {
+    if (!IS_ONLINE) return loadOverridesLocalCache();
+    try {
+      const resp = window.__ZZ_OVERRIDES_PROMISE__
+        ? await window.__ZZ_OVERRIDES_PROMISE__
+        : await fetch('/api/modules/zhengzhi/blank-overrides', { credentials: 'same-origin', cache: 'no-store' });
+      window.__ZZ_OVERRIDES_PROMISE__ = null;
+      if (resp && resp.ok) {
+        const json = await resp.json();
+        if (json && json.overrides) {
+          const clean = normalizeBlankOverridesObj(json.overrides);
+          saveOverridesLocalCache(clean);
+          return clean;
+        }
+      }
+    } catch (e) {}
+    return loadOverridesLocalCache();
+  }
 
   async function loadData() {
     if (location.protocol === 'file:') {
@@ -105,19 +185,93 @@
     }
   }
 
-  window.addEventListener('pagehide', () => flushCloudSync(true));
+  let toastTimer = null;
+  function showToast(msg, durationMs) {
+    const el = document.getElementById('zzToast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), durationMs || 2200);
+  }
+
+  function updateEditRibbonSyncBadges() {
+    const label = overridesSyncStatus === 'saving'
+      ? '同步中…'
+      : (overridesSyncStatus === 'err'
+          ? '同步失败'
+          : (overridesSyncStatus === 'local' ? '本地离线缓存' : '已同步至全局'));
+    const cls = 'be-ribbon-sync' + (overridesSyncStatus !== 'ok' ? (' is-' + overridesSyncStatus) : '');
+    document.querySelectorAll('.be-ribbon-sync').forEach(el => {
+      el.className = cls;
+      el.textContent = label;
+    });
+  }
+
+  function flushBlankOverridesSync(keepalive, onAuthExpired) {
+    if (!IS_ONLINE || !overridesDirty) return;
+    if (overridesSaving && !keepalive) return;
+    overridesDirty = false;
+    overridesSaving = true;
+    overridesSyncStatus = 'saving';
+    updateEditRibbonSyncBadges();
+    const payload = JSON.stringify({ overrides: blankOverrides });
+    fetch('/api/modules/zhengzhi/blank-overrides', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      keepalive: !!keepalive,
+      body: payload,
+    }).then(async (r) => {
+      overridesSaving = false;
+      if (r.ok) {
+        overridesSyncStatus = 'ok';
+        updateEditRibbonSyncBadges();
+        if (overridesDirty) flushBlankOverridesSync(false, onAuthExpired);
+      } else if (r.status === 401) {
+        overridesSyncStatus = 'err';
+        updateEditRibbonSyncBadges();
+        showToast('登录状态已失效，请重新登录后保存全局挖空', 3000);
+        if (typeof onAuthExpired === 'function') onAuthExpired();
+      } else {
+        overridesSyncStatus = 'err';
+        updateEditRibbonSyncBadges();
+        showToast('全局挖空同步失败，请稍后重试', 2600);
+      }
+    }).catch(() => {
+      overridesSaving = false;
+      overridesSyncStatus = 'err';
+      updateEditRibbonSyncBadges();
+      showToast('网络异常，全局挖空暂未同步', 2600);
+    });
+  }
+
+  window.addEventListener('pagehide', () => {
+    flushCloudSync(true);
+    flushBlankOverridesSync(true);
+  });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'hidden') flushCloudSync(true);
+    if (document.visibilityState === 'hidden') {
+      flushCloudSync(true);
+      flushBlankOverridesSync(true);
+    }
   });
 
-  async function boot(data) {
+  async function boot(data, initialOverrides) {
     DATA = data;
-    const blankMap = new Map();
+    blankOverrides = normalizeBlankOverridesObj(initialOverrides);
+    const origBlankMap = new Map();
+    const blankMap = new Map(); // active blanks only (enabled originals + added custom blanks)
     const pkMap = new Map();
     const mcqMap = new Map();
     const unitMap = new Map();
+    const blockMetaMap = new Map(); // blockKey -> { blockKey, unitId, kind, label, fullText, parts }
+    const unitBlockKeysMap = new Map(); // unitId -> [blockKey, ...]
+    const unitOrigBlanksMap = new Map(); // unitId -> [origBlankId, ...]
+    const unitActiveBlanksMap = new Map(); // unitId -> [activeBlankId, ...]
     const xhSegTextMap = new Map(); // segKey -> original plain text
-    const allBlankIds = [];
+    let allBlankIds = [];
+    const editingBlankUnits = new Set();
 
     // Strictly audited parallel blank groups (both syntactically symmetric AND semantically commutative).
     // Ordered / directional / distinct-role blanks (e.g. 制度 vs 治理, 物质决定意识, 做大做好 vs 切好分好, 享乐主义 vs 奢靡之风) are strictly excluded.
@@ -168,21 +322,73 @@
       for (const ch of part.chapters) {
         for (const u of ch.units) {
           unitMap.set(u.id, u);
+          const uBlockKeys = [];
+          const uOrigBlanks = [];
           u.blocks.forEach((b, bi) => {
             const blockKey = u.id + '-b-' + bi;
+            uBlockKeys.push(blockKey);
+            let fullText = '';
+            const parts = [];
             if (b.kind === 'callout') {
-              xhSegTextMap.set(blockKey + '|c', b.text);
+              const txt = b.text || '';
+              const segKey = blockKey + '|c';
+              xhSegTextMap.set(segKey, txt);
+              fullText = txt;
+              parts.push({ type: 'text', segKey, start: 0, end: txt.length, text: txt });
             } else if (b.segments) {
+              let pos = 0;
               b.segments.forEach((seg, si) => {
                 if (seg.type === 'blank') {
-                  blankMap.set(seg.id, { answer: seg.answer, unitId: u.id, underscores: seg.underscores });
-                  allBlankIds.push(seg.id);
+                  const ans = seg.answer || '';
+                  const segKey = blockKey + '|o-' + seg.id;
+                  const start = pos;
+                  const end = pos + ans.length;
+                  xhSegTextMap.set(segKey, ans);
+                  origBlankMap.set(seg.id, {
+                    id: seg.id,
+                    answer: ans,
+                    unitId: u.id,
+                    blockKey,
+                    start,
+                    end,
+                    underscores: seg.underscores,
+                  });
+                  uOrigBlanks.push(seg.id);
+                  parts.push({
+                    type: 'blank',
+                    id: seg.id,
+                    segKey,
+                    start,
+                    end,
+                    text: ans,
+                    answer: ans,
+                    underscores: seg.underscores,
+                  });
+                  fullText += ans;
+                  pos = end;
                 } else if (seg.type === 'text') {
-                  xhSegTextMap.set(blockKey + '|' + si, seg.text);
+                  const txt = seg.text || '';
+                  const segKey = blockKey + '|' + si;
+                  const start = pos;
+                  const end = pos + txt.length;
+                  xhSegTextMap.set(segKey, txt);
+                  parts.push({ type: 'text', segKey, start, end, text: txt });
+                  fullText += txt;
+                  pos = end;
                 }
               });
             }
+            blockMetaMap.set(blockKey, {
+              blockKey,
+              unitId: u.id,
+              kind: b.kind,
+              label: b.label || '',
+              fullText,
+              parts,
+            });
           });
+          unitBlockKeysMap.set(u.id, uBlockKeys);
+          unitOrigBlanksMap.set(u.id, uOrigBlanks);
           u.paikengGroups.forEach((g, gi) => {
             g.items.forEach((it, ii) => {
               const key = u.id + '-pk-' + gi + '-' + ii;
@@ -195,6 +401,82 @@
         }
       }
     }
+
+    function isOrigBlankDisabled(id) {
+      return !!(blankOverrides.disabled && blankOverrides.disabled[id]);
+    }
+
+    function getBlockActiveBlanks(blockKey) {
+      const meta = blockMetaMap.get(blockKey);
+      if (!meta) return [];
+      const activeOrig = [];
+      for (const p of meta.parts) {
+        if (p.type === 'blank' && !isOrigBlankDisabled(p.id)) {
+          activeOrig.push({
+            id: p.id,
+            start: p.start,
+            end: p.end,
+            answer: p.answer,
+            unitId: meta.unitId,
+            blockKey,
+            isCustom: false,
+          });
+        }
+      }
+      const addedList = blankOverrides.added?.[blockKey] || [];
+      const activeCustom = [];
+      for (const item of addedList) {
+        if (item.start < 0 || item.end <= item.start || item.end > meta.fullText.length) continue;
+        const overlapsOrig = activeOrig.some(ob => ob.start < item.end && ob.end > item.start);
+        if (overlapsOrig) continue;
+        const overlapsCustom = activeCustom.some(cb => cb.start < item.end && cb.end > item.start);
+        if (overlapsCustom) continue;
+        activeCustom.push({
+          id: item.id,
+          start: item.start,
+          end: item.end,
+          answer: meta.fullText.slice(item.start, item.end),
+          unitId: meta.unitId,
+          blockKey,
+          isCustom: true,
+        });
+      }
+      return activeOrig.concat(activeCustom).sort((a, b) => a.start - b.start);
+    }
+
+    function rebuildActiveBlanks() {
+      blankMap.clear();
+      allBlankIds = [];
+      unitActiveBlanksMap.clear();
+      for (const part of DATA.parts) {
+        for (const ch of part.chapters) {
+          for (const u of ch.units) {
+            const uActive = [];
+            for (const blockKey of (unitBlockKeysMap.get(u.id) || [])) {
+              const actives = getBlockActiveBlanks(blockKey);
+              for (const ab of actives) {
+                blankMap.set(ab.id, ab);
+                allBlankIds.push(ab.id);
+                uActive.push(ab.id);
+              }
+            }
+            unitActiveBlanksMap.set(u.id, uActive);
+          }
+        }
+      }
+    }
+
+    function unitHasBlankOverrides(uid) {
+      for (const bid of (unitOrigBlanksMap.get(uid) || [])) {
+        if (isOrigBlankDisabled(bid)) return true;
+      }
+      for (const bk of (unitBlockKeysMap.get(uid) || [])) {
+        if (blankOverrides.added?.[bk]?.length > 0) return true;
+      }
+      return false;
+    }
+
+    rebuildActiveBlanks();
 
     function esc(s) {
       return String(s)
@@ -345,8 +627,10 @@
       const grp = blankGroupMap.get(id);
       const info = blankMap.get(id);
       if (!grp || !info) return info ? [info.answer] : [];
-      const pool = grp.map(bid => blankMap.get(bid)?.answer).filter(Boolean);
-      for (const sib of grp) {
+      const activeGrp = grp.filter(bid => blankMap.has(bid));
+      if (activeGrp.length <= 1) return [info.answer];
+      const pool = activeGrp.map(bid => blankMap.get(bid)?.answer).filter(Boolean);
+      for (const sib of activeGrp) {
         if (sib === id) continue;
         const sst = state.blanks[sib];
         if (!sst) continue;
@@ -720,28 +1004,155 @@
       return merged;
     }
 
-    function renderXhSegInner(segKey) {
-      const text = xhSegTextMap.get(segKey) || '';
+    function renderXhSliceWithHl(segKey, fullSegText, sliceStart, sliceEnd) {
       const ranges = state.xhHighlights?.[segKey];
-      if (!ranges || ranges.length === 0) return esc(text);
+      if (!ranges || ranges.length === 0) return esc(fullSegText.slice(sliceStart, sliceEnd));
       const sorted = mergeHighlightRanges(ranges);
-      let out = '', pos = 0;
+      let out = '', pos = sliceStart;
       sorted.forEach((r, idx) => {
-        const s = Math.max(pos, Math.min(text.length, r.start));
-        const e = Math.max(s, Math.min(text.length, r.end));
-        if (s > pos) out += esc(text.slice(pos, s));
-        if (e > s) {
-          out += '<span class="xh-hl" data-rm-xh-hl="' + esc(segKey) + '|' + idx + '" title="点击取消重点高亮">' + esc(text.slice(s, e)) + '</span>';
+        const hs = Math.max(pos, Math.min(sliceEnd, r.start));
+        const he = Math.max(hs, Math.min(sliceEnd, r.end));
+        if (hs > pos) out += esc(fullSegText.slice(pos, hs));
+        if (he > hs) {
+          out += '<span class="xh-hl" data-rm-xh-hl="' + esc(segKey) + '|' + idx + '" title="点击取消重点高亮">' + esc(fullSegText.slice(hs, he)) + '</span>';
         }
-        pos = e;
+        pos = he;
       });
-      if (pos < text.length) out += esc(text.slice(pos));
+      if (pos < sliceEnd) out += esc(fullSegText.slice(pos, sliceEnd));
       return out;
     }
 
-    function rerenderXhSeg(segKey) {
-      const el = document.querySelector('[data-xh-seg="' + segKey + '"]');
-      if (el) el.innerHTML = renderXhSegInner(segKey);
+    function renderPlainGap(meta, gapStart, gapEnd) {
+      let out = '';
+      for (const p of meta.parts) {
+        const s = Math.max(gapStart, p.start);
+        const e = Math.min(gapEnd, p.end);
+        if (e <= s) continue;
+        const localS = s - p.start;
+        const localE = e - p.start;
+        out += '<span class="xh-txt" data-xh-seg="' + esc(p.segKey) + '" data-seg-base="' + localS + '">' +
+          renderXhSliceWithHl(p.segKey, p.text, localS, localE) +
+        '</span>';
+      }
+      return out;
+    }
+
+    function renderXhBlockMainHtml(blockKey, isEditMode) {
+      const meta = blockMetaMap.get(blockKey);
+      if (!meta) return '';
+      let contentInner = '';
+      if (isEditMode) {
+        const active = getBlockActiveBlanks(blockKey);
+        const chips = active.map(ab => ({
+          kind: ab.isCustom ? 'custom' : 'orig',
+          id: ab.id,
+          start: ab.start,
+          end: ab.end,
+          text: ab.answer,
+        }));
+        for (const p of meta.parts) {
+          if (p.type === 'blank' && isOrigBlankDisabled(p.id)) {
+            const covered = active.some(ab => ab.start < p.end && ab.end > p.start);
+            if (!covered) {
+              chips.push({ kind: 'disabled', id: p.id, start: p.start, end: p.end, text: p.answer });
+            }
+          }
+        }
+        chips.sort((a, b) => a.start - b.start);
+        let pos = 0;
+        for (const ch of chips) {
+          if (ch.start > pos) contentInner += esc(meta.fullText.slice(pos, ch.start));
+          if (ch.kind === 'orig') {
+            contentInner += '<span class="be-chip be-orig"><span class="be-text">' + esc(ch.text) + '</span>' +
+              '<button type="button" class="be-btn be-del" data-be-disable="' + esc(ch.id) + '" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>';
+          } else if (ch.kind === 'custom') {
+            contentInner += '<span class="be-chip be-custom"><span class="be-text">' + esc(ch.text) + '</span>' +
+              '<button type="button" class="be-btn be-del" data-be-remove="' + esc(blockKey) + '|' + esc(ch.id) + '" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>';
+          } else {
+            contentInner += '<span class="be-chip be-disabled"><span class="be-text">' + esc(ch.text) + '</span>' +
+              '<button type="button" class="be-btn be-add" data-be-restore="' + esc(ch.id) + '" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
+          }
+          pos = ch.end;
+        }
+        if (pos < meta.fullText.length) contentInner += esc(meta.fullText.slice(pos));
+      } else {
+        const active = getBlockActiveBlanks(blockKey);
+        let pos = 0;
+        for (const ab of active) {
+          if (ab.start > pos) contentInner += renderPlainGap(meta, pos, ab.start);
+          contentInner += '<span class="blank-wrap" data-blank-wrap="' + esc(ab.id) + '">' + renderBlankInner(ab.id) + '</span>';
+          pos = ab.end;
+        }
+        if (pos < meta.fullText.length) contentInner += renderPlainGap(meta, pos, meta.fullText.length);
+      }
+
+      const wrappedContent = '<span class="xh-block-content" data-xh-content="' + esc(blockKey) + '">' + contentInner + '</span>';
+      const mainAttr = ' data-xh-block-main="' + esc(blockKey) + '"';
+      if (meta.kind === 'callout') {
+        return '<div class="xh-callout"' + mainAttr + '><span class="xh-callout-badge">【' + esc(meta.label) + '】</span>' + wrappedContent + '</div>';
+      }
+      if (meta.kind === 'h3') return '<div class="xh-h3"' + mainAttr + '>' + wrappedContent + '</div>';
+      if (meta.kind === 'h4') return '<div class="xh-h4"' + mainAttr + '>' + wrappedContent + '</div>';
+      if (meta.kind === 'h5') return '<div class="xh-h5"' + mainAttr + '>' + wrappedContent + '</div>';
+      return '<p' + mainAttr + '>' + wrappedContent + '</p>';
+    }
+
+    function renderXhBlockWrapHtml(blockKey, isEditMode) {
+      return '<div class="xh-block-wrap" data-xh-block="' + esc(blockKey) + '">' +
+        renderXhBlockMainHtml(blockKey, isEditMode) +
+        '<div class="xh-notes-slot" data-notes-for="' + esc(blockKey) + '">' + renderNotesForBlock(blockKey) + '</div>' +
+      '</div>';
+    }
+
+    function renderUnitXhHeaderActionsHtml(uid) {
+      const isEditing = editingBlankUnits.has(uid);
+      const hasOv = unitHasBlankOverrides(uid);
+      if (isEditing) {
+        return (hasOv ? '<button type="button" class="mini-btn be-reset-btn" data-unit-reset-overrides="' + esc(uid) + '">恢复本节默认</button>' : '') +
+          '<button type="button" class="mini-btn be-done-btn" data-unit-edit-blanks="' + esc(uid) + '">完成调整</button>';
+      }
+      return '<button type="button" class="mini-btn primary" data-unit-check-xh="' + esc(uid) + '">核对已填</button>' +
+        '<button type="button" class="mini-btn" data-unit-reveal-xh="' + esc(uid) + '">显示全部答案</button>' +
+        '<button type="button" class="mini-btn" data-unit-reset-xh="' + esc(uid) + '">清空本节</button>' +
+        '<button type="button" class="mini-btn be-toggle-btn' + (hasOv ? ' has-overrides' : '') + '" data-unit-edit-blanks="' + esc(uid) + '" title="自定义增删本节挖空（全局共享）">调挖空</button>';
+    }
+
+    function renderUnitXhSectionInnerHtml(uid) {
+      const isEditing = editingBlankUnits.has(uid);
+      const blockKeys = unitBlockKeysMap.get(uid) || [];
+      let ribbonHtml = '';
+      if (isEditing) {
+        const syncLabel = overridesSyncStatus === 'saving'
+          ? '同步中…'
+          : (overridesSyncStatus === 'err'
+              ? '同步失败'
+              : (overridesSyncStatus === 'local' ? '本地离线缓存' : '已同步至全局'));
+        const syncCls = 'be-ribbon-sync' + (overridesSyncStatus !== 'ok' ? (' is-' + overridesSyncStatus) : '');
+        ribbonHtml = '<div class="be-ribbon">' +
+          '<span>调挖空模式：点 <b>×</b> 取消/删除挖空 · 点 <b>+</b> 恢复原挖空 · 拖选正文立即设为新挖空</span>' +
+          '<span class="' + syncCls + '">' + syncLabel + '</span>' +
+        '</div>';
+      }
+      return ribbonHtml + '<div class="xh-body">' +
+        blockKeys.map(bk => renderXhBlockWrapHtml(bk, isEditing)).join('') +
+      '</div>';
+    }
+
+    function rerenderXhBlock(blockKey) {
+      const meta = blockMetaMap.get(blockKey);
+      if (!meta) return;
+      const el = document.querySelector('[data-xh-block-main="' + blockKey + '"]');
+      if (el) el.outerHTML = renderXhBlockMainHtml(blockKey, editingBlankUnits.has(meta.unitId));
+    }
+
+    function rerenderUnitXh(uid) {
+      const card = document.querySelector('.unit-card[data-unit-id="' + uid + '"]');
+      if (!card) return;
+      card.classList.toggle('is-editing-blanks', editingBlankUnits.has(uid));
+      const actionsEl = card.querySelector('.xh-header-actions');
+      if (actionsEl) actionsEl.innerHTML = renderUnitXhHeaderActionsHtml(uid);
+      const secEl = card.querySelector('.xh-section');
+      if (secEl) secEl.innerHTML = renderUnitXhSectionInnerHtml(uid);
     }
 
     // ===== Render 消化清单 Expansion Notes Below a Block =====
@@ -797,30 +1208,9 @@
               '</a>'
             );
 
-            const xhHtml = u.blocks.map((b, bi) => {
-              const blockKey = u.id + '-b-' + bi;
-              let mainEl = '';
-              if (b.kind === 'callout') {
-                const segKey = blockKey + '|c';
-                mainEl = '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span><span class="xh-txt" data-xh-seg="' + segKey + '">' + renderXhSegInner(segKey) + '</span></div>';
-              } else {
-                const inner = (b.segments || []).map((seg, si) => {
-                  if (seg.type === 'text') {
-                    const segKey = blockKey + '|' + si;
-                    return '<span class="xh-txt" data-xh-seg="' + segKey + '">' + renderXhSegInner(segKey) + '</span>';
-                  }
-                  return '<span class="blank-wrap" data-blank-wrap="' + seg.id + '">' + renderBlankInner(seg.id) + '</span>';
-                }).join('');
-                if (b.kind === 'h3') mainEl = '<div class="xh-h3">' + inner + '</div>';
-                else if (b.kind === 'h4') mainEl = '<div class="xh-h4">' + inner + '</div>';
-                else if (b.kind === 'h5') mainEl = '<div class="xh-h5">' + inner + '</div>';
-                else mainEl = '<p>' + inner + '</p>';
-              }
-              return '<div class="xh-block-wrap" data-xh-block="' + blockKey + '">' +
-                mainEl +
-                '<div class="xh-notes-slot" data-notes-for="' + blockKey + '">' + renderNotesForBlock(blockKey) + '</div>' +
-              '</div>';
-            }).join('');
+            const xhSectionInner = renderUnitXhSectionInnerHtml(u.id);
+            const xhHeaderActions = renderUnitXhHeaderActionsHtml(u.id);
+            const editCardCls = editingBlankUnits.has(u.id) ? ' is-editing-blanks' : '';
 
             const pkHtml = u.paikengGroups.map((g, gi) => {
               const gTitle = u.paikengGroups.length > 1 ? '<div class="pk-group-title">' + esc(g.title) + '</div>' : '';
@@ -834,21 +1224,19 @@
               u.blocks.map(b => b.text || (b.segments || []).map(s => s.type === 'blank' ? s.answer : s.text).join('')).join(' ')).toLowerCase();
 
             contentChunks.push(
-              '<article class="unit-card" id="' + u.id + '" data-unit-id="' + u.id + '" data-search="' + esc(searchBlob) + '">' +
+              '<article class="unit-card' + editCardCls + '" id="' + u.id + '" data-unit-id="' + u.id + '" data-search="' + esc(searchBlob) + '">' +
                 '<header class="unit-header">' +
                   '<div class="unit-title-wrap">' +
                     (u.badge ? '<span class="unit-badge">' + esc(u.badge) + '</span>' : '') +
                     '<h3 class="unit-title">' + esc(u.title) + '</h3>' +
                   '</div>' +
                   '<div class="sub-actions xh-header-actions">' +
-                    '<button type="button" class="mini-btn primary" data-unit-check-xh="' + u.id + '">核对已填</button>' +
-                    '<button type="button" class="mini-btn" data-unit-reveal-xh="' + u.id + '">显示全部答案</button>' +
-                    '<button type="button" class="mini-btn" data-unit-reset-xh="' + u.id + '">清空本节</button>' +
+                    xhHeaderActions +
                   '</div>' +
                 '</header>' +
 
                 '<section class="sub-section xh-section">' +
-                  '<div class="xh-body">' + xhHtml + '</div>' +
+                  xhSectionInner +
                 '</section>' +
 
                 '<section class="sub-section pk-section">' +
@@ -887,14 +1275,10 @@
     function updateUnitStats(unitId) {
       const u = unitMap.get(unitId);
       if (!u) return;
-      let bTotal = 0, bOk = 0, pkTotal = 0, pkOk = 0, mTotal = u.mcqs.length, mOk = 0;
-      for (const b of u.blocks) {
-        for (const s of (b.segments || [])) {
-          if (s.type === 'blank') {
-            bTotal++;
-            if (state.blanks[s.id]?.graded && state.blanks[s.id]?.ok) bOk++;
-          }
-        }
+      const activeBlanks = unitActiveBlanksMap.get(unitId) || [];
+      let bTotal = activeBlanks.length, bOk = 0, pkTotal = 0, pkOk = 0, mTotal = u.mcqs.length, mOk = 0;
+      for (const bid of activeBlanks) {
+        if (state.blanks[bid]?.graded && state.blanks[bid]?.ok) bOk++;
       }
       u.paikengGroups.forEach((g, gi) => {
         g.items.forEach((_, ii) => {
@@ -1043,19 +1427,73 @@
       xhBlockEl.querySelectorAll('.xh-txt[data-xh-seg]').forEach(segEl => {
         if (!range.intersectsNode(segEl)) return;
         const segKey = segEl.dataset.xhSeg;
-        const fullLen = (xhSegTextMap.get(segKey) || '').length;
-        if (fullLen === 0) return;
+        const base = parseInt(segEl.dataset.segBase || '0', 10);
+        const sliceLen = (segEl.textContent || '').length;
+        if (sliceLen === 0) return;
         const start = segEl.contains(range.startContainer)
           ? getOffsetWithinElement(segEl, range.startContainer, range.startOffset)
           : 0;
         const end = segEl.contains(range.endContainer)
           ? getOffsetWithinElement(segEl, range.endContainer, range.endOffset)
-          : fullLen;
-        const s = Math.max(0, Math.min(fullLen, start));
-        const e = Math.max(s, Math.min(fullLen, end));
-        if (e > s) targets.push({ segKey, start: s, end: e });
+          : sliceLen;
+        const localS = Math.max(0, Math.min(sliceLen, start));
+        const localE = Math.max(localS, Math.min(sliceLen, end));
+        if (localE > localS) targets.push({ segKey, start: base + localS, end: base + localE });
       });
       return targets;
+    }
+
+    function saveBlankOverrides(immediate) {
+      saveOverridesLocalCache(blankOverrides);
+      if (!IS_ONLINE) {
+        overridesSyncStatus = 'local';
+        updateEditRibbonSyncBadges();
+        return;
+      }
+      overridesDirty = true;
+      overridesSyncStatus = 'saving';
+      updateEditRibbonSyncBadges();
+      clearTimeout(overridesSaveTimer);
+      if (immediate) {
+        flushBlankOverridesSync(false, () => openAuthModal('login'));
+      } else {
+        overridesSaveTimer = setTimeout(() => flushBlankOverridesSync(false, () => openAuthModal('login')), 180);
+      }
+    }
+
+    async function refreshBlankOverridesFromServer() {
+      if (!IS_ONLINE || overridesDirty || overridesSaving) return false;
+      try {
+        const resp = await fetch('/api/modules/zhengzhi/blank-overrides', { credentials: 'same-origin', cache: 'no-store' });
+        if (!resp.ok) return false;
+        const json = await resp.json();
+        if (!json || !json.overrides) return false;
+        const fresh = normalizeBlankOverridesObj(json.overrides);
+        const changed = JSON.stringify(fresh) !== JSON.stringify(blankOverrides);
+        if (changed) {
+          blankOverrides = fresh;
+          saveOverridesLocalCache(blankOverrides);
+          rebuildActiveBlanks();
+        }
+        return changed;
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function onBlankOverridesMutated(uid, blockKey) {
+      rebuildActiveBlanks();
+      if (blockKey) {
+        rerenderXhBlock(blockKey);
+        const card = document.querySelector('.unit-card[data-unit-id="' + uid + '"]');
+        const actionsEl = card && card.querySelector('.xh-header-actions');
+        if (actionsEl) actionsEl.innerHTML = renderUnitXhHeaderActionsHtml(uid);
+      } else {
+        rerenderUnitXh(uid);
+      }
+      updateUnitStats(uid);
+      updateGlobalStats();
+      saveBlankOverrides(false);
     }
 
     function closeAllPopovers() {
@@ -1360,22 +1798,78 @@
         return;
       }
 
-      // 3. Check 消化清单 block text -> drag-select to add expansion note directly below this block!
+      // 3. Check 消化清单 block text
       const xhBlockEl = e.target.closest('[data-xh-block]');
       if (xhBlockEl && !e.target.closest('.xh-notes-slot') && !e.target.closest('input.blank-input')) {
-        // Ensure selection stays inside this block (and outside existing notes slot)
         const notesSlot = xhBlockEl.querySelector('.xh-notes-slot');
         if (notesSlot && (notesSlot.contains(range.startContainer) || notesSlot.contains(range.endContainer))) return;
         if (!xhBlockEl.contains(range.startContainer) || !xhBlockEl.contains(range.endContainer)) return;
 
-        // Clean quote text (strip checkmark ✓ if selection crossed a graded blank)
-        const quote = selectedStr.replace(/✓/g, '').replace(/s+/g, ' ').trim();
+        const blockKey = xhBlockEl.dataset.xhBlock;
+        const meta = blockMetaMap.get(blockKey);
+        if (!meta) return;
+
+        // 3a. Pure Blank Edit Mode (调挖空): drag-select text directly turns it into a custom blank (no popover conflict!)
+        if (editingBlankUnits.has(meta.unitId)) {
+          if (e.target.closest('.be-btn')) return;
+          const contentEl = xhBlockEl.querySelector('[data-xh-content]');
+          if (!contentEl || !contentEl.contains(range.startContainer) || !contentEl.contains(range.endContainer)) return;
+
+          const rawStart = getOffsetWithinElement(contentEl, range.startContainer, range.startOffset);
+          const rawEnd = getOffsetWithinElement(contentEl, range.endContainer, range.endOffset);
+          try { window.getSelection().removeAllRanges(); } catch (err) {}
+
+          if (rawEnd <= rawStart) return;
+          let start = rawStart;
+          let end = Math.min(meta.fullText.length, rawEnd);
+          while (start < end && /\s/.test(meta.fullText[start])) start++;
+          while (end > start && /\s/.test(meta.fullText[end - 1])) end--;
+          if (end <= start) return;
+
+          const phrase = meta.fullText.slice(start, end);
+          if (phrase.length > 60) {
+            showToast('单次挖空建议不超过 60 个字');
+            return;
+          }
+          if (/^[\s，。、；：！？“”‘’"'（）()【】《》—·…\-.,;:!?]+$/.test(phrase)) {
+            showToast('不能只把标点符号设为挖空');
+            return;
+          }
+
+          const activeBlanks = getBlockActiveBlanks(blockKey);
+          if (activeBlanks.some(ab => ab.start < end && ab.end > start)) {
+            showToast('所选范围与现有挖空重叠，请先点 × 取消原挖空');
+            return;
+          }
+
+          // Smart restore: if selection exactly matches a disabled original blank, restore it cleanly
+          const exactDisabledOrig = meta.parts.find(
+            p => p.type === 'blank' && isOrigBlankDisabled(p.id) && p.start === start && p.end === end
+          );
+          if (exactDisabledOrig) {
+            delete blankOverrides.disabled[exactDisabledOrig.id];
+            onBlankOverridesMutated(meta.unitId, blockKey);
+            return;
+          }
+
+          if (!blankOverrides.added) blankOverrides.added = {};
+          const list = (blankOverrides.added[blockKey] || []).slice();
+          const id = 'cb-' + blockKey + '-' + start + '-' + end;
+          list.push({ id, start, end, answer: phrase });
+          list.sort((a, b) => a.start - b.start);
+          blankOverrides.added[blockKey] = list;
+          onBlankOverridesMutated(meta.unitId, blockKey);
+          return;
+        }
+
+        // 3b. Normal Study Mode: drag-select opens expansion note / highlight popover (100% unchanged!)
+        const quote = selectedStr.replace(/✓/g, '').replace(/\s+/g, ' ').trim();
         if (!quote) return;
 
         const hlTargets = collectXhHighlightTargets(xhBlockEl, range);
 
         closeAllPopovers();
-        activeXhNote = { blockKey: xhBlockEl.dataset.xhBlock, quote, editId: null, hlTargets };
+        activeXhNote = { blockKey, quote, editId: null, hlTargets };
         xhNotePopTarget.textContent = quote;
         xhNoteInput.value = '';
         xhNoteHlBtn.style.display = hlTargets.length > 0 ? '' : 'none';
@@ -1442,16 +1936,15 @@
     function applyXhHighlight() {
       if (!activeXhNote || !activeXhNote.hlTargets || activeXhNote.hlTargets.length === 0) return;
       if (!state.xhHighlights) state.xhHighlights = {};
-      const changedKeys = [];
+      const blockKey = activeXhNote.blockKey;
       for (const t of activeXhNote.hlTargets) {
         const existing = state.xhHighlights[t.segKey] || [];
         state.xhHighlights[t.segKey] = mergeHighlightRanges(existing.concat([{ start: t.start, end: t.end }]));
-        changedKeys.push(t.segKey);
       }
       saveState();
       closeAllPopovers();
       try { window.getSelection().removeAllRanges(); } catch (e) {}
-      for (const k of changedKeys) rerenderXhSeg(k);
+      rerenderXhBlock(blockKey);
     }
 
     xhNoteHlBtn.addEventListener('click', applyXhHighlight);
@@ -1480,11 +1973,96 @@
 
     // ===== Delegated Click Handler =====
     contentRoot.addEventListener('click', (e) => {
+      // -3. Blank Edit Mode controls (调挖空 / 恢复默认 / 取消原空 / 恢复原空 / 删除自定义空)
+      const editBlanksBtn = e.target.closest('[data-unit-edit-blanks]');
+      if (editBlanksBtn) {
+        const uid = editBlanksBtn.dataset.unitEditBlanks;
+        if (editingBlankUnits.has(uid)) {
+          editingBlankUnits.delete(uid);
+          rerenderUnitXh(uid);
+          if (overridesDirty) saveBlankOverrides(true);
+        } else {
+          if (IS_ONLINE && !currentUser) {
+            showToast('请先登录账号后再调整全局挖空', 2600);
+            openAuthModal('login');
+            return;
+          }
+          closeAllPopovers();
+          refreshBlankOverridesFromServer().then((changed) => {
+            editingBlankUnits.add(uid);
+            if (changed) {
+              renderAll();
+            } else {
+              rerenderUnitXh(uid);
+            }
+          });
+        }
+        return;
+      }
+
+      const resetOverridesBtn = e.target.closest('[data-unit-reset-overrides]');
+      if (resetOverridesBtn) {
+        const uid = resetOverridesBtn.dataset.unitResetOverrides;
+        if (!confirm('确定恢复本节的默认挖空设置吗？（将还原为题库原始挖空，并同步至全局）')) return;
+        for (const bid of (unitOrigBlanksMap.get(uid) || [])) {
+          if (blankOverrides.disabled) delete blankOverrides.disabled[bid];
+        }
+        for (const bk of (unitBlockKeysMap.get(uid) || [])) {
+          if (blankOverrides.added) delete blankOverrides.added[bk];
+        }
+        onBlankOverridesMutated(uid, null);
+        return;
+      }
+
+      const beDisableBtn = e.target.closest('[data-be-disable]');
+      if (beDisableBtn) {
+        const bid = beDisableBtn.dataset.beDisable;
+        const origInfo = origBlankMap.get(bid);
+        if (origInfo) {
+          if (!blankOverrides.disabled) blankOverrides.disabled = {};
+          blankOverrides.disabled[bid] = true;
+          onBlankOverridesMutated(origInfo.unitId, origInfo.blockKey);
+        }
+        return;
+      }
+
+      const beRestoreBtn = e.target.closest('[data-be-restore]');
+      if (beRestoreBtn) {
+        const bid = beRestoreBtn.dataset.beRestore;
+        const origInfo = origBlankMap.get(bid);
+        if (origInfo) {
+          if (blankOverrides.disabled) delete blankOverrides.disabled[bid];
+          const addedList = blankOverrides.added?.[origInfo.blockKey];
+          if (addedList && addedList.length > 0) {
+            const kept = addedList.filter(it => !(it.start < origInfo.end && it.end > origInfo.start));
+            if (kept.length > 0) blankOverrides.added[origInfo.blockKey] = kept;
+            else delete blankOverrides.added[origInfo.blockKey];
+          }
+          onBlankOverridesMutated(origInfo.unitId, origInfo.blockKey);
+        }
+        return;
+      }
+
+      const beRemoveBtn = e.target.closest('[data-be-remove]');
+      if (beRemoveBtn) {
+        const [blockKey, cbid] = beRemoveBtn.dataset.beRemove.split('|');
+        const meta = blockMetaMap.get(blockKey);
+        const addedList = blankOverrides.added?.[blockKey];
+        if (meta && addedList) {
+          const kept = addedList.filter(it => it.id !== cbid);
+          if (kept.length > 0) blankOverrides.added[blockKey] = kept;
+          else delete blankOverrides.added[blockKey];
+          onBlankOverridesMutated(meta.unitId, blockKey);
+        }
+        return;
+      }
+
       // -2. Click on a 消化清单 yellow highlight -> remove it (ignore if drag-selecting!)
       const rmXhHl = e.target.closest('[data-rm-xh-hl]');
       if (rmXhHl) {
         if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
         if (xhNotePopover.classList.contains('show')) return;
+        const blockEl = rmXhHl.closest('[data-xh-block]');
         const parts = rmXhHl.dataset.rmXhHl.split('|');
         const idx = parseInt(parts.pop(), 10);
         const segKey = parts.join('|');
@@ -1495,7 +2073,7 @@
           if (merged.length === 0) delete state.xhHighlights[segKey];
           else state.xhHighlights[segKey] = merged;
           saveState();
-          rerenderXhSeg(segKey);
+          if (blockEl) rerenderXhBlock(blockEl.dataset.xhBlock);
         }
         return;
       }
@@ -1568,16 +2146,12 @@
       const checkXh = e.target.closest('[data-unit-check-xh]');
       if (checkXh) {
         const uid = checkXh.dataset.unitCheckXh;
-        const u = unitMap.get(uid);
+        const activeIds = unitActiveBlanksMap.get(uid) || [];
         const pendingIds = [];
-        for (const b of u.blocks) {
-          for (const seg of (b.segments || [])) {
-            if (seg.type === 'blank') {
-              const st = state.blanks[seg.id];
-              if (st && (st.val || '').trim().length > 0 && !st.graded && !st.revealed) {
-                pendingIds.push(seg.id);
-              }
-            }
+        for (const bid of activeIds) {
+          const st = state.blanks[bid];
+          if (st && (st.val || '').trim().length > 0 && !st.graded && !st.revealed) {
+            pendingIds.push(bid);
           }
         }
         // Pass 1: claim exact matches first (ensures unordered groups resolve cleanly regardless of fill order)
@@ -1612,20 +2186,18 @@
       const revealXh = e.target.closest('[data-unit-reveal-xh]');
       if (revealXh) {
         const uid = revealXh.dataset.unitRevealXh;
-        const u = unitMap.get(uid);
-        for (const b of u.blocks) {
-          for (const seg of (b.segments || [])) {
-            if (seg.type === 'blank') {
-              const cur = state.blanks[seg.id];
-              if (cur && cur.graded && cur.ok) continue;
-              const pool = getUnclaimedGroupAnswers(seg.id);
-              const ans = pool.includes(seg.answer) ? seg.answer : (pool[0] || seg.answer);
-              state.blanks[seg.id] = ans !== seg.answer
-                ? { val: cur?.val || '', graded: false, ok: false, revealed: true, matchedAnswer: ans }
-                : { val: cur?.val || '', graded: false, ok: false, revealed: true };
-              rerenderBlank(seg.id);
-            }
-          }
+        const activeIds = unitActiveBlanksMap.get(uid) || [];
+        for (const bid of activeIds) {
+          const info = blankMap.get(bid);
+          if (!info) continue;
+          const cur = state.blanks[bid];
+          if (cur && cur.graded && cur.ok) continue;
+          const pool = getUnclaimedGroupAnswers(bid);
+          const ans = pool.includes(info.answer) ? info.answer : (pool[0] || info.answer);
+          state.blanks[bid] = ans !== info.answer
+            ? { val: cur?.val || '', graded: false, ok: false, revealed: true, matchedAnswer: ans }
+            : { val: cur?.val || '', graded: false, ok: false, revealed: true };
+          rerenderBlank(bid);
         }
         saveState(); updateUnitStats(uid); updateGlobalStats();
         return;
@@ -1634,14 +2206,10 @@
       const resetXh = e.target.closest('[data-unit-reset-xh]');
       if (resetXh) {
         const uid = resetXh.dataset.unitResetXh;
-        const u = unitMap.get(uid);
-        for (const b of u.blocks) {
-          for (const seg of (b.segments || [])) {
-            if (seg.type === 'blank') {
-              delete state.blanks[seg.id];
-              rerenderBlank(seg.id);
-            }
-          }
+        const activeIds = unitActiveBlanksMap.get(uid) || [];
+        for (const bid of activeIds) {
+          delete state.blanks[bid];
+          rerenderBlank(bid);
         }
         saveState(); updateUnitStats(uid); updateGlobalStats();
         return;
@@ -1970,6 +2538,8 @@
       }
       if (e.target.closest('#btnLogout')) {
         flushCloudSync(true);
+        flushBlankOverridesSync(true);
+        editingBlankUnits.clear();
         if (IS_ONLINE) {
           try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (err) {}
         } else {
@@ -2130,7 +2700,9 @@
   }
 
   function start() {
-    loadData().then(boot).catch(showFatal);
+    Promise.all([loadData(), loadBlankOverridesInitial()])
+      .then(([data, ov]) => boot(data, ov))
+      .catch(showFatal);
   }
 
   start();

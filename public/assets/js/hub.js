@@ -104,11 +104,11 @@
     return loadedProgressScripts[mod.id];
   }
 
-  function summarizeModule(mod, state) {
+  function summarizeModule(mod, state, blankOverrides) {
     var fn = window.ZZModuleProgress && window.ZZModuleProgress[mod.id];
     if (typeof fn === 'function') {
       try {
-        var res = fn(state || {}, mod);
+        var res = fn(state || {}, mod, blankOverrides);
         if (res && typeof res.total === 'number' && Array.isArray(res.parts)) {
           return res;
         }
@@ -266,10 +266,47 @@
     gridEl.innerHTML = html;
   }
 
+  function loadLocalBlankOverrides(moduleId) {
+    if (moduleId !== 'zhengzhi') return null;
+    try {
+      var raw = localStorage.getItem('zz_shared_blank_overrides_v1');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object') return parsed;
+      }
+    } catch (e) {}
+    return null;
+  }
+
+  async function fetchBlankOverridesForModules(modules) {
+    var pairs = await Promise.all(
+      modules.map(async function (mod) {
+        if (!isOnline() || !window.ZZApi || typeof window.ZZApi.getModuleBlankOverrides !== 'function') {
+          return [mod.id, loadLocalBlankOverrides(mod.id)];
+        }
+        var res = await window.ZZApi.getModuleBlankOverrides(mod.id);
+        if (res.ok && res.data && res.data.overrides && typeof res.data.overrides === 'object') {
+          return [mod.id, res.data.overrides];
+        }
+        return [mod.id, loadLocalBlankOverrides(mod.id)];
+      })
+    );
+    var map = {};
+    for (var i = 0; i < pairs.length; i++) {
+      map[pairs[i][0]] = pairs[i][1];
+    }
+    return map;
+  }
+
   async function refreshDashboard(authUI) {
-    var stateMap = await fetchStatesForModules(cachedModules, currentUser, lastMeState);
+    var fetched = await Promise.all([
+      fetchStatesForModules(cachedModules, currentUser, lastMeState),
+      fetchBlankOverridesForModules(cachedModules),
+    ]);
+    var stateMap = fetched[0];
+    var overridesMap = fetched[1];
     var summaries = cachedModules.map(function (mod) {
-      return summarizeModule(mod, stateMap[mod.id]);
+      return summarizeModule(mod, stateMap[mod.id], overridesMap[mod.id]);
     });
     renderOverview(summaries, authUI);
     renderGrid(cachedModules, summaries);

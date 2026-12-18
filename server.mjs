@@ -14,6 +14,7 @@ const PUBLIC_ROOT = fs.realpathSync.native(path.join(__dirname, 'public'));
 const COOKIE_NAME = 'zz_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_STATE_BYTES = 2 * 1024 * 1024; // 2 MB per user state
+const MAX_OVERRIDES_BYTES = 512 * 1024; // 512 KB shared blank overrides
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_PATH = path.join(DATA_DIR, 'study.db');
@@ -58,6 +59,13 @@ db.exec(`
     PRIMARY KEY (user_id, module_id),
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS module_blank_overrides (
+    module_id TEXT PRIMARY KEY,
+    overrides_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    updated_by TEXT
+  );
 `);
 
 // Prepared statements
@@ -86,6 +94,13 @@ const stmtBackfill = db.prepare(
 const stmtSaveModule = db.prepare(
   'INSERT INTO module_states (user_id, module_id, state_json, updated_at) VALUES (?, ?, ?, ?) ' +
   'ON CONFLICT(user_id, module_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at'
+);
+const stmtGetBlankOverrides = db.prepare(
+  'SELECT overrides_json, updated_at, updated_by FROM module_blank_overrides WHERE module_id = ?'
+);
+const stmtSaveBlankOverrides = db.prepare(
+  'INSERT INTO module_blank_overrides (module_id, overrides_json, updated_at, updated_by) VALUES (?, ?, ?, ?) ' +
+  'ON CONFLICT(module_id) DO UPDATE SET overrides_json = excluded.overrides_json, updated_at = excluded.updated_at, updated_by = excluded.updated_by'
 );
 
 function saveState(userId, id, json, now) {
@@ -285,6 +300,63 @@ function cleanStudyState(st) {
     if (st[key] && typeof st[key] === 'object') clean[key] = st[key];
   }
   return clean;
+}
+
+function emptyBlankOverrides() {
+  return { disabled: {}, added: {} };
+}
+
+function cleanBlankOverrides(raw) {
+  const clean = emptyBlankOverrides();
+  if (!raw || typeof raw !== 'object') return clean;
+  if (raw.disabled && typeof raw.disabled === 'object' && !Array.isArray(raw.disabled)) {
+    for (const [k, v] of Object.entries(raw.disabled)) {
+      if (v === true && /^b-\d+$/.test(k)) clean.disabled[k] = true;
+    }
+  }
+  if (raw.added && typeof raw.added === 'object' && !Array.isArray(raw.added)) {
+    for (const [blockKey, list] of Object.entries(raw.added)) {
+      if (!/^u-\d+-b-\d+$/.test(blockKey) || !Array.isArray(list)) continue;
+      const seen = new Set();
+      const items = [];
+      for (const item of list) {
+        if (!item || typeof item !== 'object') continue;
+        const start = Number(item.start);
+        const end = Number(item.end);
+        if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end - start > 80) continue;
+        const id = `cb-${blockKey}-${start}-${end}`;
+        if (seen.has(id)) continue;
+        seen.add(id);
+        const answer = typeof item.answer === 'string' ? item.answer.slice(0, 80) : '';
+        items.push({ id, start, end, answer });
+      }
+      items.sort((a, b) => a.start - b.start);
+      const nonOverlap = [];
+      let lastEnd = -1;
+      for (const it of items) {
+        if (it.start < lastEnd) continue;
+        nonOverlap.push(it);
+        lastEnd = it.end;
+      }
+      if (nonOverlap.length > 0) clean.added[blockKey] = nonOverlap;
+    }
+  }
+  return clean;
+}
+
+function loadBlankOverrides(id) {
+  const row = stmtGetBlankOverrides.get(id);
+  if (row) {
+    try {
+      const parsed = JSON.parse(row.overrides_json);
+      return {
+        overrides: id === 'zhengzhi' ? cleanBlankOverrides(parsed) : parsed,
+        updatedAt: row.updated_at || 0,
+        updatedBy: row.updated_by || null,
+      };
+    } catch { /* fallback to empty */ }
+  }
+  return { overrides: emptyBlankOverrides(), updatedAt: 0, updatedBy: null };
 }
 
 function loadUserStudyState(userId, id) {
@@ -496,6 +568,30 @@ const server = http.createServer(async (req, res) => {
       const now = Date.now();
       saveState(user.id, id, serialized, now);
       return sendJson(res, 200, { ok: true, updatedAt: now });
+    }
+
+    const blankMatch = /^\/api\/modules\/([^/]+)\/blank-overrides$/.exec(pathname);
+    if (blankMatch && ['GET', 'PUT'].includes(req.method)) {
+      const id = blankMatch[1];
+      if (!moduleIds.has(id)) return sendJson(res, 404, { error: 'Not found' });
+      if (req.method === 'GET') return sendJson(res, 200, loadBlankOverrides(id));
+
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '请先登录后再修改全局挖空' });
+      const body = await readJsonBody(req, MAX_OVERRIDES_BYTES);
+      const wrapped = Object.hasOwn(body ?? {}, 'overrides');
+      const raw = wrapped ? body.overrides : body;
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+        return sendJson(res, 400, { error: '请求格式错误' });
+      }
+      const clean = id === 'zhengzhi' ? cleanBlankOverrides(raw) : raw;
+      const serialized = JSON.stringify(clean);
+      if (Buffer.byteLength(serialized, 'utf8') > MAX_OVERRIDES_BYTES) {
+        return sendJson(res, 413, { error: '挖空配置超出容量限制' });
+      }
+      const now = Date.now();
+      stmtSaveBlankOverrides.run(id, serialized, now, user.username);
+      return sendJson(res, 200, { ok: true, overrides: clean, updatedAt: now, updatedBy: user.username });
     }
 
     if (!pathname.startsWith('/api/')) return store.serve(req, res, pathname);

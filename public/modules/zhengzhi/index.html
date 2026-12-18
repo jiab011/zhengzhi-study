@@ -15,6 +15,7 @@
       });
     } else if (typeof fetch === 'function') {
       window.__ZZ_DATA_PROMISE__ = fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin' });
+      window.__ZZ_OVERRIDES_PROMISE__ = fetch('/api/modules/zhengzhi/blank-overrides', { credentials: 'same-origin', cache: 'no-store' }).catch(function () { return null; });
     }
   })();
 </script>
@@ -104,6 +105,7 @@
 </div>
 
 <button class="fab-top" id="fabTop" title="回到顶部">↑</button>
+<div class="zz-toast" id="zzToast" role="status" aria-live="polite"></div>
 
 <!-- Login / Register Modal -->
 <div class="modal-backdrop" id="authModal" role="dialog" aria-modal="true" aria-label="账号登录与注册">
