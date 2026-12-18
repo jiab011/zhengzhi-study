@@ -10,7 +10,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3004', 10);
 const HOST = process.env.HOST || '127.0.0.1';
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
-const PUBLIC_HTML = path.join(__dirname, 'public', 'index.html');
+const PUBLIC_ROOT = fs.realpathSync.native(path.join(__dirname, 'public'));
 const COOKIE_NAME = 'zz_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_STATE_BYTES = 2 * 1024 * 1024; // 2 MB per user state
@@ -49,6 +49,15 @@ db.exec(`
     updated_at INTEGER NOT NULL,
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
+
+  CREATE TABLE IF NOT EXISTS module_states (
+    user_id INTEGER NOT NULL,
+    module_id TEXT NOT NULL,
+    state_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, module_id),
+    FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+  );
 `);
 
 // Prepared statements
@@ -70,20 +79,124 @@ const stmtUpsertState = db.prepare(`
   ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at
 `);
 
-// Preload & pre-gzip index.html into memory for ultra-fast serving
-let htmlRawBuf = Buffer.alloc(0);
-let htmlGzipBuf = Buffer.alloc(0);
-let htmlEtag = '';
+const stmtModule = db.prepare('SELECT state_json, updated_at FROM module_states WHERE user_id = ? AND module_id = ?');
+const stmtBackfill = db.prepare(
+  "INSERT INTO module_states SELECT user_id, 'zhengzhi', state_json, updated_at FROM user_states WHERE user_id = ? ON CONFLICT DO NOTHING"
+);
+const stmtSaveModule = db.prepare(
+  'INSERT INTO module_states (user_id, module_id, state_json, updated_at) VALUES (?, ?, ?, ?) ' +
+  'ON CONFLICT(user_id, module_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at'
+);
 
-function loadHtmlBundle() {
-  if (!fs.existsSync(PUBLIC_HTML)) {
-    throw new Error(`Missing frontend bundle: ${PUBLIC_HTML}`);
+function saveState(userId, id, json, now) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    stmtSaveModule.run(userId, id, json, now);
+    if (id === 'zhengzhi') stmtUpsertState.run(userId, json, now);
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
   }
-  htmlRawBuf = fs.readFileSync(PUBLIC_HTML);
-  htmlGzipBuf = zlib.gzipSync(htmlRawBuf, { level: 6 });
-  htmlEtag = '"' + crypto.createHash('sha1').update(htmlRawBuf).digest('hex').slice(0, 16) + '"';
 }
-loadHtmlBundle();
+
+const types = new Map(Object.entries({
+  html: 'text/html', css: 'text/css', js: 'text/javascript', mjs: 'text/javascript',
+  json: 'application/json', txt: 'text/plain', svg: 'image/svg+xml', png: 'image/png',
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp', ico: 'image/x-icon', woff2: 'font/woff2',
+}));
+
+// Reject aliases (including junctions, short names and symlinks) before opening a file.
+function publicFile(rel) {
+  if (/[\\:%\x00-\x1f]/.test(rel) || rel.split('/').some(s => !s || s.startsWith('.') || /[. ]$/.test(s))) return;
+  const file = path.resolve(PUBLIC_ROOT, rel);
+  if (!file.startsWith(PUBLIC_ROOT + path.sep)) return;
+  try {
+    if (fs.realpathSync.native(file) !== file) return;
+    const stat = fs.statSync(file);
+    if (stat.isFile()) return { file, stat };
+  } catch (error) {
+    if (!['ENOENT', 'ENOTDIR', 'ENAMETOOLONG', 'ELOOP', 'EINVAL', 'EACCES', 'EPERM'].includes(error.code)) throw error;
+  }
+}
+
+const modules = [];
+const entries = new Map([['/', 'index.html']]);
+for (const dir of fs.readdirSync(path.join(PUBLIC_ROOT, 'modules'), { withFileTypes: true })) {
+  if (!dir.isDirectory()) continue;
+  const manifest = publicFile('modules/' + dir.name + '/module.json');
+  if (!manifest) {
+    console.warn('Skipping directory without module.json:', dir.name);
+    continue;
+  }
+  const { id, enabled, route, title, subtitle, icon, order, stats, entry } =
+    JSON.parse(fs.readFileSync(manifest.file, 'utf8'));
+  if (!enabled) continue;
+  const rel = 'modules/' + id + '/' + entry;
+  if (id !== dir.name || !/^[a-z0-9_-]+$/.test(id) || !/^\/[a-z0-9_-]+$/.test(route) ||
+      ['/assets', '/modules', '/data', '/api', '/healthz'].includes(route) || entries.has(route) ||
+      !entry?.endsWith('.html') || !publicFile(rel)) {
+    throw new Error('Invalid module: ' + dir.name);
+  }
+  modules.push({ id, route, title, subtitle, icon, order, stats });
+  for (const suffix of ['', '/', '/index.html']) entries.set(route + suffix, rel);
+}
+modules.sort((a, b) => a.order - b.order);
+const moduleIds = new Set(modules.map(m => m.id));
+
+class StaticStore {
+  cache = new Map();
+
+  load(rel) {
+    const type = types.get(path.extname(rel).slice(1).toLowerCase());
+    if (!type || path.basename(rel).toLowerCase() === 'module.json') return;
+    const source = publicFile(rel);
+    if (!source) return;
+    const { file, stat } = source;
+    const cached = this.cache.get(file);
+    if (cached?.mtime === stat.mtimeMs && cached.raw.length === stat.size) return cached;
+    const raw = fs.readFileSync(file);
+    const gzip = zlib.gzipSync(raw, { level: 6 });
+    const etag = 'W/"' + crypto.createHash('sha256').update(raw).digest('hex') + '"';
+    const asset = { raw, gzip, etag, type, mtime: stat.mtimeMs };
+    this.cache.set(file, asset);
+    return asset;
+  }
+
+  serve(req, res, pathname) {
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      return sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET, HEAD' });
+    }
+    if (pathname === '/index.html') {
+      res.writeHead(302, { Location: '/zhengzhi', 'Cache-Control': 'no-cache' });
+      return res.end();
+    }
+    const [, group, id] = pathname.split('/');
+    const allowed = group === 'assets' || (['modules', 'data'].includes(group) && moduleIds.has(id));
+    const rel = entries.get(pathname) ?? (allowed && pathname.slice(1));
+    const asset = rel && this.load(rel);
+    if (!asset) return sendJson(res, 404, { error: 'Not found' });
+    const headers = { ETag: asset.etag, Vary: 'Accept-Encoding', 'Cache-Control': 'no-cache' };
+    const tags = (req.headers['if-none-match'] || '').split(/\s*,\s*/);
+    if (tags.includes('*') || tags.includes(asset.etag) || tags.includes(asset.etag.slice(2))) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    const gzip = (req.headers['accept-encoding'] || '').split(',').some(item => {
+      const match = /^\s*gzip\s*(?:;\s*q=([\d.]+))?\s*$/i.exec(item);
+      return match && Number(match[1] ?? 1) > 0;
+    });
+    const bytes = gzip ? asset.gzip : asset.raw;
+    if (gzip) headers['Content-Encoding'] = 'gzip';
+    headers['Content-Type'] = asset.type + (/^(text\/|application\/json)/.test(asset.type) ? '; charset=utf-8' : '');
+    headers['Content-Length'] = bytes.length;
+    res.writeHead(200, headers);
+    res.end(req.method === 'HEAD' ? undefined : bytes);
+  }
+}
+
+const store = new StaticStore();
+for (const rel of new Set(entries.values())) store.load(rel);
 
 // Simple in-memory rate limiter for auth endpoints (per IP, 10-minute window)
 const authRateMap = new Map();
@@ -166,24 +279,28 @@ function emptyStudyState() {
   return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
 }
 
-function loadUserStudyState(userId) {
-  const row = stmtGetState.get(userId);
-  if (!row) return { state: emptyStudyState(), updatedAt: 0 };
-  try {
-    const parsed = JSON.parse(row.state_json);
-    return {
-      state: {
-        blanks: parsed.blanks && typeof parsed.blanks === 'object' ? parsed.blanks : {},
-        pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
-        mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
-        mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
-        notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
-      },
-      updatedAt: row.updated_at || 0,
-    };
-  } catch {
-    return { state: emptyStudyState(), updatedAt: 0 };
+function cleanStudyState(st) {
+  const clean = emptyStudyState();
+  for (const key of Object.keys(clean)) {
+    if (st[key] && typeof st[key] === 'object') clean[key] = st[key];
   }
+  return clean;
+}
+
+function loadUserStudyState(userId, id) {
+  let row = id ? stmtModule.get(userId, id) : stmtGetState.get(userId);
+  if (!row && id === 'zhengzhi') {
+    stmtBackfill.run(userId);
+    row = stmtModule.get(userId, id);
+  }
+  const politics = !id || id === 'zhengzhi';
+  if (row) {
+    try {
+      const parsed = JSON.parse(row.state_json);
+      return { state: politics ? cleanStudyState(parsed) : parsed, updatedAt: row.updated_at || 0 };
+    } catch { /* A malformed legacy row should not prevent login. */ }
+  }
+  return { state: politics ? emptyStudyState() : {}, updatedAt: 0 };
 }
 
 function sendJson(res, status, obj, extraHeaders = {}) {
@@ -201,15 +318,17 @@ function readJsonBody(req, maxBytes = 64 * 1024) {
     const chunks = [];
     let total = 0;
     req.on('data', (chunk) => {
+      if (total > maxBytes) return;
       total += chunk.length;
       if (total > maxBytes) {
         reject(Object.assign(new Error('Payload too large'), { status: 413 }));
-        req.destroy();
+        chunks.length = 0;
         return;
       }
       chunks.push(chunk);
     });
     req.on('end', () => {
+      if (total > maxBytes) return;
       try {
         const str = Buffer.concat(chunks).toString('utf8');
         resolve(str ? JSON.parse(str) : {});
@@ -245,8 +364,12 @@ function createSessionForUser(userId) {
 
 const server = http.createServer(async (req, res) => {
   try {
-    const url = new URL(req.url || '/', 'http://localhost');
-    const pathname = url.pathname;
+    // Check the raw target before any URL parser can collapse dot segments.
+    let pathname;
+    try { pathname = decodeURIComponent(req.url.split('?', 1)[0]); } catch { pathname = ''; }
+    if (!pathname.startsWith('/') || pathname.length > 2048 || /[\\%\0]|\/\./.test(pathname)) {
+      return sendJson(res, 404, { error: 'Not found' });
+    }
 
     // Health check
     if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/healthz') {
@@ -257,28 +380,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
 
-    // Serve main HTML page
-    if ((req.method === 'GET' || req.method === 'HEAD') && (pathname === '/' || pathname === '/index.html')) {
-      if (req.headers['if-none-match'] === htmlEtag) {
-        res.writeHead(304, { ETag: htmlEtag, 'Cache-Control': 'no-cache' });
-        return res.end();
-      }
-      const acceptGzip = /\bgzip\b/i.test(req.headers['accept-encoding'] || '');
-      const headers = {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'no-cache',
-        'ETag': htmlEtag,
-        'Vary': 'Accept-Encoding',
-      };
-      if (acceptGzip) {
-        headers['Content-Encoding'] = 'gzip';
-        headers['Content-Length'] = htmlGzipBuf.length;
-        res.writeHead(200, headers);
-        return res.end(req.method === 'HEAD' ? undefined : htmlGzipBuf);
-      }
-      headers['Content-Length'] = htmlRawBuf.length;
-      res.writeHead(200, headers);
-      return res.end(req.method === 'HEAD' ? undefined : htmlRawBuf);
+    if (req.method === 'GET' && pathname === '/api/modules') {
+      return sendJson(res, 200, { modules });
     }
 
     // GET /api/me
@@ -372,29 +475,30 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // PUT /api/state
-    if (req.method === 'PUT' && pathname === '/api/state') {
+    const match = /^\/api\/modules\/([^/]+)\/state$/.exec(pathname);
+    const legacy = pathname === '/api/state' && req.method === 'PUT';
+    if (legacy || (match && ['GET', 'PUT'].includes(req.method))) {
+      const id = legacy ? 'zhengzhi' : match[1];
+      if (!legacy && !moduleIds.has(id)) return sendJson(res, 404, { error: 'Not found' });
       const user = getAuthUser(req);
       if (!user) return sendJson(res, 401, { error: '请先登录' });
+      if (req.method === 'GET') return sendJson(res, 200, loadUserStudyState(user.id, id));
 
       const body = await readJsonBody(req, MAX_STATE_BYTES);
-      const st = body.state && typeof body.state === 'object' ? body.state : body;
-      const clean = {
-        blanks: st.blanks && typeof st.blanks === 'object' ? st.blanks : {},
-        pk: st.pk && typeof st.pk === 'object' ? st.pk : {},
-        mcqs: st.mcqs && typeof st.mcqs === 'object' ? st.mcqs : {},
-        mcqMarks: st.mcqMarks && typeof st.mcqMarks === 'object' ? st.mcqMarks : {},
-        notes: st.notes && typeof st.notes === 'object' ? st.notes : {},
-      };
+      const wrapped = legacy ? body?.state && typeof body.state === 'object' : Object.hasOwn(body ?? {}, 'state');
+      const st = wrapped ? body.state : body;
+      if (!legacy && (!st || typeof st !== 'object')) return sendJson(res, 400, { error: '请求格式错误' });
+      const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
         return sendJson(res, 413, { error: '学习数据超出容量限制' });
       }
       const now = Date.now();
-      stmtUpsertState.run(user.id, serialized, now);
+      saveState(user.id, id, serialized, now);
       return sendJson(res, 200, { ok: true, updatedAt: now });
     }
 
+    if (!pathname.startsWith('/api/')) return store.serve(req, res, pathname);
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     const status = err?.status || 500;
@@ -409,5 +513,5 @@ setInterval(() => {
 }, 6 * 60 * 60 * 1000).unref();
 
 server.listen(PORT, HOST, () => {
-  console.log(`[zhengzhi-study] listening on http://${HOST}:${PORT} (db: ${DB_PATH})`);
+  console.log(`[zhengzhi-study] listening on http://${HOST}:${server.address().port} (db: ${DB_PATH})`);
 });
