@@ -1,0 +1,63 @@
+/* Design Tokens & Base Typography (shared across Hub & all modules) */
+:root {
+  --bg: #F6F3EC;
+  --surface: #FFFFFF;
+  --surface-soft: #FBF9F5;
+  --surface-tint: #F4EFE6;
+  --ink: #18181B;
+  --ink-pure: #0A0A0A;
+  --ink-muted: #52525B;
+  --ink-subtle: #71717A;
+  --border: #E5DFD3;
+  --border-strong: #D4CBB8;
+
+  --crimson: #A81C1C;
+  --crimson-soft: #FEF2F2;
+  --crimson-border: #FECACA;
+
+  --green: #15803D;
+  --green-bright: #16A34A;
+  --green-soft: #F0FDF4;
+  --green-border: #BBF7D0;
+
+  --red: #DC2626;
+  --red-soft: #FEF2F2;
+  --red-border: #FCA5A5;
+
+  --amber: #B45309;
+  --amber-soft: #FFFBEB;
+  --amber-border: #FDE68A;
+
+  --blue: #1D4ED8;
+  --blue-soft: #EFF6FF;
+  --blue-border: #BFDBFE;
+
+  --note: #6D28D9;
+  --note-soft: #F5F3FF;
+  --note-border: #DDD6FE;
+
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --shadow-sm: 0 1px 2px rgba(24, 24, 27, 0.05);
+  --shadow-md: 0 4px 16px rgba(24, 24, 27, 0.08);
+  --shadow-float: 0 10px 30px rgba(24, 24, 27, 0.18);
+
+  --sidebar-w: 288px;
+  --topbar-h: 58px;
+  --font-sans: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  --font-serif: "Songti SC", "STSong", "Noto Serif SC", "SimSun", Georgia, serif;
+  --font-note: "KaiTi", "STKaiti", "Kaiti SC", "BiauKai", "FangSong", "STFangsong", Georgia, serif;
+}
+
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 15.5px;
+  line-height: 1.85;
+  -webkit-font-smoothing: antialiased;
+}

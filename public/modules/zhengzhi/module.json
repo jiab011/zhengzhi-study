@@ -1,0 +1,21 @@
+{
+  "id": "zhengzhi",
+  "route": "/zhengzhi",
+  "title": "政治理论",
+  "subtitle": "消化清单 · 排坑手册 · 讲义选择题",
+  "icon": "政",
+  "order": 10,
+  "enabled": true,
+  "entry": "index.html",
+  "data": {
+    "url": "/data/zhengzhi/zhengzhi.json",
+    "fallback": "/data/zhengzhi/zhengzhi.data.js",
+    "global": "__ZZ_DATA__",
+    "sha256Minified": "90307808cfecd276feca4b029c24e606f5f5cd7ef420fda8ca274622cdab9e8b"
+  },
+  "stats": [
+    { "key": "blanks", "label": "挖空", "total": 836 },
+    { "key": "pk", "label": "排坑", "total": 519 },
+    { "key": "mcqs", "label": "选择", "total": 200 }
+  ]
+}

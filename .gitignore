@@ -3,6 +3,8 @@
 
 # Runtime SQLite database & local data
 data/
+!/public/data/
+!/public/data/**
 *.db
 *.db-wal
 *.db-shm

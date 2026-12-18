@@ -1,0 +1,1879 @@
+(function() {
+  'use strict';
+
+  const GUEST_KEY = 'zhengzhi_lilun_study_guest';
+  const LEGACY_KEYS = ['zhengzhi_lilun_study_v2', 'zhengzhi_lilun_study_v1'];
+  const LOCAL_USERS_KEY = 'zhengzhi_lilun_local_users_v1';
+  const LOCAL_CUR_USER_KEY = 'zhengzhi_lilun_local_cur_user_v1';
+  const IS_ONLINE = location.protocol === 'http:' || location.protocol === 'https:';
+  let DATA = null;
+
+  async function loadData() {
+    if (location.protocol === 'file:') {
+      if (!window.__ZZ_DATA__) {
+        throw new Error('离线题库脚本未加载（缺少 window.__ZZ_DATA__）');
+      }
+      return window.__ZZ_DATA__;
+    }
+    const resp = window.__ZZ_DATA_PROMISE__
+      ? await window.__ZZ_DATA_PROMISE__
+      : await fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin' });
+    window.__ZZ_DATA_PROMISE__ = null;
+    if (!resp.ok) {
+      throw new Error('题库加载失败：HTTP ' + resp.status);
+    }
+    const data = await resp.json();
+    if (!data || !Array.isArray(data.parts)) {
+      throw new Error('题库数据格式异常');
+    }
+    return data;
+  }
+
+  let currentUser = null; // { id, username } | null
+  let syncTimer = null;
+  let syncDirty = false;
+  let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
+
+  function emptyState() {
+    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
+  }
+  function normalizeStateObj(parsed) {
+    if (!parsed || typeof parsed !== 'object') return emptyState();
+    return {
+      blanks: parsed.blanks && typeof parsed.blanks === 'object' ? parsed.blanks : {},
+      pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
+      mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
+      mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
+      notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+    };
+  }
+  function getActiveStorageKey() {
+    if (currentUser) return 'zhengzhi_lilun_study_user_' + currentUser.id;
+    return GUEST_KEY;
+  }
+  function loadStateFromStorage(key) {
+    try {
+      let raw = localStorage.getItem(key);
+      if (!raw && key === GUEST_KEY) {
+        for (const lk of LEGACY_KEYS) {
+          const old = localStorage.getItem(lk);
+          if (old) { raw = old; break; }
+        }
+      }
+      if (raw) return normalizeStateObj(JSON.parse(raw));
+    } catch (e) {}
+    return emptyState();
+  }
+  function saveLocalOnly() {
+    try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(state)); } catch (e) {}
+  }
+
+  let state = loadStateFromStorage(GUEST_KEY);
+
+  function setSyncDot(st) {
+    syncStatus = st;
+    const dot = document.getElementById('syncDot');
+    if (!dot) return;
+    dot.className = 'sync-dot' + (st === 'syncing' ? ' syncing' : (st === 'err' ? ' err' : ''));
+    dot.title = st === 'syncing' ? '正在同步到云端...' : (st === 'err' ? '云端同步失败（已本地缓存）' : '已自动同步到账号');
+  }
+
+  function flushCloudSync(keepalive) {
+    if (!IS_ONLINE || !currentUser || !syncDirty) return;
+    syncDirty = false;
+    setSyncDot('syncing');
+    fetch('/api/state', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      keepalive: !!keepalive,
+      body: JSON.stringify({ state }),
+    }).then(r => {
+      if (r.ok) setSyncDot('ok');
+      else setSyncDot('err');
+    }).catch(() => setSyncDot('err'));
+  }
+
+  function saveState() {
+    saveLocalOnly();
+    if (IS_ONLINE && currentUser) {
+      syncDirty = true;
+      setSyncDot('syncing');
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => flushCloudSync(false), 450);
+    }
+  }
+
+  window.addEventListener('pagehide', () => flushCloudSync(true));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushCloudSync(true);
+  });
+
+  async function boot(data) {
+    DATA = data;
+    const blankMap = new Map();
+    const pkMap = new Map();
+    const mcqMap = new Map();
+    const unitMap = new Map();
+    const allBlankIds = [];
+
+    for (const part of DATA.parts) {
+      for (const ch of part.chapters) {
+        for (const u of ch.units) {
+          unitMap.set(u.id, u);
+          for (const b of u.blocks) {
+            if (b.segments) {
+              for (const seg of b.segments) {
+                if (seg.type === 'blank') {
+                  blankMap.set(seg.id, { answer: seg.answer, unitId: u.id, underscores: seg.underscores });
+                  allBlankIds.push(seg.id);
+                }
+              }
+            }
+          }
+          u.paikengGroups.forEach((g, gi) => {
+            g.items.forEach((it, ii) => {
+              const key = u.id + '-pk-' + gi + '-' + ii;
+              pkMap.set(key, { item: it, unitId: u.id, groupIdx: gi, itemIdx: ii });
+            });
+          });
+          for (const m of u.mcqs) {
+            mcqMap.set(m.id, { mcq: m, unitId: u.id });
+          }
+        }
+      }
+    }
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // ===== Normalization & Numeric Equivalence =====
+    function normAnswer(s) {
+      return String(s || '')
+        .trim()
+        .replace(/s+/g, '')
+        .replace(/[（]/g, '(')
+        .replace(/[）]/g, ')')
+        .replace(/[“”]/g, '"')
+        .replace(/[‘’]/g, "'");
+    }
+
+    const NUM_EQUIV = {
+      '一': '1', '1': '1',
+      '二': '2', '两': '2', '2': '2',
+      '三': '3', '3': '3',
+      '四': '4', '4': '4',
+      '五': '5', '5': '5',
+      '六': '6', '6': '6',
+      '七': '7', '7': '7',
+      '八': '8', '8': '8',
+      '九': '9', '9': '9',
+      '十': '10', '10': '10',
+      '十三': '13', '13': '13',
+      '十四': '14', '14': '14',
+      '半': '0.5', '0.5': '0.5',
+    };
+
+    function isAnswerEqual(userVal, targetVal) {
+      const u = normAnswer(userVal);
+      const t = normAnswer(targetVal);
+      if (u === t) return true;
+      if (NUM_EQUIV[t] && NUM_EQUIV[u] && NUM_EQUIV[t] === NUM_EQUIV[u]) return true;
+      return false;
+    }
+
+    // Natural Chinese semantic normalization for 排坑手册 (so 无变化/没变化/不变 == 没有变, 第一部 == 首部, etc.)
+    function pkSemNorm(s) {
+      let x = normAnswer(s).replace(/[、，,；;。]/g, '');
+      // Synonym families (ordered longest-first so compound phrases normalize cleanly)
+      x = x
+        .replace(/没有发生变化|没有发生改变|并未发生变化|并未发生改变|没有改变|没有变化|并未改变|并未变化|未发生变化|未发生改变|未改变|未变化|没改变|没变化|无变化|无改变|没有变|没变|未变|不变/g, '没有变')
+        .replace(/第一部|第1部|首个|首部/g, '首部')
+        .replace(/世界贸易组织|世贸组织/g, '世贸组织')
+        .replace(/不划分|无需划分|不分/g, '不分')
+        .replace(/不包括|不包含|不含/g, '不包括')
+        .replace(/原则上不得|原则上不能|严禁|禁止|不得|不可|不可以|不能/g, '不得')
+        .replace(/压减|缩减|削减/g, '压减')
+        .replace(/严格控制|严控/g, '严控')
+        .replace(/一致|一样|相同/g, '相同');
+      return x;
+    }
+
+    function isPkEqual(userVal, targetVal) {
+      if (isAnswerEqual(userVal, targetVal)) return true;
+      return pkSemNorm(userVal) === pkSemNorm(targetVal);
+    }
+
+    // Strip shared prefix/suffix between original span & official correction to get the minimal core expected text
+    function getMinimalCoreCorrection(origSpan, corr) {
+      let pre = 0;
+      while (pre < origSpan.length && pre < corr.length && origSpan[pre] === corr[pre]) pre++;
+      let suf = 0;
+      while (suf < origSpan.length - pre && suf < corr.length - pre &&
+        origSpan[origSpan.length - 1 - suf] === corr[corr.length - 1 - suf]) suf++;
+      return {
+        pre,
+        suf,
+        minOrig: origSpan.slice(pre, origSpan.length - suf),
+        minCorr: corr.slice(pre, corr.length - suf),
+      };
+    }
+
+    // Character-level LCS diff for blanks & partial edits
+    function buildInlineDiffHtml(userRaw, targetRaw) {
+      const uStr = String(userRaw || '').trim();
+      const tStr = String(targetRaw || '').trim();
+      const u = Array.from(uStr);
+      const t = Array.from(tStr);
+
+      if (u.length === 0) return '<span class="d-miss">' + esc(tStr) + '</span>';
+
+      const m = u.length, n = t.length;
+      const dp = Array.from({ length: m + 1 }, () => new Int16Array(n + 1));
+      for (let i = m - 1; i >= 0; i--) {
+        for (let j = n - 1; j >= 0; j--) {
+          if (normAnswer(u[i]) === normAnswer(t[j])) {
+            dp[i][j] = dp[i + 1][j + 1] + 1;
+          } else {
+            dp[i][j] = Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+      }
+
+      const ops = [];
+      let i = 0, j = 0;
+      while (i < m && j < n) {
+        if (normAnswer(u[i]) === normAnswer(t[j])) {
+          ops.push({ type: 'eq', ch: t[j] });
+          i++; j++;
+        } else if (dp[i + 1][j] >= dp[i][j + 1]) {
+          ops.push({ type: 'del', ch: u[i++] });
+        } else {
+          ops.push({ type: 'ins', ch: t[j++] });
+        }
+      }
+      while (i < m) ops.push({ type: 'del', ch: u[i++] });
+      while (j < n) ops.push({ type: 'ins', ch: t[j++] });
+
+      let html = '';
+      let idx = 0;
+      while (idx < ops.length) {
+        if (ops[idx].type === 'eq') {
+          let chunk = '';
+          while (idx < ops.length && ops[idx].type === 'eq') chunk += ops[idx++].ch;
+          html += '<span class="d-ok">' + esc(chunk) + '</span>';
+        } else {
+          let dels = '', inss = '';
+          while (idx < ops.length && ops[idx].type !== 'eq') {
+            if (ops[idx].type === 'del') dels += ops[idx].ch;
+            else inss += ops[idx].ch;
+            idx++;
+          }
+          if (dels) html += '<span class="d-wrong">' + esc(dels) + '</span>';
+          if (inss) html += '<span class="d-miss">' + esc(inss) + '</span>';
+        }
+      }
+      return html;
+    }
+
+    // ===== Render Blank HTML =====
+    function blankWidthEm(answer, userVal) {
+      const base = Math.max(Array.from(answer).length + 1.4, 4.4);
+      const typed = userVal ? Array.from(userVal).length + 1.6 : 0;
+      return Math.min(26, Math.max(base, typed)).toFixed(1) + 'em';
+    }
+
+    function renderBlankInner(id) {
+      const info = blankMap.get(id);
+      const st = state.blanks[id];
+      if (st && st.revealed) {
+        return '<span class="blank-graded is-revealed" data-blank-reedit="' + id + '" title="点击重新作答">' +
+          '<span class="blank-diff-line">' + esc(info.answer) + '</span>' +
+          '</span>';
+      }
+      if (st && st.graded) {
+        if (st.ok) {
+          return '<span class="blank-graded is-ok" data-blank-reedit="' + id + '" title="点击重新作答">' +
+            '<span class="blank-diff-line">' + esc(info.answer) + '<span class="d-check-ok">✓</span></span>' +
+            '</span>';
+        } else {
+          const diffHtml = buildInlineDiffHtml(st.val, info.answer);
+          const hasTyped = (st.val || '').trim().length > 0;
+          return '<span class="blank-graded is-err" data-blank-reedit="' + id + '" title="点击重新作答">' +
+            '<span class="blank-diff-line">' + diffHtml + '</span>' +
+            (hasTyped ? '<span class="blank-ans-pill">✓ ' + esc(info.answer) + '</span>' : '') +
+            '</span>';
+        }
+      }
+      const val = st ? (st.val || '') : '';
+      const w = blankWidthEm(info.answer, val);
+      return '<input class="blank-input" type="text" data-blank-id="' + id + '" value="' + esc(val) + '" style="width:' + w + '" autocomplete="off" spellcheck="false" aria-label="填空" />';
+    }
+
+    // ===== Render 排坑手册 Item HTML =====
+    function applyEditsToText(text, edits, item, isGraded) {
+      if (!edits || edits.length === 0) {
+        if (isGraded && !item.isCorrect && item.spans && item.spans.length > 0) {
+          const sortedSpans = [...item.spans].sort((a, b) => a.start - b.start);
+          let out = '';
+          let pos = 0;
+          sortedSpans.forEach((sp, idx) => {
+            if (sp.start > pos) out += esc(text.slice(pos, sp.start));
+            out += '<span class="pk-trap-mark">' + esc(text.slice(sp.start, sp.end)) + '</span>';
+            if (!item.isConceptual && item.corrections[idx]) {
+              out += '<span class="pk-trap-fix">' + esc(item.corrections[idx]) + '</span>';
+            }
+            pos = sp.end;
+          });
+          if (pos < text.length) out += esc(text.slice(pos));
+          return out;
+        }
+        return esc(text);
+      }
+
+      const sorted = [...edits].sort((a, b) => a.start - b.start);
+      let out = '';
+      let pos = 0;
+      for (const ed of sorted) {
+        if (ed.start < pos) continue;
+        if (ed.start > pos) out += esc(text.slice(pos, ed.start));
+        const insCls = ed.matched === true ? 'pk-edit-ins is-ok' : (ed.matched === false ? 'pk-edit-ins is-err' : 'pk-edit-ins');
+        out += '<span class="pk-edit-del">' + esc(text.slice(ed.start, ed.end)) + '</span>';
+        if (ed.matched === false && ed.expected) {
+          out += '<span class="' + insCls + '">' + buildInlineDiffHtml(ed.val, ed.expected) + '</span>';
+        } else {
+          out += '<span class="' + insCls + '">' + esc(ed.val) + '</span>';
+        }
+        pos = ed.end;
+      }
+      if (pos < text.length) out += esc(text.slice(pos));
+      return out;
+    }
+
+    function renderPkItemHtml(pkKey) {
+      const { item } = pkMap.get(pkKey);
+      const st = state.pk[pkKey] || { mode: 'idle', edits: [] };
+
+      let stateClass = '';
+      if (st.mode === 'graded') {
+        stateClass = st.status === 'ok' ? ' pk-state-ok' : ' pk-state-err';
+      } else if (st.status === 'partial') {
+        stateClass = ' pk-state-partial';
+      }
+
+      const sentenceHtml = applyEditsToText(item.text, st.edits, item, st.mode === 'graded');
+
+      let btnsHtml = '';
+      if (st.mode === 'graded') {
+        if (st.userJudge === 'ok') {
+          btnsHtml += '<button class="pk-btn btn-right ' + (st.status === 'ok' ? 'chosen-ok' : 'chosen-err') + '" disabled>✓ 正确</button>';
+        }
+        if (st.status === 'err' && !item.isCorrect && !st.revealed && st.edits && st.edits.length > 0 && st.hitTrap) {
+          btnsHtml += '<button class="pk-btn btn-right" data-pk-force-ok="' + pkKey + '" title="表达不同但意思一致，手动标为通过">算我对</button>';
+        }
+        btnsHtml += '<button class="pk-btn" data-pk-reset="' + pkKey + '">重做</button>';
+      } else {
+        if (st.edits && st.edits.length > 0) {
+          btnsHtml += '<button class="pk-btn btn-check" data-pk-submit="' + pkKey + '">核对</button>';
+          btnsHtml += '<button class="pk-btn" data-pk-reset="' + pkKey + '">撤销</button>';
+        } else {
+          btnsHtml += '<button class="pk-btn btn-right" data-pk-judge-ok="' + pkKey + '">✓ 正确</button>';
+        }
+        btnsHtml += '<button class="pk-btn" data-pk-reveal="' + pkKey + '">看答案</button>';
+      }
+
+      let fbHtml = '';
+      if (st.status === 'partial' && st.mode !== 'graded') {
+        fbHtml = '<div class="pk-feedback partial">' +
+          '<span>✓ 已修正 ' + st.edits.length + '/' + item.spans.length + ' 处坑点，请继续划选句中另一处错误关键词替换（或点「核对」查看答案）。</span>' +
+          '</div>';
+      } else if (st.mode === 'graded') {
+        if (st.status === 'ok') {
+          const msg = item.isCorrect
+            ? '✓ 判断正确！该表述无误。'
+            : (item.isConceptual ? '✓ 抓住关键坑点！官方说明：' : '✓ 排坑成功！');
+          fbHtml = '<div class="pk-feedback ok"><span>' + msg + '</span>' +
+            '<span class="pk-official-ans">【' + esc(item.isCorrect ? '√' : item.ansRaw) + '】</span></div>';
+        } else {
+          let reason = '';
+          if (st.revealed) {
+            reason = item.isCorrect ? '该句表述正确，无陷阱：' : '官方标出坑点（见句中红线处）→ 正确应为：';
+          } else if (item.isCorrect) {
+            reason = '✗ 该句其实表述完全正确，无需修改！';
+          } else if (st.userJudge === 'ok') {
+            reason = '✗ 踩坑啦！该句有误，注意红线标出的关键词 → 正确应为：';
+          } else {
+            reason = '✗ 修改有出入。官方标出坑点：' + item.spans.map(s => '「' + esc(s.text) + '」').join('、') + ' → 正确应为：';
+          }
+          fbHtml = '<div class="pk-feedback err"><span>' + reason + '</span>' +
+            '<span class="pk-official-ans">【' + esc(item.ansRaw) + '】</span></div>';
+        }
+      }
+
+      return '<div class="pk-item' + stateClass + '" data-pk-key="' + pkKey + '">' +
+        '<div class="pk-row">' +
+          '<div class="pk-sentence-wrap">' +
+            '<span class="pk-num">' + item.num + '.</span>' +
+            '<span class="pk-text" data-pk-text="' + pkKey + '">' + sentenceHtml + '</span>' +
+          '</div>' +
+          '<div class="pk-btns">' + btnsHtml + '</div>' +
+        '</div>' +
+        fbHtml +
+      '</div>';
+    }
+
+    // ===== Render Personal Marked Text for MCQ =====
+    function renderMarkedText(text, marks, mcqId, slotKey) {
+      if (!marks || marks.length === 0) return esc(text);
+      const sorted = [...marks].sort((a, b) => a.start - b.start);
+      let out = '', pos = 0;
+      sorted.forEach((mk, idx) => {
+        if (mk.start < pos) return;
+        if (mk.start > pos) out += esc(text.slice(pos, mk.start));
+        const slice = esc(text.slice(mk.start, mk.end));
+        const rmAttr = ' data-rm-mark="' + mcqId + '|' + slotKey + '|' + idx + '" title="点击移除该个人标记"';
+        if (mk.kind === 'hl') {
+          out += '<span class="u-mark-hl"' + rmAttr + '>' + slice + '</span>';
+        } else if (mk.kind === 'note') {
+          out += '<span class="u-mark-err"' + rmAttr + '>' + slice + '</span>' +
+            '<span class="u-mark-note"' + rmAttr + '>' + esc(mk.note) + '</span>';
+        } else {
+          out += '<span class="u-mark-err"' + rmAttr + '>' + slice + '</span>';
+        }
+        pos = mk.end;
+      });
+      if (pos < text.length) out += esc(text.slice(pos));
+      return out;
+    }
+
+    // Compute which options A/B/C/D are auto-eliminated based on user's personal ✓/✗ flags on ①②③④ statements
+    function getEliminatedOptions(m, flags) {
+      const elim = new Set();
+      if (!m.statements || m.statements.length === 0 || !flags) return elim;
+      const isNegStem = /不正确|错误|不符合|有误|不属于/.test(m.stem);
+      const optValues = Object.values(m.options);
+      const isComboOpts = optValues.some(v => /[①②③④⑤⑥⑦⑧⑨⑩]/.test(v));
+
+      if (isComboOpts) {
+        // Positive stem: marking statement ② as ✗ eliminates any option containing ②
+        // Negative stem: marking statement ① as ✓ eliminates any option containing ①
+        const elimFlag = isNegStem ? 'ok' : 'err';
+        const excludedSyms = [];
+        m.statements.forEach((s, si) => {
+          if (flags[si] === elimFlag) {
+            const sym = (s.match(/^([①②③④⑤⑥⑦⑧⑨⑩])/) || [])[1];
+            if (sym) excludedSyms.push(sym);
+          }
+        });
+        if (excludedSyms.length > 0) {
+          for (const k of ['A', 'B', 'C', 'D']) {
+            if (excludedSyms.some(sym => m.options[k].includes(sym))) {
+              elim.add(k);
+            }
+          }
+        }
+        return elim;
+      }
+
+      // Count-type options (e.g. "1项", "2项", "3项", "4项")
+      const isCountOpts = optValues.every(v => /^d+s*项$/.test(v.trim()));
+      if (isCountOpts) {
+        const total = m.statements.length;
+        let okCnt = 0, errCnt = 0;
+        for (let si = 0; si < total; si++) {
+          if (flags[si] === 'ok') okCnt++;
+          else if (flags[si] === 'err') errCnt++;
+        }
+        if (okCnt > 0 || errCnt > 0) {
+          const minPossible = isNegStem ? errCnt : okCnt;
+          const maxPossible = isNegStem ? (total - okCnt) : (total - errCnt);
+          for (const k of ['A', 'B', 'C', 'D']) {
+            const n = parseInt(m.options[k], 10);
+            if (n < minPossible || n > maxPossible) elim.add(k);
+          }
+        }
+      }
+      return elim;
+    }
+
+    // ===== Render MCQ Card HTML =====
+    function renderMcqHtml(m) {
+      const st = state.mcqs[m.id];
+      const mk = state.mcqMarks[m.id] || {};
+      const flags = mk.flags || {};
+      const spans = mk.spans || {};
+      const cardCls = st ? (st.ok ? ' mcq-ok' : ' mcq-err') : '';
+      const isLocked = !!st;
+      const eliminatedOpts = isLocked ? new Set() : getEliminatedOptions(m, flags);
+
+      const hasAnyMarks = Object.keys(flags).length > 0 || Object.values(spans).some(arr => arr && arr.length > 0);
+
+      const maxOptLen = Math.max(m.options.A.length, m.options.B.length, m.options.C.length, m.options.D.length);
+      const optGridCls = maxOptLen <= 10 ? ' compact' : (maxOptLen <= 22 ? ' two-col' : '');
+
+      let stmtHtml = '';
+      if (m.statements && m.statements.length > 0) {
+        stmtHtml = '<div class="mcq-statements">' + m.statements.map((s, si) => {
+          const slotKey = 's' + si;
+          const flag = flags[si];
+          const flagCls = flag === 'ok' ? ' flag-ok' : (flag === 'err' ? ' flag-err' : '');
+          const flagTxt = flag === 'ok' ? '✓' : (flag === 'err' ? '✗' : '标');
+          return '<div class="mcq-stmt-row">' +
+            '<div class="mcq-markable" data-mcq-mark-target="' + m.id + '|' + slotKey + '">' +
+              renderMarkedText(s, spans[slotKey], m.id, slotKey) +
+            '</div>' +
+            '<button type="button" class="stmt-flag-btn' + flagCls + '" data-stmt-flag="' + m.id + '|' + si + '" title="点击切换个人判断标记（✓/✗）">' + flagTxt + '</button>' +
+          '</div>';
+        }).join('') + '</div>';
+      }
+
+      const optsHtml = ['A', 'B', 'C', 'D'].map(k => {
+        const slotKey = 'o' + k;
+        let cls = 'mcq-opt';
+        if (isLocked) cls += ' is-locked';
+        if (!isLocked && eliminatedOpts.has(k)) cls += ' opt-eliminated';
+        if (st) {
+          if (k === m.answer) cls += ' opt-correct';
+          else if (k === st.pick && !st.ok) cls += ' opt-wrong';
+        }
+        return '<div role="button" tabindex="0" class="' + cls + '" data-mcq-id="' + m.id + '" data-opt="' + k + '">' +
+          '<span class="mcq-opt-key">' + k + '</span>' +
+          '<span class="mcq-markable" data-mcq-mark-target="' + m.id + '|' + slotKey + '">' +
+            renderMarkedText(m.options[k], spans[slotKey], m.id, slotKey) +
+          '</span>' +
+        '</div>';
+      }).join('');
+
+      const showExp = (!!st || !!mk.showExp) && !!m.explanation;
+
+      let footHtml = '';
+      if (st || hasAnyMarks || mk.showExp) {
+        footHtml = '<div class="mcq-foot">' +
+          (st
+            ? (st.ok
+                ? '<span class="mcq-res-ok">✓ 回答正确（答案：' + m.answer + '）</span>'
+                : '<span class="mcq-res-err">✗ 你选了 ' + st.pick + '<span class="ans">正确答案：' + m.answer + '</span></span>')
+            : '<span></span>') +
+          '<div class="mcq-foot-right">' +
+            (hasAnyMarks ? '<button type="button" class="mini-btn" data-mcq-clear-marks="' + m.id + '">清除标记</button>' : '') +
+            (!st && m.explanation ? '<button type="button" class="mini-btn" data-mcq-toggle-exp="' + m.id + '">' + (mk.showExp ? '收起解析' : '看解析') + '</button>' : '') +
+            (st ? '<button type="button" class="mini-btn" data-mcq-reset="' + m.id + '">重做</button>' : '') +
+          '</div>' +
+        '</div>';
+      } else if (m.explanation) {
+        // Subtle unobtrusive footer with 看解析 only? Better keep clean until answered or let user peek via subtle button
+        footHtml = '<div class="mcq-foot">' +
+          '<span></span>' +
+          '<div class="mcq-foot-right">' +
+            '<button type="button" class="mini-btn" data-mcq-toggle-exp="' + m.id + '">看解析</button>' +
+          '</div>' +
+        '</div>';
+      }
+
+      const expHtml = showExp
+        ? '<div class="mcq-exp"><b>简要解析：</b>' + esc(m.explanation) + '</div>'
+        : '';
+
+      return '<div class="mcq-card' + cardCls + '" data-mcq-card="' + m.id + '">' +
+        '<div class="mcq-stem"><span class="mcq-num-tag">' + m.qType + ' ' + m.num + '</span>' +
+          '<span class="mcq-markable" data-mcq-mark-target="' + m.id + '|stem">' + renderMarkedText(m.stem, spans.stem, m.id, 'stem') + '</span>' +
+        '</div>' +
+        stmtHtml +
+        '<div class="mcq-options' + optGridCls + '">' + optsHtml + '</div>' +
+        footHtml +
+        expHtml +
+      '</div>';
+    }
+
+    // ===== Render 消化清单 Expansion Notes Below a Block =====
+    function renderNotesForBlock(blockKey) {
+      const list = state.notes?.[blockKey];
+      if (!list || list.length === 0) return '';
+      return list.map(n =>
+        '<div class="xh-note-card" data-note-id="' + esc(n.id) + '">' +
+          '<div class="xh-note-head">' +
+            '<span class="xh-note-quote" title="' + esc(n.quote) + '">✎ ' + esc(n.quote) + '</span>' +
+            '<span class="xh-note-ops">' +
+              '<button type="button" class="xh-note-op" data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '">编辑</button>' +
+              '<button type="button" class="xh-note-op del" data-note-del="' + esc(blockKey) + '|' + esc(n.id) + '">删除</button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="xh-note-body">' + esc(n.content) + '</div>' +
+        '</div>'
+      ).join('');
+    }
+
+    function rerenderBlockNotes(blockKey) {
+      const slot = document.querySelector('[data-notes-for="' + blockKey + '"]');
+      if (slot) slot.innerHTML = renderNotesForBlock(blockKey);
+    }
+
+    // ===== Initial Full Render (All 60 Units Top-to-Bottom) =====
+    function renderAll() {
+      const tocParts = [];
+      const contentChunks = [];
+
+      for (const part of DATA.parts) {
+        tocParts.push('<div class="toc-part"><div class="toc-part-title">' + esc(part.title) + '</div>');
+        contentChunks.push(
+          '<div class="part-banner" id="' + part.id + '">' +
+            '<div class="part-kicker">POLITICAL THEORY · PART ' + part.num + '</div>' +
+            '<h2>' + esc(part.title) + '</h2>' +
+          '</div>'
+        );
+
+        for (const ch of part.chapters) {
+          if (ch.title) {
+            tocParts.push('<div class="toc-chapter-title">' + esc(ch.title) + '</div>');
+            contentChunks.push('<div class="chapter-banner" id="' + ch.id + '">' + esc(ch.title) + '</div>');
+          }
+
+          for (const u of ch.units) {
+            const uMcqCount = u.mcqs.length;
+
+            tocParts.push(
+              '<a class="toc-link" href="#' + u.id + '" data-toc-unit="' + u.id + '">' +
+                '<span class="toc-title">' + esc(u.title) + '</span>' +
+                '<span class="toc-dot" id="toc-dot-' + u.id + '"></span>' +
+              '</a>'
+            );
+
+            const xhHtml = u.blocks.map((b, bi) => {
+              const blockKey = u.id + '-b-' + bi;
+              let mainEl = '';
+              if (b.kind === 'callout') {
+                mainEl = '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span>' + esc(b.text) + '</div>';
+              } else {
+                const inner = (b.segments || []).map(seg => {
+                  if (seg.type === 'text') return esc(seg.text);
+                  return '<span class="blank-wrap" data-blank-wrap="' + seg.id + '">' + renderBlankInner(seg.id) + '</span>';
+                }).join('');
+                if (b.kind === 'h3') mainEl = '<div class="xh-h3">' + inner + '</div>';
+                else if (b.kind === 'h4') mainEl = '<div class="xh-h4">' + inner + '</div>';
+                else if (b.kind === 'h5') mainEl = '<div class="xh-h5">' + inner + '</div>';
+                else mainEl = '<p>' + inner + '</p>';
+              }
+              return '<div class="xh-block-wrap" data-xh-block="' + blockKey + '">' +
+                mainEl +
+                '<div class="xh-notes-slot" data-notes-for="' + blockKey + '">' + renderNotesForBlock(blockKey) + '</div>' +
+              '</div>';
+            }).join('');
+
+            const pkHtml = u.paikengGroups.map((g, gi) => {
+              const gTitle = u.paikengGroups.length > 1 ? '<div class="pk-group-title">' + esc(g.title) + '</div>' : '';
+              const itemsHtml = g.items.map((it, ii) => renderPkItemHtml(u.id + '-pk-' + gi + '-' + ii)).join('');
+              return gTitle + itemsHtml;
+            }).join('');
+
+            const mcqHtml = u.mcqs.map(m => renderMcqHtml(m)).join('');
+
+            const searchBlob = (u.title + ' ' + u.chapterTitle + ' ' + u.badge + ' ' +
+              u.blocks.map(b => b.text || (b.segments || []).map(s => s.type === 'blank' ? s.answer : s.text).join('')).join(' ')).toLowerCase();
+
+            contentChunks.push(
+              '<article class="unit-card" id="' + u.id + '" data-unit-id="' + u.id + '" data-search="' + esc(searchBlob) + '">' +
+                '<header class="unit-header">' +
+                  '<div class="unit-title-wrap">' +
+                    (u.badge ? '<span class="unit-badge">' + esc(u.badge) + '</span>' : '') +
+                    '<h3 class="unit-title">' + esc(u.title) + '</h3>' +
+                  '</div>' +
+                  '<div class="sub-actions xh-header-actions">' +
+                    '<button type="button" class="mini-btn primary" data-unit-check-xh="' + u.id + '">核对已填</button>' +
+                    '<button type="button" class="mini-btn" data-unit-reveal-xh="' + u.id + '">显示全部答案</button>' +
+                    '<button type="button" class="mini-btn" data-unit-reset-xh="' + u.id + '">清空本节</button>' +
+                  '</div>' +
+                '</header>' +
+
+                '<section class="sub-section xh-section">' +
+                  '<div class="xh-body">' + xhHtml + '</div>' +
+                '</section>' +
+
+                '<section class="sub-section pk-section">' +
+                  '<div class="sub-bar">' +
+                    '<div class="sub-actions">' +
+                      '<button type="button" class="mini-btn" data-unit-reveal-pk="' + u.id + '">本节看答案</button>' +
+                      '<button type="button" class="mini-btn" data-unit-reset-pk="' + u.id + '">重练本节</button>' +
+                    '</div>' +
+                  '</div>' +
+                  '<div class="pk-list">' + pkHtml + '</div>' +
+                '</section>' +
+
+                (uMcqCount > 0 ? (
+                  '<section class="sub-section mcq-section">' +
+                    '<div class="sub-bar">' +
+                      '<div class="sub-actions">' +
+                        '<button type="button" class="mini-btn" data-unit-reset-mcq="' + u.id + '">重做本节</button>' +
+                      '</div>' +
+                    '</div>' +
+                    '<div class="mcq-list">' + mcqHtml + '</div>' +
+                  '</section>'
+                ) : '') +
+              '</article>'
+            );
+          }
+        }
+        tocParts.push('</div>');
+      }
+
+      document.getElementById('tocSidebar').innerHTML = tocParts.join('');
+      document.getElementById('contentRoot').innerHTML = contentChunks.join('');
+      updateAllStats();
+    }
+
+    // ===== Stats Updating =====
+    function updateUnitStats(unitId) {
+      const u = unitMap.get(unitId);
+      if (!u) return;
+      let bTotal = 0, bOk = 0, pkTotal = 0, pkOk = 0, mTotal = u.mcqs.length, mOk = 0;
+      for (const b of u.blocks) {
+        for (const s of (b.segments || [])) {
+          if (s.type === 'blank') {
+            bTotal++;
+            if (state.blanks[s.id]?.graded && state.blanks[s.id]?.ok) bOk++;
+          }
+        }
+      }
+      u.paikengGroups.forEach((g, gi) => {
+        g.items.forEach((_, ii) => {
+          pkTotal++;
+          const st = state.pk[u.id + '-pk-' + gi + '-' + ii];
+          if (st?.mode === 'graded' && st?.status === 'ok') pkOk++;
+        });
+      });
+      for (const m of u.mcqs) {
+        if (state.mcqs[m.id]?.ok) mOk++;
+      }
+
+      const dotEl = document.getElementById('toc-dot-' + unitId);
+      const tocLink = document.querySelector('[data-toc-unit="' + unitId + '"]');
+      if (dotEl && tocLink) {
+        const doneAll = (bOk === bTotal) && (pkOk === pkTotal) && (mOk === mTotal);
+        if (doneAll && (bTotal + pkTotal + mTotal > 0)) {
+          dotEl.textContent = '✓';
+          tocLink.classList.add('done');
+        } else {
+          const doneSum = bOk + pkOk + mOk;
+          const totSum = bTotal + pkTotal + mTotal;
+          dotEl.textContent = doneSum > 0 ? Math.round((doneSum / totSum) * 100) + '%' : '';
+          tocLink.classList.remove('done');
+        }
+      }
+    }
+
+    function updateGlobalStats() {
+      let bOk = 0, pkOk = 0, mOk = 0;
+      for (const id of blankMap.keys()) {
+        if (state.blanks[id]?.graded && state.blanks[id]?.ok) bOk++;
+      }
+      for (const k of pkMap.keys()) {
+        if (state.pk[k]?.mode === 'graded' && state.pk[k]?.status === 'ok') pkOk++;
+      }
+      for (const id of mcqMap.keys()) {
+        if (state.mcqs[id]?.ok) mOk++;
+      }
+      document.getElementById('statBlankOk').textContent = bOk;
+      document.getElementById('statBlankTotal').textContent = blankMap.size;
+      document.getElementById('statPkOk').textContent = pkOk;
+      document.getElementById('statPkTotal').textContent = pkMap.size;
+      document.getElementById('statMcqOk').textContent = mOk;
+      document.getElementById('statMcqTotal').textContent = mcqMap.size;
+    }
+
+    function updateAllStats() {
+      for (const uid of unitMap.keys()) updateUnitStats(uid);
+      updateGlobalStats();
+    }
+
+    // ===== Interaction 1: Blanks =====
+    function rerenderBlank(id) {
+      const wrap = document.querySelector('[data-blank-wrap="' + id + '"]');
+      if (wrap) wrap.innerHTML = renderBlankInner(id);
+    }
+
+    function gradeBlank(id, currentVal) {
+      const info = blankMap.get(id);
+      if (!info) return;
+      const val = (currentVal !== undefined ? currentVal : (state.blanks[id]?.val || '')).trim();
+      const ok = isAnswerEqual(val, info.answer);
+      state.blanks[id] = { val, graded: true, ok };
+      saveState();
+      rerenderBlank(id);
+      updateUnitStats(info.unitId);
+      updateGlobalStats();
+    }
+
+    function focusNextBlank(currentId) {
+      const idx = allBlankIds.indexOf(currentId);
+      if (idx < 0) return;
+      for (let i = idx + 1; i < allBlankIds.length; i++) {
+        const inp = document.querySelector('input[data-blank-id="' + allBlankIds[i] + '"]');
+        if (inp && inp.offsetParent !== null) { inp.focus(); return; }
+      }
+    }
+
+    let isComposingInput = false;
+    document.addEventListener('compositionstart', () => { isComposingInput = true; });
+    document.addEventListener('compositionend', () => { isComposingInput = false; });
+
+    const contentRoot = document.getElementById('contentRoot');
+
+    contentRoot.addEventListener('input', (e) => {
+      const inp = e.target.closest('input.blank-input');
+      if (!inp) return;
+      const id = inp.dataset.blankId;
+      const info = blankMap.get(id);
+      if (!info) return;
+      state.blanks[id] = { val: inp.value, graded: false, ok: false };
+      inp.style.width = blankWidthEm(info.answer, inp.value);
+      saveState();
+    });
+
+    contentRoot.addEventListener('keydown', (e) => {
+      const inp = e.target.closest('input.blank-input');
+      if (!inp) return;
+      if (e.key === 'Enter' && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
+        e.preventDefault();
+        const id = inp.dataset.blankId;
+        gradeBlank(id, inp.value);
+        if (state.blanks[id]?.ok) focusNextBlank(id);
+      }
+    });
+
+    // ===== Interaction 2: 排坑手册 Drag-Select & Unified unionRange Matcher =====
+    const pkPopover = document.getElementById('pkPopover');
+    const pkPopTarget = document.getElementById('pkPopTarget');
+    const pkPopInput = document.getElementById('pkPopInput');
+    const pkPopSubmit = document.getElementById('pkPopSubmit');
+    const pkPopClose = document.getElementById('pkPopClose');
+    let activePkSel = null;
+
+    // ===== Interaction 3: MCQ Personal Private Markup Popover =====
+    const mcqPopover = document.getElementById('mcqPopover');
+    const mcqPopInput = document.getElementById('mcqPopInput');
+    const mcqPopSubmit = document.getElementById('mcqPopSubmit');
+    const mcqPopClose = document.getElementById('mcqPopClose');
+    const mcqMarkErrBtn = document.getElementById('mcqMarkErrBtn');
+    const mcqMarkHlBtn = document.getElementById('mcqMarkHlBtn');
+    let activeMcqSel = null; // { mcqId, slotKey, start, end, orig }
+    let justFinishedDragSelect = false;
+
+    // ===== Interaction 4: 消化清单 Expansion Notes Popover =====
+    const xhNotePopover = document.getElementById('xhNotePopover');
+    const xhNotePopTarget = document.getElementById('xhNotePopTarget');
+    const xhNoteInput = document.getElementById('xhNoteInput');
+    const xhNoteSaveBtn = document.getElementById('xhNoteSaveBtn');
+    const xhNotePopClose = document.getElementById('xhNotePopClose');
+    let activeXhNote = null; // { blockKey, quote, editId?: string }
+
+    function closeAllPopovers() {
+      pkPopover.classList.remove('show');
+      mcqPopover.classList.remove('show');
+      xhNotePopover.classList.remove('show');
+      activePkSel = null;
+      activeMcqSel = null;
+      activeXhNote = null;
+    }
+
+    function positionPopover(popEl, rect) {
+      popEl.classList.add('show');
+      const popW = popEl.offsetWidth || 348;
+      const popH = popEl.offsetHeight || 115;
+      let left = rect.left + rect.width / 2 - popW / 2;
+      left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
+      let top = rect.top - popH - 10;
+      if (top < 66) top = rect.bottom + 10;
+      popEl.style.left = left + 'px';
+      popEl.style.top = top + 'px';
+    }
+
+    function rerenderPkItem(pkKey) {
+      const el = document.querySelector('[data-pk-key="' + pkKey + '"]');
+      if (el) el.outerHTML = renderPkItemHtml(pkKey);
+      const meta = pkMap.get(pkKey);
+      if (meta) { updateUnitStats(meta.unitId); updateGlobalStats(); }
+    }
+
+    function rerenderMcqCard(mid) {
+      const meta = mcqMap.get(mid);
+      if (!meta) return;
+      const card = document.querySelector('[data-mcq-card="' + mid + '"]');
+      if (card) card.outerHTML = renderMcqHtml(meta.mcq);
+      updateUnitStats(meta.unitId);
+      updateGlobalStats();
+    }
+
+    // Generic helper to map DOM selection range inside container with existing inline spans back to original plain-text offsets
+    function getOriginalOffsets(containerEl, range, existingSpans, skipClass) {
+      if (!containerEl.contains(range.startContainer) || !containerEl.contains(range.endContainer)) return null;
+      if (range.startContainer.nodeType !== Node.TEXT_NODE || range.endContainer.nodeType !== Node.TEXT_NODE) return null;
+      if (range.startContainer.parentElement !== containerEl || range.endContainer.parentElement !== containerEl) return null;
+
+      const sorted = [...(existingSpans || [])].sort((a, b) => a.start - b.start);
+      let origPos = 0, idx = 0, startOffset = -1, endOffset = -1;
+
+      for (const node of containerEl.childNodes) {
+        if (node.nodeType === Node.TEXT_NODE) {
+          const len = node.nodeValue.length;
+          if (node === range.startContainer) startOffset = origPos + range.startOffset;
+          if (node === range.endContainer) endOffset = origPos + range.endOffset;
+          origPos += len;
+        } else if (node.nodeType === Node.ELEMENT_NODE && skipClass.some(c => node.classList.contains(c))) {
+          if (idx < sorted.length) {
+            origPos = sorted[idx].end;
+            idx++;
+          }
+        }
+      }
+      if (startOffset < 0 || endOffset <= startOffset) return null;
+      for (const sp of sorted) {
+        if (Math.max(startOffset, sp.start) < Math.min(endOffset, sp.end)) return null;
+      }
+      return { start: startOffset, end: endOffset };
+    }
+
+    function buildExpectedSentence(item) {
+      if (item.isCorrect || !item.spans || item.spans.length === 0) return item.text;
+      const sorted = item.spans.map((sp, i) => ({ ...sp, corr: item.corrections[i] ?? item.ansRaw })).sort((a, b) => a.start - b.start);
+      let out = '', pos = 0;
+      for (const sp of sorted) {
+        if (sp.start > pos) out += item.text.slice(pos, sp.start);
+        out += sp.corr;
+        pos = sp.end;
+      }
+      if (pos < item.text.length) out += item.text.slice(pos);
+      return out;
+    }
+
+    function buildUserSentence(text, edits) {
+      const sorted = [...edits].sort((a, b) => a.start - b.start);
+      let out = '', pos = 0;
+      for (const ed of sorted) {
+        if (ed.start > pos) out += text.slice(pos, ed.start);
+        out += ed.val;
+        pos = ed.end;
+      }
+      if (pos < text.length) out += text.slice(pos);
+      return out;
+    }
+
+    // Unified unionRange matcher: handles narrower selections (e.g. 新变化->没有变 inside 国际地位和基本国情新变化->国际地位和基本国情没有变),
+    // exact selections (十九大->十八大), AND wider selections (党的十九大->党的十八大)!
+    function doesSingleEditMatchSpan(item, edit, spanIdx) {
+      const sp = item.spans[spanIdx];
+      const corr = item.corrections[spanIdx] ?? item.ansRaw;
+      if (!sp) return false;
+
+      const overlap = Math.min(edit.end, sp.end) - Math.max(edit.start, sp.start);
+      if (overlap <= 0) return false;
+
+      const uStart = Math.min(edit.start, sp.start);
+      const uEnd = Math.max(edit.end, sp.end);
+      const userWindow = item.text.slice(uStart, edit.start) + edit.val + item.text.slice(edit.end, uEnd);
+      const expWindow = item.text.slice(uStart, sp.start) + corr + item.text.slice(sp.end, uEnd);
+
+      if (isPkEqual(userWindow, expWindow) || isPkEqual(edit.val, corr)) {
+        return true;
+      }
+
+      // Also compare directly against the minimal core correction when user selected a narrower sub-phrase!
+      const { minCorr } = getMinimalCoreCorrection(sp.text, corr);
+      if (minCorr && isPkEqual(edit.val, minCorr)) {
+        return true;
+      }
+
+      // For the 3 explanatory/conceptual items (e.g. 不可完全放开 / 没有谁更重要 / 高等教育尚未超过90%)
+      if (item.isConceptual && normAnswer(edit.val).length >= 1) {
+        // User accurately spotted the trap phrase and offered a meaningful correction/deletion
+        const uNorm = normAnswer(edit.val);
+        const tNorm = normAnswer(corr);
+        if (uNorm !== normAnswer(item.text.slice(edit.start, edit.end))) {
+          let hits = 0;
+          for (const ch of Array.from(new Set(Array.from(uNorm)))) {
+            if (tNorm.includes(ch)) hits++;
+          }
+          if (hits >= 2 || /删|去|无|不|未|60%|并非|辩证|压减|缩减|放宽/.test(uNorm)) return true;
+        }
+      }
+      return false;
+    }
+
+    function evaluatePkEdits(pkKey, forceFinal) {
+      const { item } = pkMap.get(pkKey);
+      const st = state.pk[pkKey];
+      if (!st) return;
+
+      if (item.isCorrect) {
+        st.edits.forEach(ed => { ed.matched = false; });
+        st.mode = 'graded';
+        st.status = 'err';
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
+      // Always check full resulting sentence first (with semantic synonym equivalence!)
+      const userSent = buildUserSentence(item.text, st.edits);
+      const expSent = buildExpectedSentence(item);
+      if (isPkEqual(userSent, expSent)) {
+        st.edits.forEach(ed => { ed.matched = true; });
+        st.mode = 'graded';
+        st.status = 'ok';
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
+      const usedSpan = new Set();
+      let matchedCount = 0;
+      let hitTrap = false;
+      for (const ed of st.edits) {
+        let hitIdx = -1;
+        for (let si = 0; si < item.spans.length; si++) {
+          if (usedSpan.has(si)) continue;
+          if (doesSingleEditMatchSpan(item, ed, si)) { hitIdx = si; break; }
+        }
+        if (hitIdx >= 0) {
+          usedSpan.add(hitIdx);
+          ed.matched = true;
+          matchedCount++;
+          hitTrap = true;
+        } else {
+          let nearIdx = -1;
+          for (let si = 0; si < item.spans.length; si++) {
+            const sp = item.spans[si];
+            if (Math.min(ed.end, sp.end) - Math.max(ed.start, sp.start) > 0) { nearIdx = si; break; }
+          }
+          ed.matched = false;
+          if (nearIdx >= 0) {
+            hitTrap = true;
+            if (!item.isConceptual) {
+              const sp = item.spans[nearIdx];
+              const corr = item.corrections[nearIdx] ?? item.ansRaw;
+              const { pre, suf, minCorr } = getMinimalCoreCorrection(sp.text, corr);
+              const coreStart = sp.start + pre;
+              const coreEnd = sp.end - suf;
+              if (ed.start <= coreStart && ed.end >= coreEnd) {
+                // Build exact expected replacement for user's exact selection bounds!
+                ed.expected = item.text.slice(ed.start, coreStart) + minCorr + item.text.slice(coreEnd, ed.end);
+              } else {
+                ed.expected = minCorr || corr;
+              }
+            }
+          }
+        }
+      }
+      st.hitTrap = hitTrap;
+
+      const totalNeeded = Math.max(1, item.spans.length);
+      if (matchedCount === totalNeeded && st.edits.length === totalNeeded) {
+        st.mode = 'graded';
+        st.status = 'ok';
+      } else if (!forceFinal && totalNeeded > 1 && st.edits.length < totalNeeded && matchedCount === st.edits.length) {
+        st.mode = 'editing';
+        st.status = 'partial';
+      } else {
+        st.mode = 'graded';
+        st.status = 'err';
+      }
+      saveState();
+      rerenderPkItem(pkKey);
+    }
+
+    function applyPkPopoverEdit() {
+      if (!activePkSel) return;
+      const val = pkPopInput.value.trim();
+      if (!val) { pkPopInput.focus(); return; }
+      const { pkKey, start, end, orig } = activePkSel;
+      const st = state.pk[pkKey] || { mode: 'editing', edits: [] };
+      st.edits = (st.edits || []).concat([{ start, end, orig, val }]);
+      st.mode = 'editing';
+      state.pk[pkKey] = st;
+      closeAllPopovers();
+      evaluatePkEdits(pkKey, false);
+    }
+
+    function getMcqSlotText(mcq, slotKey) {
+      if (slotKey === 'stem') return mcq.stem;
+      if (slotKey.startsWith('s')) return mcq.statements[parseInt(slotKey.slice(1), 10)] || '';
+      if (slotKey.startsWith('o')) return mcq.options[slotKey.slice(1)] || '';
+      return '';
+    }
+
+    function applyMcqMark(kind, noteText) {
+      if (!activeMcqSel) return;
+      const { mcqId, slotKey, start, end } = activeMcqSel;
+      if (!state.mcqMarks[mcqId]) state.mcqMarks[mcqId] = { flags: {}, spans: {} };
+      if (!state.mcqMarks[mcqId].spans) state.mcqMarks[mcqId].spans = {};
+      const list = state.mcqMarks[mcqId].spans[slotKey] || [];
+      list.push({ start, end, kind, note: noteText || '' });
+      state.mcqMarks[mcqId].spans[slotKey] = list;
+      saveState();
+      closeAllPopovers();
+      try { window.getSelection().removeAllRanges(); } catch (e) {}
+      rerenderMcqCard(mcqId);
+    }
+
+    // Unified mouseup handler for BOTH 排坑手册 AND 选择题 personal markup!
+    contentRoot.addEventListener('mouseup', (e) => {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+      const selectedStr = sel.toString().trim();
+      if (!selectedStr) return;
+
+      const range = sel.getRangeAt(0);
+
+      // 1. Check 排坑手册 text
+      const pkTextEl = e.target.closest('.pk-text');
+      if (pkTextEl) {
+        const pkKey = pkTextEl.dataset.pkText;
+        const st = state.pk[pkKey];
+        if (st && st.mode === 'graded') return;
+        const offsets = getOriginalOffsets(pkTextEl, range, st?.edits, ['pk-edit-del']);
+        if (!offsets) return;
+        const { item } = pkMap.get(pkKey);
+        const orig = item.text.slice(offsets.start, offsets.end);
+        if (!orig.trim()) return;
+
+        closeAllPopovers();
+        activePkSel = { pkKey, start: offsets.start, end: offsets.end, orig };
+        pkPopTarget.textContent = orig;
+        pkPopInput.value = '';
+        positionPopover(pkPopover, range.getBoundingClientRect());
+        setTimeout(() => pkPopInput.focus(), 10);
+        return;
+      }
+
+      // 2. Check 选择题 markable text (statements, stem, options!)
+      const mcqMarkEl = e.target.closest('[data-mcq-mark-target]');
+      if (mcqMarkEl) {
+        const [mcqId, slotKey] = mcqMarkEl.dataset.mcqMarkTarget.split('|');
+        const existing = state.mcqMarks[mcqId]?.spans?.[slotKey] || [];
+        const offsets = getOriginalOffsets(mcqMarkEl, range, existing, ['u-mark-err', 'u-mark-hl']);
+        if (!offsets) return;
+        const meta = mcqMap.get(mcqId);
+        if (!meta) return;
+        const fullText = getMcqSlotText(meta.mcq, slotKey);
+        const orig = fullText.slice(offsets.start, offsets.end);
+        if (!orig.trim()) return;
+
+        justFinishedDragSelect = true;
+        setTimeout(() => { justFinishedDragSelect = false; }, 220);
+
+        closeAllPopovers();
+        activeMcqSel = { mcqId, slotKey, start: offsets.start, end: offsets.end, orig };
+        mcqPopInput.value = '';
+        positionPopover(mcqPopover, range.getBoundingClientRect());
+        setTimeout(() => mcqPopInput.focus(), 10);
+        return;
+      }
+
+      // 3. Check 消化清单 block text -> drag-select to add expansion note directly below this block!
+      const xhBlockEl = e.target.closest('[data-xh-block]');
+      if (xhBlockEl && !e.target.closest('.xh-notes-slot') && !e.target.closest('input.blank-input')) {
+        // Ensure selection stays inside this block (and outside existing notes slot)
+        const notesSlot = xhBlockEl.querySelector('.xh-notes-slot');
+        if (notesSlot && (notesSlot.contains(range.startContainer) || notesSlot.contains(range.endContainer))) return;
+        if (!xhBlockEl.contains(range.startContainer) || !xhBlockEl.contains(range.endContainer)) return;
+
+        // Clean quote text (strip checkmark ✓ if selection crossed a graded blank)
+        const quote = selectedStr.replace(/✓/g, '').replace(/s+/g, ' ').trim();
+        if (!quote) return;
+
+        closeAllPopovers();
+        activeXhNote = { blockKey: xhBlockEl.dataset.xhBlock, quote, editId: null };
+        xhNotePopTarget.textContent = quote;
+        xhNoteInput.value = '';
+        positionPopover(xhNotePopover, range.getBoundingClientRect());
+        setTimeout(() => xhNoteInput.focus(), 10);
+      }
+    });
+
+    pkPopSubmit.addEventListener('click', applyPkPopoverEdit);
+    pkPopClose.addEventListener('click', closeAllPopovers);
+    pkPopInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
+        e.preventDefault();
+        applyPkPopoverEdit();
+      } else if (e.key === 'Escape') {
+        closeAllPopovers();
+      }
+    });
+
+    mcqMarkErrBtn.addEventListener('click', () => applyMcqMark('err', ''));
+    mcqMarkHlBtn.addEventListener('click', () => applyMcqMark('hl', ''));
+    mcqPopSubmit.addEventListener('click', () => {
+      const txt = mcqPopInput.value.trim();
+      applyMcqMark(txt ? 'note' : 'err', txt);
+    });
+    mcqPopClose.addEventListener('click', closeAllPopovers);
+    mcqPopInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
+        e.preventDefault();
+        const txt = mcqPopInput.value.trim();
+        applyMcqMark(txt ? 'note' : 'err', txt);
+      } else if (e.key === 'Escape') {
+        closeAllPopovers();
+      }
+    });
+
+    function saveXhNote() {
+      if (!activeXhNote) return;
+      const content = xhNoteInput.value.trim();
+      if (!content) { xhNoteInput.focus(); return; }
+      const { blockKey, quote, editId } = activeXhNote;
+      if (!state.notes) state.notes = {};
+      if (!state.notes[blockKey]) state.notes[blockKey] = [];
+      if (editId) {
+        const target = state.notes[blockKey].find(n => n.id === editId);
+        if (target) {
+          target.content = content;
+          target.updatedAt = Date.now();
+        }
+      } else {
+        state.notes[blockKey].push({
+          id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+          quote,
+          content,
+          updatedAt: Date.now(),
+        });
+      }
+      saveState();
+      closeAllPopovers();
+      try { window.getSelection().removeAllRanges(); } catch (e) {}
+      rerenderBlockNotes(blockKey);
+    }
+
+    xhNoteSaveBtn.addEventListener('click', saveXhNote);
+    xhNotePopClose.addEventListener('click', closeAllPopovers);
+    xhNoteInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+        e.preventDefault();
+        saveXhNote();
+      } else if (e.key === 'Escape') {
+        closeAllPopovers();
+      }
+    });
+
+    document.addEventListener('mousedown', (e) => {
+      if (pkPopover.classList.contains('show') && !pkPopover.contains(e.target) && !e.target.closest('.pk-text')) {
+        closeAllPopovers();
+      }
+      if (mcqPopover.classList.contains('show') && !mcqPopover.contains(e.target) && !e.target.closest('[data-mcq-mark-target]')) {
+        closeAllPopovers();
+      }
+      if (xhNotePopover.classList.contains('show') && !xhNotePopover.contains(e.target) && !e.target.closest('[data-xh-block]')) {
+        closeAllPopovers();
+      }
+    });
+
+    // ===== Delegated Click Handler =====
+    contentRoot.addEventListener('click', (e) => {
+      // -1. Edit or delete a 消化清单 expansion note
+      const noteEditBtn = e.target.closest('[data-note-edit]');
+      if (noteEditBtn) {
+        const [blockKey, noteId] = noteEditBtn.dataset.noteEdit.split('|');
+        const note = (state.notes?.[blockKey] || []).find(n => n.id === noteId);
+        if (note) {
+          closeAllPopovers();
+          activeXhNote = { blockKey, quote: note.quote, editId: noteId };
+          xhNotePopTarget.textContent = note.quote;
+          xhNoteInput.value = note.content;
+          positionPopover(xhNotePopover, noteEditBtn.getBoundingClientRect());
+          setTimeout(() => xhNoteInput.focus(), 10);
+        }
+        return;
+      }
+
+      const noteDelBtn = e.target.closest('[data-note-del]');
+      if (noteDelBtn) {
+        const [blockKey, noteId] = noteDelBtn.dataset.noteDel.split('|');
+        const list = state.notes?.[blockKey];
+        if (list) {
+          state.notes[blockKey] = list.filter(n => n.id !== noteId);
+          if (state.notes[blockKey].length === 0) delete state.notes[blockKey];
+          saveState();
+          rerenderBlockNotes(blockKey);
+        }
+        return;
+      }
+
+      // 0. Click on personal MCQ mark -> remove that single mark!
+      const rmMark = e.target.closest('[data-rm-mark]');
+      if (rmMark) {
+        e.stopPropagation();
+        const [mcqId, slotKey, idxStr] = rmMark.dataset.rmMark.split('|');
+        const idx = parseInt(idxStr, 10);
+        const list = state.mcqMarks[mcqId]?.spans?.[slotKey];
+        if (list) {
+          const sorted = [...list].sort((a, b) => a.start - b.start);
+          sorted.splice(idx, 1);
+          state.mcqMarks[mcqId].spans[slotKey] = sorted;
+          saveState();
+          rerenderMcqCard(mcqId);
+        }
+        return;
+      }
+
+      // 1. Click on graded/revealed blank -> re-edit in black text (ignore if user was drag-selecting for notes!)
+      const reedit = e.target.closest('[data-blank-reedit]');
+      if (reedit) {
+        if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+        if (xhNotePopover.classList.contains('show')) return;
+        const id = reedit.dataset.blankReedit;
+        const curVal = state.blanks[id]?.val || '';
+        state.blanks[id] = { val: curVal, graded: false, ok: false };
+        saveState();
+        rerenderBlank(id);
+        const inp = document.querySelector('input[data-blank-id="' + id + '"]');
+        if (inp) { inp.focus(); inp.select(); }
+        const info = blankMap.get(id);
+        if (info) { updateUnitStats(info.unitId); updateGlobalStats(); }
+        return;
+      }
+
+      // 2. Unit-level 消化清单 buttons
+      const checkXh = e.target.closest('[data-unit-check-xh]');
+      if (checkXh) {
+        const uid = checkXh.dataset.unitCheckXh;
+        const u = unitMap.get(uid);
+        for (const b of u.blocks) {
+          for (const seg of (b.segments || [])) {
+            if (seg.type === 'blank') {
+              const st = state.blanks[seg.id];
+              if (st && (st.val || '').trim().length > 0 && !st.graded && !st.revealed) {
+                const ok = isAnswerEqual(st.val, seg.answer);
+                state.blanks[seg.id] = { val: st.val.trim(), graded: true, ok };
+                rerenderBlank(seg.id);
+              }
+            }
+          }
+        }
+        saveState(); updateUnitStats(uid); updateGlobalStats();
+        return;
+      }
+
+      const revealXh = e.target.closest('[data-unit-reveal-xh]');
+      if (revealXh) {
+        const uid = revealXh.dataset.unitRevealXh;
+        const u = unitMap.get(uid);
+        for (const b of u.blocks) {
+          for (const seg of (b.segments || [])) {
+            if (seg.type === 'blank') {
+              const cur = state.blanks[seg.id];
+              if (cur && cur.graded && cur.ok) continue;
+              state.blanks[seg.id] = { val: cur?.val || '', graded: false, ok: false, revealed: true };
+              rerenderBlank(seg.id);
+            }
+          }
+        }
+        saveState(); updateUnitStats(uid); updateGlobalStats();
+        return;
+      }
+
+      const resetXh = e.target.closest('[data-unit-reset-xh]');
+      if (resetXh) {
+        const uid = resetXh.dataset.unitResetXh;
+        const u = unitMap.get(uid);
+        for (const b of u.blocks) {
+          for (const seg of (b.segments || [])) {
+            if (seg.type === 'blank') {
+              delete state.blanks[seg.id];
+              rerenderBlank(seg.id);
+            }
+          }
+        }
+        saveState(); updateUnitStats(uid); updateGlobalStats();
+        return;
+      }
+
+      // 3. 排坑手册 item buttons
+      const pkOkBtn = e.target.closest('[data-pk-judge-ok]');
+      if (pkOkBtn) {
+        const pkKey = pkOkBtn.dataset.pkJudgeOk;
+        const { item } = pkMap.get(pkKey);
+        state.pk[pkKey] = {
+          mode: 'graded',
+          userJudge: 'ok',
+          edits: [],
+          status: item.isCorrect ? 'ok' : 'err',
+        };
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
+      const pkRevealBtn = e.target.closest('[data-pk-reveal]');
+      if (pkRevealBtn) {
+        const pkKey = pkRevealBtn.dataset.pkReveal;
+        state.pk[pkKey] = { mode: 'graded', edits: [], revealed: true, status: 'err' };
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
+      const pkSubmitBtn = e.target.closest('[data-pk-submit]');
+      if (pkSubmitBtn) {
+        evaluatePkEdits(pkSubmitBtn.dataset.pkSubmit, true);
+        return;
+      }
+
+      const pkResetBtn = e.target.closest('[data-pk-reset]');
+      if (pkResetBtn) {
+        const pkKey = pkResetBtn.dataset.pkReset;
+        delete state.pk[pkKey];
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
+      const pkForceOkBtn = e.target.closest('[data-pk-force-ok]');
+      if (pkForceOkBtn) {
+        const pkKey = pkForceOkBtn.dataset.pkForceOk;
+        const st = state.pk[pkKey];
+        if (st) {
+          st.status = 'ok';
+          st.mode = 'graded';
+          if (st.edits) st.edits.forEach(ed => { ed.matched = true; });
+          saveState();
+          rerenderPkItem(pkKey);
+        }
+        return;
+      }
+
+      const uRevealPk = e.target.closest('[data-unit-reveal-pk]');
+      if (uRevealPk) {
+        const uid = uRevealPk.dataset.unitRevealPk;
+        const u = unitMap.get(uid);
+        u.paikengGroups.forEach((g, gi) => {
+          g.items.forEach((_, ii) => {
+            const k = uid + '-pk-' + gi + '-' + ii;
+            if (!state.pk[k] || state.pk[k].mode !== 'graded') {
+              state.pk[k] = { mode: 'graded', edits: [], revealed: true, status: 'err' };
+              rerenderPkItem(k);
+            }
+          });
+        });
+        saveState();
+        return;
+      }
+
+      const uResetPk = e.target.closest('[data-unit-reset-pk]');
+      if (uResetPk) {
+        const uid = uResetPk.dataset.unitResetPk;
+        const u = unitMap.get(uid);
+        u.paikengGroups.forEach((g, gi) => {
+          g.items.forEach((_, ii) => {
+            const k = uid + '-pk-' + gi + '-' + ii;
+            delete state.pk[k];
+            rerenderPkItem(k);
+          });
+        });
+        saveState();
+        return;
+      }
+
+      // 4. MCQ statement quick personal ✓/✗ flag
+      const flagBtn = e.target.closest('[data-stmt-flag]');
+      if (flagBtn) {
+        const [mcqId, siStr] = flagBtn.dataset.stmtFlag.split('|');
+        const si = parseInt(siStr, 10);
+        if (!state.mcqMarks[mcqId]) state.mcqMarks[mcqId] = { flags: {}, spans: {} };
+        if (!state.mcqMarks[mcqId].flags) state.mcqMarks[mcqId].flags = {};
+        const cur = state.mcqMarks[mcqId].flags[si];
+        if (!cur) state.mcqMarks[mcqId].flags[si] = 'ok';
+        else if (cur === 'ok') state.mcqMarks[mcqId].flags[si] = 'err';
+        else delete state.mcqMarks[mcqId].flags[si];
+        saveState();
+        rerenderMcqCard(mcqId);
+        return;
+      }
+
+      // 5. MCQ clear personal marks / toggle explanation / reset
+      const clearMarksBtn = e.target.closest('[data-mcq-clear-marks]');
+      if (clearMarksBtn) {
+        const mid = clearMarksBtn.dataset.mcqClearMarks;
+        if (state.mcqMarks[mid]) {
+          state.mcqMarks[mid].flags = {};
+          state.mcqMarks[mid].spans = {};
+        }
+        saveState();
+        rerenderMcqCard(mid);
+        return;
+      }
+
+      const toggleExpBtn = e.target.closest('[data-mcq-toggle-exp]');
+      if (toggleExpBtn) {
+        const mid = toggleExpBtn.dataset.mcqToggleExp;
+        if (!state.mcqMarks[mid]) state.mcqMarks[mid] = { flags: {}, spans: {} };
+        state.mcqMarks[mid].showExp = !state.mcqMarks[mid].showExp;
+        saveState();
+        rerenderMcqCard(mid);
+        return;
+      }
+
+      const mcqReset = e.target.closest('[data-mcq-reset]');
+      if (mcqReset) {
+        const mid = mcqReset.dataset.mcqReset;
+        delete state.mcqs[mid];
+        if (state.mcqMarks[mid]) state.mcqMarks[mid].showExp = false;
+        saveState();
+        rerenderMcqCard(mid);
+        return;
+      }
+
+      const uResetMcq = e.target.closest('[data-unit-reset-mcq]');
+      if (uResetMcq) {
+        const uid = uResetMcq.dataset.unitResetMcq;
+        const u = unitMap.get(uid);
+        for (const m of u.mcqs) {
+          delete state.mcqs[m.id];
+          if (state.mcqMarks[m.id]) state.mcqMarks[m.id].showExp = false;
+          rerenderMcqCard(m.id);
+        }
+        saveState();
+        return;
+      }
+
+      // 6. MCQ option click (LOCKED once answered! Ignore if user was drag-selecting text!)
+      const optBtn = e.target.closest('[data-mcq-id][data-opt]');
+      if (optBtn) {
+        if (justFinishedDragSelect) return;
+        const selStr = window.getSelection ? window.getSelection().toString().trim() : '';
+        if (selStr.length > 0) return;
+
+        const mid = optBtn.dataset.mcqId;
+        // Lock after first answer until user clicks 重做!
+        if (state.mcqs[mid]) return;
+
+        const pick = optBtn.dataset.opt;
+        const meta = mcqMap.get(mid);
+        if (!meta) return;
+        state.mcqs[mid] = { pick, ok: pick === meta.mcq.answer };
+        saveState();
+        rerenderMcqCard(mid);
+        return;
+      }
+    });
+
+    // ===== Topbar Controls =====
+    document.getElementById('btnToggleToc').addEventListener('click', () => {
+      document.body.classList.toggle('sidebar-collapsed');
+    });
+
+    ['xh', 'pk', 'mcq'].forEach(key => {
+      const chip = document.querySelector('[data-toggle="' + key + '"]');
+      chip.addEventListener('click', () => {
+        chip.classList.toggle('active');
+        document.body.classList.toggle('hide-' + key, !chip.classList.contains('active'));
+      });
+    });
+
+    const chipWrong = document.getElementById('chipWrong');
+    chipWrong.addEventListener('click', () => {
+      chipWrong.classList.toggle('active-wrong');
+      document.body.classList.toggle('wrong-only', chipWrong.classList.contains('active-wrong'));
+    });
+
+    const searchInput = document.getElementById('searchInput');
+    const searchClear = document.getElementById('searchClear');
+    function applySearch() {
+      const q = searchInput.value.trim().toLowerCase();
+      searchClear.classList.toggle('show', q.length > 0);
+      document.querySelectorAll('.unit-card').forEach(card => {
+        const match = !q || card.dataset.search.includes(q);
+        card.classList.toggle('hidden-by-search', !match);
+      });
+    }
+    searchInput.addEventListener('input', applySearch);
+    searchClear.addEventListener('click', () => {
+      searchInput.value = '';
+      applySearch();
+      searchInput.focus();
+    });
+
+    document.getElementById('btnResetAll').addEventListener('click', () => {
+      const who = currentUser ? ('账号「' + currentUser.username + '」') : '当前游客';
+      if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记会自动保留）')) return;
+      const preservedNotes = state.notes || {};
+      state = emptyState();
+      state.notes = preservedNotes;
+      if (!currentUser) {
+        for (const lk of LEGACY_KEYS) { try { localStorage.removeItem(lk); } catch (e) {} }
+      }
+      saveState();
+      flushCloudSync(false);
+      renderAll();
+    });
+
+    // ===== Auth UI & Per-User Account Switching =====
+    const authArea = document.getElementById('authArea');
+    const authModal = document.getElementById('authModal');
+    const authForm = document.getElementById('authForm');
+    const authUsername = document.getElementById('authUsername');
+    const authPassword = document.getElementById('authPassword');
+    const authConfirmWrap = document.getElementById('authConfirmWrap');
+    const authConfirm = document.getElementById('authConfirm');
+    const authErr = document.getElementById('authErr');
+    const authSubmitBtn = document.getElementById('authSubmitBtn');
+    let authMode = 'login';
+
+    function renderAuthArea() {
+      if (currentUser) {
+        authArea.innerHTML =
+          '<span class="user-pill" title="当前已登录账号：' + esc(currentUser.username) + '">' +
+            '<span class="sync-dot" id="syncDot" title="已自动同步到账号"></span>' +
+            '<span class="user-pill-name">' + esc(currentUser.username) + '</span>' +
+          '</span>' +
+          '<button class="chip" id="btnLogout" type="button">退出</button>';
+        setSyncDot(syncStatus);
+      } else {
+        authArea.innerHTML = '<button class="btn-auth" id="btnOpenAuth" type="button">登录 / 注册</button>';
+      }
+    }
+
+    function setAuthTab(mode) {
+      authMode = mode;
+      authErr.classList.remove('show');
+      authErr.textContent = '';
+      document.querySelectorAll('[data-auth-tab]').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.authTab === mode);
+      });
+      const isReg = mode === 'register';
+      authConfirmWrap.style.display = isReg ? '' : 'none';
+      authConfirm.required = isReg;
+      authPassword.autocomplete = isReg ? 'new-password' : 'current-password';
+      authSubmitBtn.textContent = isReg ? '注册并登录' : '登录';
+    }
+
+    function openAuthModal(mode) {
+      setAuthTab(mode || 'login');
+      authForm.reset();
+      authModal.classList.add('show');
+      setTimeout(() => authUsername.focus(), 20);
+    }
+    function closeAuthModal() {
+      authModal.classList.remove('show');
+    }
+    function showAuthError(msg) {
+      authErr.textContent = msg;
+      authErr.classList.add('show');
+    }
+
+    function localSimpleHash(s) {
+      let h = 2166136261;
+      for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+      }
+      return (h >>> 0).toString(16);
+    }
+    function handleOfflineAuth(mode, username, password, confirmPassword) {
+      const clean = username.trim();
+      if (clean.length < 2 || clean.length > 24) return { error: '账号长度需在 2~24 个字符之间' };
+      if (password.length < 6) return { error: '密码长度至少 6 位' };
+      let users = {};
+      try { users = JSON.parse(localStorage.getItem(LOCAL_USERS_KEY) || '{}'); } catch (e) {}
+      const lower = clean.toLowerCase();
+      if (mode === 'register') {
+        if (password !== confirmPassword) return { error: '两次输入的密码不一致' };
+        if (users[lower]) return { error: '该账号已被注册，请直接登录' };
+        const u = { id: 'local_' + lower, username: clean, pw: localSimpleHash(lower + ':' + password) };
+        users[lower] = u;
+        localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
+        localStorage.setItem(LOCAL_CUR_USER_KEY, JSON.stringify({ id: u.id, username: u.username }));
+        return { user: { id: u.id, username: u.username }, state: emptyState() };
+      } else {
+        const u = users[lower];
+        if (!u || u.pw !== localSimpleHash(lower + ':' + password)) return { error: '账号或密码错误' };
+        localStorage.setItem(LOCAL_CUR_USER_KEY, JSON.stringify({ id: u.id, username: u.username }));
+        return { user: { id: u.id, username: u.username }, state: loadStateFromStorage('zhengzhi_lilun_study_user_' + u.id) };
+      }
+    }
+
+    function applyLoggedInUser(user, serverState) {
+      currentUser = user;
+      syncStatus = 'ok';
+      syncDirty = false;
+      state = normalizeStateObj(serverState);
+      saveLocalOnly();
+      renderAuthArea();
+      renderAll();
+    }
+
+    authArea.addEventListener('click', async (e) => {
+      if (e.target.closest('#btnOpenAuth')) {
+        openAuthModal('login');
+        return;
+      }
+      if (e.target.closest('#btnLogout')) {
+        flushCloudSync(true);
+        if (IS_ONLINE) {
+          try { await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' }); } catch (err) {}
+        } else {
+          try { localStorage.removeItem(LOCAL_CUR_USER_KEY); } catch (err) {}
+        }
+        currentUser = null;
+        syncDirty = false;
+        state = loadStateFromStorage(GUEST_KEY);
+        renderAuthArea();
+        renderAll();
+      }
+    });
+
+    document.querySelectorAll('[data-auth-tab]').forEach(btn => {
+      btn.addEventListener('click', () => setAuthTab(btn.dataset.authTab));
+    });
+    document.getElementById('btnCloseAuth').addEventListener('click', closeAuthModal);
+    authModal.addEventListener('mousedown', (e) => {
+      if (e.target === authModal) closeAuthModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && authModal.classList.contains('show')) closeAuthModal();
+    });
+
+    authForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      authErr.classList.remove('show');
+      const username = authUsername.value.trim();
+      const password = authPassword.value;
+      const confirmPassword = authConfirm.value;
+
+      if (!username || !password) return showAuthError('请填写账号和密码');
+      if (authMode === 'register' && password !== confirmPassword) {
+        return showAuthError('两次输入的密码不一致');
+      }
+
+      if (!IS_ONLINE) {
+        const res = handleOfflineAuth(authMode, username, password, confirmPassword);
+        if (res.error) return showAuthError(res.error);
+        closeAuthModal();
+        applyLoggedInUser(res.user, res.state);
+        return;
+      }
+
+      authSubmitBtn.disabled = true;
+      try {
+        const endpoint = authMode === 'register' ? '/api/register' : '/api/login';
+        const payload = authMode === 'register'
+          ? { username, password, confirmPassword }
+          : { username, password };
+        const resp = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify(payload),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) {
+          return showAuthError(data.error || '操作失败，请重试');
+        }
+        closeAuthModal();
+        applyLoggedInUser(data.user, data.state);
+      } catch (err) {
+        showAuthError('网络连接失败，请稍后重试');
+      } finally {
+        authSubmitBtn.disabled = false;
+      }
+    });
+
+    async function initSession() {
+      renderAuthArea();
+      if (IS_ONLINE) {
+        try {
+          const resp = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
+          if (resp.ok) {
+            const data = await resp.json();
+            if (data && data.user) {
+              applyLoggedInUser(data.user, data.state);
+              return;
+            }
+          }
+        } catch (e) {}
+      } else {
+        try {
+          const saved = JSON.parse(localStorage.getItem(LOCAL_CUR_USER_KEY) || 'null');
+          if (saved && saved.id) {
+            applyLoggedInUser(saved, loadStateFromStorage('zhengzhi_lilun_study_user_' + saved.id));
+            return;
+          }
+        } catch (e) {}
+      }
+    }
+
+    const fabTop = document.getElementById('fabTop');
+    fabTop.addEventListener('click', () => window.scrollTo({ top: 0, behavior: 'smooth' }));
+    window.addEventListener('scroll', () => {
+      fabTop.classList.toggle('show', window.scrollY > 500);
+    }, { passive: true });
+
+    renderAll();
+    initSession();
+
+    if ('IntersectionObserver' in window) {
+      let activeToc = null;
+      const io = new IntersectionObserver((entries) => {
+        for (const ent of entries) {
+          if (ent.isIntersecting) {
+            const uid = ent.target.dataset.unitId;
+            const link = document.querySelector('[data-toc-unit="' + uid + '"]');
+            if (link && link !== activeToc) {
+              if (activeToc) activeToc.classList.remove('active');
+              link.classList.add('active');
+              activeToc = link;
+            }
+            break;
+          }
+        }
+      }, { rootMargin: '-80px 0px -75% 0px', threshold: 0 });
+      document.querySelectorAll('.unit-card').forEach(el => io.observe(el));
+    }
+
+    if (window.innerWidth <= 1080) {
+      document.body.classList.add('sidebar-collapsed');
+    }
+  }
+
+  function showLoading() {
+    const root = document.getElementById('contentRoot');
+    if (!root) return;
+    root.innerHTML =
+      '<div class="zz-state-card" role="status" aria-live="polite">' +
+        '<div class="zz-state-title">正在加载政治理论题库…</div>' +
+        '<div class="zz-state-desc">60 单元消化清单 · 519 道排坑题 · 200 道讲义选择题</div>' +
+        '<div class="zz-skeleton-bar"></div>' +
+        '<div class="zz-skeleton-bar short"></div>' +
+      '</div>';
+  }
+
+  function showFatal(err) {
+    console.error('[zhengzhi] boot failed:', err);
+    const root = document.getElementById('contentRoot');
+    if (!root) return;
+    const msg = (err && err.message) ? err.message : '题库加载失败，请检查网络后重试';
+    root.innerHTML =
+      '<div class="zz-state-card is-error" role="alert">' +
+        '<div class="zz-state-title">题库加载失败</div>' +
+        '<div class="zz-state-desc">' + String(msg).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</div>' +
+        '<button class="zz-retry-btn" id="zzRetryLoadBtn" type="button">重新加载</button>' +
+      '</div>';
+    const retryBtn = document.getElementById('zzRetryLoadBtn');
+    if (retryBtn) {
+      retryBtn.addEventListener('click', () => {
+        window.__ZZ_DATA_PROMISE__ = null;
+        showLoading();
+        start();
+      });
+    }
+  }
+
+  function start() {
+    loadData().then(boot).catch(showFatal);
+  }
+
+  start();
+})();
