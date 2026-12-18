@@ -448,10 +448,24 @@ body.sidebar-collapsed .sidebar { display: none; }
   margin-top: 7px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 6px;
+  justify-content: space-between;
+  gap: 8px;
 }
-.pop-submit.amber-btn { background: #B45309; }
+.pop-note-foot .pop-quick-btn {
+  flex: 0 0 auto;
+  height: 31px;
+  padding: 0 11px;
+}
+.pop-submit.amber-btn { background: #B45309; margin-left: auto; }
+.xh-hl {
+  background: #FEF08A;
+  color: #713F12;
+  padding: 0 2px;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: background 0.12s;
+}
+.xh-hl:hover { background: #FDE047; }
 
 /* Inline Blank Component */
 .blank-wrap {

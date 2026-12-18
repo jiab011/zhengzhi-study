@@ -11,7 +11,7 @@ const root = path.resolve(import.meta.dirname, '..');
 const host = '127.0.0.1';
 const statePath = '/api/modules/zhengzhi/state';
 const credentials = { username: '测试用户', password: 'sample-123' };
-const empty = { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
+const empty = { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
 let port;
 let cookie = '';
 
@@ -144,7 +144,14 @@ async function accounts(db) {
   const legacy = db.prepare('SELECT state_json, updated_at FROM user_states WHERE user_id = ?');
   const current = db.prepare("SELECT state_json, updated_at FROM module_states WHERE user_id = ? AND module_id = 'zhengzhi'");
   assert.equal(current.get(user.id), undefined);
-  const initial = { blanks: { b: true }, pk: { p: 1 }, mcqs: { m: 'A' }, mcqMarks: { m: true }, notes: { n: '老进度' } };
+  const original = { blanks: { b: true }, pk: { p: 1 }, mcqs: { m: 'A' }, mcqMarks: { m: true }, notes: { n: '老进度' } };
+  db.prepare('UPDATE user_states SET state_json = ?, updated_at = 122 WHERE user_id = ?').run(JSON.stringify(original), user.id);
+  assert.deepEqual(await api(statePath), { state: { ...original, xhHighlights: {} }, updatedAt: 122 });
+  assert.deepEqual(current.get(user.id), legacy.get(user.id));
+
+  // Simulate an account saved by the pre-split highlight release.
+  db.prepare("DELETE FROM module_states WHERE user_id = ? AND module_id = 'zhengzhi'").run(user.id);
+  const initial = { ...original, xhHighlights: { 'u1-b-0|0': [{ start: 1, end: 4 }] } };
   const raw = JSON.stringify(initial, null, 2);
   db.prepare('UPDATE user_states SET state_json = ?, updated_at = 123 WHERE user_id = ?').run(raw, user.id);
   for (let i = 0; i < 2; i++) {
@@ -153,7 +160,8 @@ async function accounts(db) {
     assert.deepEqual(current.get(user.id), legacy.get(user.id));
   }
   for (const target of [statePath, '/api/state']) {
-    const state = { ...initial, notes: { n: target } };
+    const xhHighlights = { ...initial.xhHighlights, 'u1-b-1|c': [{ start: 0, end: target === statePath ? 3 : 7 }] };
+    const state = { ...initial, notes: { n: target }, xhHighlights };
     const result = await api(target, 'PUT', { state: { ...state, unknown: 1 } });
     const { updatedAt } = result;
     assert.ok(updatedAt > 123);
@@ -163,7 +171,7 @@ async function accounts(db) {
     assert.deepEqual(await api('/api/me'), { user, state, updatedAt });
     assert.deepEqual(await api(statePath), { state, updatedAt });
   }
-  console.log('[PASS] Byte-identical lazy migration, bidirectional writes and legacy field filtering');
+  console.log('[PASS] Byte-identical migration with and without xhHighlights, bidirectional writes and field filtering');
 }
 
 async function fixtures(tmp) {

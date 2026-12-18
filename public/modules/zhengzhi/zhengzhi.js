@@ -35,7 +35,7 @@
   let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
 
   function emptyState() {
-    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
+    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
   }
   function normalizeStateObj(parsed) {
     if (!parsed || typeof parsed !== 'object') return emptyState();
@@ -45,6 +45,7 @@
       mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
       mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
       notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+      xhHighlights: parsed.xhHighlights && typeof parsed.xhHighlights === 'object' ? parsed.xhHighlights : {},
     };
   }
   function getActiveStorageKey() {
@@ -115,22 +116,28 @@
     const pkMap = new Map();
     const mcqMap = new Map();
     const unitMap = new Map();
+    const xhSegTextMap = new Map(); // segKey -> original plain text
     const allBlankIds = [];
 
     for (const part of DATA.parts) {
       for (const ch of part.chapters) {
         for (const u of ch.units) {
           unitMap.set(u.id, u);
-          for (const b of u.blocks) {
-            if (b.segments) {
-              for (const seg of b.segments) {
+          u.blocks.forEach((b, bi) => {
+            const blockKey = u.id + '-b-' + bi;
+            if (b.kind === 'callout') {
+              xhSegTextMap.set(blockKey + '|c', b.text);
+            } else if (b.segments) {
+              b.segments.forEach((seg, si) => {
                 if (seg.type === 'blank') {
                   blankMap.set(seg.id, { answer: seg.answer, unitId: u.id, underscores: seg.underscores });
                   allBlankIds.push(seg.id);
+                } else if (seg.type === 'text') {
+                  xhSegTextMap.set(blockKey + '|' + si, seg.text);
                 }
-              }
+              });
             }
-          }
+          });
           u.paikengGroups.forEach((g, gi) => {
             g.items.forEach((it, ii) => {
               const key = u.id + '-pk-' + gi + '-' + ii;
@@ -590,6 +597,46 @@
       '</div>';
     }
 
+    // ===== Render 消化清单 Highlighted Text Segment =====
+    function mergeHighlightRanges(ranges) {
+      if (!ranges || ranges.length <= 1) return ranges ? [...ranges] : [];
+      const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
+      const merged = [{ start: sorted[0].start, end: sorted[0].end }];
+      for (let i = 1; i < sorted.length; i++) {
+        const last = merged[merged.length - 1];
+        if (sorted[i].start <= last.end) {
+          last.end = Math.max(last.end, sorted[i].end);
+        } else {
+          merged.push({ start: sorted[i].start, end: sorted[i].end });
+        }
+      }
+      return merged;
+    }
+
+    function renderXhSegInner(segKey) {
+      const text = xhSegTextMap.get(segKey) || '';
+      const ranges = state.xhHighlights?.[segKey];
+      if (!ranges || ranges.length === 0) return esc(text);
+      const sorted = mergeHighlightRanges(ranges);
+      let out = '', pos = 0;
+      sorted.forEach((r, idx) => {
+        const s = Math.max(pos, Math.min(text.length, r.start));
+        const e = Math.max(s, Math.min(text.length, r.end));
+        if (s > pos) out += esc(text.slice(pos, s));
+        if (e > s) {
+          out += '<span class="xh-hl" data-rm-xh-hl="' + esc(segKey) + '|' + idx + '" title="点击取消重点高亮">' + esc(text.slice(s, e)) + '</span>';
+        }
+        pos = e;
+      });
+      if (pos < text.length) out += esc(text.slice(pos));
+      return out;
+    }
+
+    function rerenderXhSeg(segKey) {
+      const el = document.querySelector('[data-xh-seg="' + segKey + '"]');
+      if (el) el.innerHTML = renderXhSegInner(segKey);
+    }
+
     // ===== Render 消化清单 Expansion Notes Below a Block =====
     function renderNotesForBlock(blockKey) {
       const list = state.notes?.[blockKey];
@@ -647,10 +694,14 @@
               const blockKey = u.id + '-b-' + bi;
               let mainEl = '';
               if (b.kind === 'callout') {
-                mainEl = '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span>' + esc(b.text) + '</div>';
+                const segKey = blockKey + '|c';
+                mainEl = '<div class="xh-callout"><span class="xh-callout-badge">【' + esc(b.label) + '】</span><span class="xh-txt" data-xh-seg="' + segKey + '">' + renderXhSegInner(segKey) + '</span></div>';
               } else {
-                const inner = (b.segments || []).map(seg => {
-                  if (seg.type === 'text') return esc(seg.text);
+                const inner = (b.segments || []).map((seg, si) => {
+                  if (seg.type === 'text') {
+                    const segKey = blockKey + '|' + si;
+                    return '<span class="xh-txt" data-xh-seg="' + segKey + '">' + renderXhSegInner(segKey) + '</span>';
+                  }
                   return '<span class="blank-wrap" data-blank-wrap="' + seg.id + '">' + renderBlankInner(seg.id) + '</span>';
                 }).join('');
                 if (b.kind === 'h3') mainEl = '<div class="xh-h3">' + inner + '</div>';
@@ -862,13 +913,41 @@
     let activeMcqSel = null; // { mcqId, slotKey, start, end, orig }
     let justFinishedDragSelect = false;
 
-    // ===== Interaction 4: 消化清单 Expansion Notes Popover =====
+    // ===== Interaction 4: 消化清单 Expansion Notes & Highlights Popover =====
     const xhNotePopover = document.getElementById('xhNotePopover');
     const xhNotePopTarget = document.getElementById('xhNotePopTarget');
     const xhNoteInput = document.getElementById('xhNoteInput');
+    const xhNoteHlBtn = document.getElementById('xhNoteHlBtn');
     const xhNoteSaveBtn = document.getElementById('xhNoteSaveBtn');
     const xhNotePopClose = document.getElementById('xhNotePopClose');
-    let activeXhNote = null; // { blockKey, quote, editId?: string }
+    let activeXhNote = null; // { blockKey, quote, editId?: string, hlTargets?: [{segKey, start, end}] }
+
+    function getOffsetWithinElement(el, container, offset) {
+      const tmp = document.createRange();
+      tmp.setStart(el, 0);
+      tmp.setEnd(container, offset);
+      return tmp.toString().length;
+    }
+
+    function collectXhHighlightTargets(xhBlockEl, range) {
+      const targets = [];
+      xhBlockEl.querySelectorAll('.xh-txt[data-xh-seg]').forEach(segEl => {
+        if (!range.intersectsNode(segEl)) return;
+        const segKey = segEl.dataset.xhSeg;
+        const fullLen = (xhSegTextMap.get(segKey) || '').length;
+        if (fullLen === 0) return;
+        const start = segEl.contains(range.startContainer)
+          ? getOffsetWithinElement(segEl, range.startContainer, range.startOffset)
+          : 0;
+        const end = segEl.contains(range.endContainer)
+          ? getOffsetWithinElement(segEl, range.endContainer, range.endOffset)
+          : fullLen;
+        const s = Math.max(0, Math.min(fullLen, start));
+        const e = Math.max(s, Math.min(fullLen, end));
+        if (e > s) targets.push({ segKey, start: s, end: e });
+      });
+      return targets;
+    }
 
     function closeAllPopovers() {
       pkPopover.classList.remove('show');
@@ -1184,10 +1263,13 @@
         const quote = selectedStr.replace(/✓/g, '').replace(/s+/g, ' ').trim();
         if (!quote) return;
 
+        const hlTargets = collectXhHighlightTargets(xhBlockEl, range);
+
         closeAllPopovers();
-        activeXhNote = { blockKey: xhBlockEl.dataset.xhBlock, quote, editId: null };
+        activeXhNote = { blockKey: xhBlockEl.dataset.xhBlock, quote, editId: null, hlTargets };
         xhNotePopTarget.textContent = quote;
         xhNoteInput.value = '';
+        xhNoteHlBtn.style.display = hlTargets.length > 0 ? '' : 'none';
         positionPopover(xhNotePopover, range.getBoundingClientRect());
         setTimeout(() => xhNoteInput.focus(), 10);
       }
@@ -1248,6 +1330,22 @@
       rerenderBlockNotes(blockKey);
     }
 
+    function applyXhHighlight() {
+      if (!activeXhNote || !activeXhNote.hlTargets || activeXhNote.hlTargets.length === 0) return;
+      if (!state.xhHighlights) state.xhHighlights = {};
+      const changedKeys = [];
+      for (const t of activeXhNote.hlTargets) {
+        const existing = state.xhHighlights[t.segKey] || [];
+        state.xhHighlights[t.segKey] = mergeHighlightRanges(existing.concat([{ start: t.start, end: t.end }]));
+        changedKeys.push(t.segKey);
+      }
+      saveState();
+      closeAllPopovers();
+      try { window.getSelection().removeAllRanges(); } catch (e) {}
+      for (const k of changedKeys) rerenderXhSeg(k);
+    }
+
+    xhNoteHlBtn.addEventListener('click', applyXhHighlight);
     xhNoteSaveBtn.addEventListener('click', saveXhNote);
     xhNotePopClose.addEventListener('click', closeAllPopovers);
     xhNoteInput.addEventListener('keydown', (e) => {
@@ -1273,6 +1371,26 @@
 
     // ===== Delegated Click Handler =====
     contentRoot.addEventListener('click', (e) => {
+      // -2. Click on a 消化清单 yellow highlight -> remove it (ignore if drag-selecting!)
+      const rmXhHl = e.target.closest('[data-rm-xh-hl]');
+      if (rmXhHl) {
+        if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
+        if (xhNotePopover.classList.contains('show')) return;
+        const parts = rmXhHl.dataset.rmXhHl.split('|');
+        const idx = parseInt(parts.pop(), 10);
+        const segKey = parts.join('|');
+        const list = state.xhHighlights?.[segKey];
+        if (list) {
+          const merged = mergeHighlightRanges(list);
+          merged.splice(idx, 1);
+          if (merged.length === 0) delete state.xhHighlights[segKey];
+          else state.xhHighlights[segKey] = merged;
+          saveState();
+          rerenderXhSeg(segKey);
+        }
+        return;
+      }
+
       // -1. Edit or delete a 消化清单 expansion note
       const noteEditBtn = e.target.closest('[data-note-edit]');
       if (noteEditBtn) {
@@ -1280,9 +1398,10 @@
         const note = (state.notes?.[blockKey] || []).find(n => n.id === noteId);
         if (note) {
           closeAllPopovers();
-          activeXhNote = { blockKey, quote: note.quote, editId: noteId };
+          activeXhNote = { blockKey, quote: note.quote, editId: noteId, hlTargets: [] };
           xhNotePopTarget.textContent = note.quote;
           xhNoteInput.value = note.content;
+          xhNoteHlBtn.style.display = 'none';
           positionPopover(xhNotePopover, noteEditBtn.getBoundingClientRect());
           setTimeout(() => xhNoteInput.focus(), 10);
         }
@@ -1598,10 +1717,12 @@
 
     document.getElementById('btnResetAll').addEventListener('click', () => {
       const who = currentUser ? ('账号「' + currentUser.username + '」') : '当前游客';
-      if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记会自动保留）')) return;
+      if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记与重点高亮会自动保留）')) return;
       const preservedNotes = state.notes || {};
+      const preservedHl = state.xhHighlights || {};
       state = emptyState();
       state.notes = preservedNotes;
+      state.xhHighlights = preservedHl;
       if (!currentUser) {
         for (const lk of LEGACY_KEYS) { try { localStorage.removeItem(lk); } catch (e) {} }
       }

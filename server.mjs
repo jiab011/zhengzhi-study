@@ -276,7 +276,7 @@ function getAuthUser(req) {
 }
 
 function emptyStudyState() {
-  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {} };
+  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
 }
 
 function cleanStudyState(st) {
