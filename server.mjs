@@ -15,6 +15,9 @@ const COOKIE_NAME = 'zz_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_STATE_BYTES = 2 * 1024 * 1024; // 2 MB per user state
 const MAX_OVERRIDES_BYTES = 512 * 1024; // 512 KB shared blank overrides
+const SUPER_ADMIN_LOWER = 'jiabao';
+const INVITED_USERNAMES = ['hansongyao', 'donghanxi'];
+const INVITED_LOWER_SET = new Set(INVITED_USERNAMES);
 
 fs.mkdirSync(DATA_DIR, { recursive: true });
 const DB_PATH = path.join(DATA_DIR, 'study.db');
@@ -30,6 +33,7 @@ db.exec(`
     username TEXT NOT NULL,
     username_lower TEXT NOT NULL UNIQUE,
     password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
     created_at INTEGER NOT NULL
   );
 
@@ -68,12 +72,20 @@ db.exec(`
   );
 `);
 
+// Smooth backward-compatible migration for existing production study.db
+const userColumns = db.prepare('PRAGMA table_info(users)').all();
+if (!userColumns.some(col => col.name === 'role')) {
+  db.exec("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'user'");
+}
+db.prepare("UPDATE users SET role = 'admin' WHERE username_lower = ?").run(SUPER_ADMIN_LOWER);
+
 // Prepared statements
-const stmtFindUserByLower = db.prepare('SELECT id, username, password_hash FROM users WHERE username_lower = ?');
-const stmtInsertUser = db.prepare('INSERT INTO users (username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?)');
+const stmtFindUserByLower = db.prepare('SELECT id, username, username_lower, password_hash, role, created_at FROM users WHERE username_lower = ?');
+const stmtInsertUser = db.prepare('INSERT INTO users (username, username_lower, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)');
+const stmtListUsers = db.prepare('SELECT id, username, username_lower, role, created_at FROM users ORDER BY id ASC');
 const stmtInsertSession = db.prepare('INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)');
 const stmtFindSession = db.prepare(`
-  SELECT s.token, s.expires_at, u.id AS user_id, u.username
+  SELECT s.token, s.expires_at, u.id AS user_id, u.username, u.username_lower, u.role
   FROM sessions s
   JOIN users u ON u.id = s.user_id
   WHERE s.token = ?
@@ -277,6 +289,17 @@ function makeSessionCookie(token, maxAgeSec, secure) {
   return attrs.join('; ');
 }
 
+function toPublicUser(row) {
+  const lower = String(row.username_lower ?? row.username ?? '').toLowerCase();
+  const isAdmin = lower === SUPER_ADMIN_LOWER;
+  return {
+    id: row.id,
+    username: row.username,
+    role: isAdmin ? 'admin' : 'user',
+    isAdmin,
+  };
+}
+
 function getAuthUser(req) {
   const cookies = parseCookies(req);
   const token = cookies[COOKIE_NAME];
@@ -287,7 +310,14 @@ function getAuthUser(req) {
     stmtDeleteSession.run(token);
     return null;
   }
-  return { id: row.user_id, username: row.username, token: row.token };
+  const pub = toPublicUser({ id: row.user_id, username: row.username, username_lower: row.username_lower, role: row.role });
+  return { ...pub, token: row.token };
+}
+
+function isRegistrationExemptFromAdmin(lower, adminRow) {
+  if (INVITED_LOWER_SET.has(lower)) return true;
+  if (lower === SUPER_ADMIN_LOWER && !adminRow) return true;
+  return false;
 }
 
 function emptyStudyState() {
@@ -462,10 +492,50 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 200, { user: null });
       const { state, updatedAt } = loadUserStudyState(user.id);
       return sendJson(res, 200, {
-        user: { id: user.id, username: user.username },
+        user: { id: user.id, username: user.username, role: user.role, isAdmin: user.isAdmin },
         state,
         updatedAt,
       });
+    }
+
+    // POST /api/auth/register-check
+    if (req.method === 'POST' && pathname === '/api/auth/register-check') {
+      const ip = getClientIp(req);
+      if (!checkRateLimit(`reg-chk:${ip}`, 60, 15 * 60 * 1000)) {
+        return sendJson(res, 429, { error: '检查过于频繁，请稍后再试' });
+      }
+      const body = await readJsonBody(req, 4 * 1024);
+      const raw = String(body.username || '').trim();
+      if (!raw) {
+        return sendJson(res, 200, { exists: false, requiresAdmin: false });
+      }
+      const lower = raw.toLowerCase();
+      if (stmtFindUserByLower.get(lower)) {
+        return sendJson(res, 200, { exists: true, requiresAdmin: false });
+      }
+      const adminRow = stmtFindUserByLower.get(SUPER_ADMIN_LOWER);
+      const requiresAdmin = !isRegistrationExemptFromAdmin(lower, adminRow);
+      return sendJson(res, 200, { exists: false, requiresAdmin });
+    }
+
+    // GET /api/admin/users (super admin only, read-only, never returns password_hash)
+    if (req.method === 'GET' && pathname === '/api/admin/users') {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '请先登录' });
+      if (!user.isAdmin) return sendJson(res, 403, { error: '仅管理员可访问账号总览' });
+      const rows = stmtListUsers.all();
+      const registeredLowers = new Set(rows.map(r => r.username_lower));
+      const users = rows.map(r => ({
+        id: r.id,
+        username: r.username,
+        role: r.username_lower === SUPER_ADMIN_LOWER ? 'admin' : 'user',
+        createdAt: r.created_at,
+      }));
+      const invited = INVITED_USERNAMES.map(name => ({
+        username: name,
+        registered: registeredLowers.has(name),
+      }));
+      return sendJson(res, 200, { users, invited });
     }
 
     // POST /api/register
@@ -489,19 +559,53 @@ const server = http.createServer(async (req, res) => {
 
       const lower = uCheck.value.toLowerCase();
       if (stmtFindUserByLower.get(lower)) {
-        return sendJson(res, 409, { error: '该账号已被注册，请换一个账号或直接登录' });
+        return sendJson(res, 409, { error: '该账号已被注册，请直接登录' });
+      }
+
+      const adminRow = stmtFindUserByLower.get(SUPER_ADMIN_LOWER);
+      const exempt = isRegistrationExemptFromAdmin(lower, adminRow);
+      if (!exempt) {
+        if (!adminRow) {
+          return sendJson(res, 403, { error: '当前仅开放受邀账号注册，管理员账号尚未初始化' });
+        }
+        const adminUsername = String(body.adminUsername || '').trim();
+        const adminPassword = String(body.adminPassword || '');
+        if (!adminUsername || !adminPassword) {
+          return sendJson(res, 403, {
+            error: '该账号注册需由管理员审批，请输入管理员账号和密码',
+            code: 'ADMIN_APPROVAL_REQUIRED',
+          });
+        }
+        if (!checkRateLimit(`reg-admin:${ip}`, 10, 15 * 60 * 1000)) {
+          return sendJson(res, 429, { error: '管理员授权尝试过多，请稍后再试' });
+        }
+        if (adminUsername.toLowerCase() !== SUPER_ADMIN_LOWER || !verifyPassword(adminPassword, adminRow.password_hash)) {
+          return sendJson(res, 403, {
+            error: '管理员账号或密码错误，无法完成注册',
+            code: 'ADMIN_APPROVAL_FAILED',
+          });
+        }
       }
 
       const now = Date.now();
       const pwHash = hashPassword(password);
-      const result = stmtInsertUser.run(uCheck.value, lower, pwHash, now);
+      const role = lower === SUPER_ADMIN_LOWER ? 'admin' : 'user';
+      let result;
+      try {
+        result = stmtInsertUser.run(uCheck.value, lower, pwHash, role, now);
+      } catch (insertErr) {
+        if (String(insertErr?.message || '').includes('UNIQUE')) {
+          return sendJson(res, 409, { error: '该账号已被注册，请直接登录' });
+        }
+        throw insertErr;
+      }
       const userId = Number(result.lastInsertRowid);
       const token = createSessionForUser(userId);
       const initState = emptyStudyState();
       stmtUpsertState.run(userId, JSON.stringify(initState), now);
 
       return sendJson(res, 201, {
-        user: { id: userId, username: uCheck.value },
+        user: toPublicUser({ id: userId, username: uCheck.value, username_lower: lower, role }),
         state: initState,
         updatedAt: now,
       }, {
@@ -530,7 +634,7 @@ const server = http.createServer(async (req, res) => {
       const token = createSessionForUser(row.id);
       const { state, updatedAt } = loadUserStudyState(row.id);
       return sendJson(res, 200, {
-        user: { id: row.id, username: row.username },
+        user: toPublicUser(row),
         state,
         updatedAt,
       }, {

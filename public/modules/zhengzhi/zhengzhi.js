@@ -2463,19 +2463,209 @@
     const authModal = document.getElementById('authModal');
     const authForm = document.getElementById('authForm');
     const authUsername = document.getElementById('authUsername');
+    const authUsernameHint = document.getElementById('authUsernameHint');
     const authPassword = document.getElementById('authPassword');
     const authConfirmWrap = document.getElementById('authConfirmWrap');
     const authConfirm = document.getElementById('authConfirm');
+    const authAdminWrap = document.getElementById('authAdminWrap');
+    const authAdminUsername = document.getElementById('authAdminUsername');
+    const authAdminPassword = document.getElementById('authAdminPassword');
     const authErr = document.getElementById('authErr');
     const authSubmitBtn = document.getElementById('authSubmitBtn');
     let authMode = 'login';
+    let regCheckTimer = null;
+    let regCheckSeq = 0;
+    let lastCheckedLower = '';
+    let adminApprovalRequired = false;
+
+    function setUsernameHint(msg) {
+      if (!authUsernameHint) return;
+      authUsernameHint.textContent = msg || '';
+      authUsernameHint.classList.toggle('show', !!msg);
+    }
+
+    function setAdminWrapVisible(visible, clearInputs) {
+      adminApprovalRequired = !!visible;
+      if (authAdminWrap) authAdminWrap.style.display = adminApprovalRequired ? '' : 'none';
+      if (authAdminUsername) {
+        authAdminUsername.required = adminApprovalRequired;
+        if (clearInputs) authAdminUsername.value = '';
+      }
+      if (authAdminPassword) {
+        authAdminPassword.required = adminApprovalRequired;
+        if (clearInputs) authAdminPassword.value = '';
+      }
+    }
+
+    function resetAdminCheckState() {
+      if (regCheckTimer) {
+        clearTimeout(regCheckTimer);
+        regCheckTimer = null;
+      }
+      regCheckSeq++;
+      lastCheckedLower = '';
+      setUsernameHint('');
+      setAdminWrapVisible(false, true);
+    }
+
+    async function runRegisterCheck(rawName, force) {
+      if (authMode !== 'register' || !IS_ONLINE) return;
+      const clean = String(rawName || '').trim();
+      const lower = clean.toLowerCase();
+      if (clean.length < 2) {
+        lastCheckedLower = '';
+        setUsernameHint('');
+        setAdminWrapVisible(false, false);
+        return;
+      }
+      if (!force && lower === lastCheckedLower) return;
+      lastCheckedLower = lower;
+      const seq = ++regCheckSeq;
+      try {
+        const resp = await fetch('/api/auth/register-check', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          cache: 'no-store',
+          body: JSON.stringify({ username: clean }),
+        });
+        const data = await resp.json().catch(() => null);
+        if (seq !== regCheckSeq || authMode !== 'register' || !resp.ok || !data) return;
+        if (data.exists) {
+          setAdminWrapVisible(false, false);
+          setUsernameHint('该账号已被注册，请直接切换到「登录」');
+        } else {
+          setUsernameHint('');
+          setAdminWrapVisible(!!data.requiresAdmin, false);
+        }
+      } catch (err) {
+        // Ignore transient network errors; submit still validates authoritatively.
+      }
+    }
+
+    function formatAdminTime(ts) {
+      if (!ts) return '—';
+      const d = new Date(ts);
+      if (Number.isNaN(d.getTime())) return '—';
+      const pad = n => (n < 10 ? '0' + n : String(n));
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    }
+
+    function ensureAdminUsersModal() {
+      let el = document.getElementById('adminUsersModal');
+      if (el) return el;
+      el = document.createElement('div');
+      el.className = 'modal-backdrop';
+      el.id = 'adminUsersModal';
+      el.setAttribute('role', 'dialog');
+      el.setAttribute('aria-modal', 'true');
+      el.setAttribute('aria-label', '账号总览');
+      el.innerHTML =
+        '<div class="admin-modal">' +
+          '<div class="admin-modal-head">' +
+            '<div>' +
+              '<div class="admin-modal-title-row">' +
+                '<h3 class="admin-modal-title">账号总览</h3>' +
+                '<span class="admin-role-tag admin">管理员</span>' +
+              '</div>' +
+              '<p class="admin-modal-sub" id="adminUsersSub">正在加载全站成员与受邀账号状态…</p>' +
+            '</div>' +
+            '<div class="admin-modal-actions">' +
+              '<button class="mini-btn" id="btnRefreshAdminUsers" type="button">刷新</button>' +
+              '<button class="mini-btn" id="btnCloseAdminUsers" type="button">✕</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="admin-modal-body" id="adminUsersBody">' +
+            '<div class="admin-modal-state">正在加载…</div>' +
+          '</div>' +
+          '<div class="admin-modal-foot">只读面板 · 仅展示账号名、角色与注册时间，不包含任何密码信息。</div>' +
+        '</div>';
+      document.body.appendChild(el);
+      el.querySelector('#btnCloseAdminUsers').addEventListener('click', () => el.classList.remove('show'));
+      el.querySelector('#btnRefreshAdminUsers').addEventListener('click', () => loadAdminUsersModal(el));
+      el.addEventListener('mousedown', (e) => {
+        if (e.target === el) el.classList.remove('show');
+      });
+      return el;
+    }
+
+    async function loadAdminUsersModal(modalEl) {
+      const subEl = modalEl.querySelector('#adminUsersSub');
+      const bodyEl = modalEl.querySelector('#adminUsersBody');
+      const refreshBtn = modalEl.querySelector('#btnRefreshAdminUsers');
+      if (refreshBtn) refreshBtn.disabled = true;
+      bodyEl.innerHTML = '<div class="admin-modal-state">正在加载账号数据…</div>';
+      try {
+        const resp = await fetch('/api/admin/users', { credentials: 'same-origin', cache: 'no-store' });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data) {
+          if (subEl) subEl.textContent = '加载失败';
+          bodyEl.innerHTML = '<div class="admin-modal-state err">' + esc((data && data.error) || '无法加载账号列表') + '</div>';
+          return;
+        }
+        const users = Array.isArray(data.users) ? data.users : [];
+        const invited = Array.isArray(data.invited) ? data.invited : [];
+        const invitedDone = invited.filter(i => i.registered).length;
+        if (subEl) {
+          subEl.textContent = '共 ' + users.length + ' 个已注册账号 · 受邀免审批已完成 ' + invitedDone + '/' + invited.length;
+        }
+        const invitedHtml = invited.map(item =>
+          '<div class="admin-invited-card">' +
+            '<span class="admin-invited-name">' + esc(item.username) + '</span>' +
+            '<span class="admin-status-tag ' + (item.registered ? 'done' : 'pending') + '">' +
+              (item.registered ? '已注册' : '待注册') +
+            '</span>' +
+          '</div>'
+        ).join('');
+        const usersHtml = users.length
+          ? users.map(u => {
+              const isAdm = u.role === 'admin';
+              return (
+                '<div class="admin-user-row">' +
+                  '<div class="admin-user-left">' +
+                    '<span class="admin-user-name">' + esc(u.username) + '</span>' +
+                    '<span class="admin-role-tag ' + (isAdm ? 'admin' : 'user') + '">' +
+                      (isAdm ? '管理员' : '成员') +
+                    '</span>' +
+                  '</div>' +
+                  '<span class="admin-user-time">' + esc(formatAdminTime(u.createdAt)) + '</span>' +
+                '</div>'
+              );
+            }).join('')
+          : '<div class="admin-modal-state">暂无已注册账号</div>';
+        bodyEl.innerHTML =
+          '<div>' +
+            '<h4 class="admin-section-title">受邀免审批账号</h4>' +
+            '<div class="admin-invited-grid">' + invitedHtml + '</div>' +
+          '</div>' +
+          '<div>' +
+            '<h4 class="admin-section-title">全部已注册账号（' + users.length + '）</h4>' +
+            '<div class="admin-user-list">' + usersHtml + '</div>' +
+          '</div>';
+      } catch (err) {
+        if (subEl) subEl.textContent = '加载失败';
+        bodyEl.innerHTML = '<div class="admin-modal-state err">网络连接失败，请稍后重试</div>';
+      } finally {
+        if (refreshBtn) refreshBtn.disabled = false;
+      }
+    }
+
+    function openAdminUsersModal() {
+      if (!IS_ONLINE || !currentUser || !currentUser.isAdmin) return;
+      const el = ensureAdminUsersModal();
+      el.classList.add('show');
+      loadAdminUsersModal(el);
+    }
 
     function renderAuthArea() {
       if (currentUser) {
+        const isAdminOnline = !!(currentUser.isAdmin && IS_ONLINE);
         authArea.innerHTML =
-          '<span class="user-pill" title="当前已登录账号：' + esc(currentUser.username) + '">' +
+          '<span class="user-pill' + (isAdminOnline ? ' is-admin' : '') + '" title="当前已登录账号：' + esc(currentUser.username) + '">' +
             '<span class="sync-dot" id="syncDot" title="已自动同步到账号"></span>' +
             '<span class="user-pill-name">' + esc(currentUser.username) + '</span>' +
+            (isAdminOnline ? '<button class="admin-badge-btn" id="btnAdminUsers" type="button" title="查看全站账号与受邀状态">管理员</button>' : '') +
           '</span>' +
           '<button class="chip" id="btnLogout" type="button">退出</button>';
         setSyncDot(syncStatus);
@@ -2496,15 +2686,20 @@
       authConfirm.required = isReg;
       authPassword.autocomplete = isReg ? 'new-password' : 'current-password';
       authSubmitBtn.textContent = isReg ? '注册并登录' : '登录';
+      resetAdminCheckState();
+      if (isReg && authUsername && authUsername.value.trim().length >= 2) {
+        runRegisterCheck(authUsername.value, true);
+      }
     }
 
     function openAuthModal(mode) {
-      setAuthTab(mode || 'login');
       authForm.reset();
+      setAuthTab(mode || 'login');
       authModal.classList.add('show');
       setTimeout(() => authUsername.focus(), 20);
     }
     function closeAuthModal() {
+      resetAdminCheckState();
       authModal.classList.remove('show');
     }
     function showAuthError(msg) {
@@ -2554,6 +2749,10 @@
     }
 
     authArea.addEventListener('click', async (e) => {
+      if (e.target.closest('#btnAdminUsers')) {
+        openAdminUsersModal();
+        return;
+      }
       if (e.target.closest('#btnOpenAuth')) {
         openAuthModal('login');
         return;
@@ -2569,10 +2768,33 @@
         }
         currentUser = null;
         syncDirty = false;
+        const adminModal = document.getElementById('adminUsersModal');
+        if (adminModal) adminModal.classList.remove('show');
         state = loadStateFromStorage(GUEST_KEY);
         renderAuthArea();
         renderAll();
       }
+    });
+
+    authUsername.addEventListener('input', () => {
+      if (authMode !== 'register' || !IS_ONLINE) return;
+      if (regCheckTimer) clearTimeout(regCheckTimer);
+      const val = authUsername.value.trim();
+      if (val.length < 2) {
+        lastCheckedLower = '';
+        setUsernameHint('');
+        setAdminWrapVisible(false, false);
+        return;
+      }
+      regCheckTimer = setTimeout(() => runRegisterCheck(authUsername.value, false), 250);
+    });
+    authUsername.addEventListener('blur', () => {
+      if (authMode !== 'register' || !IS_ONLINE) return;
+      if (regCheckTimer) {
+        clearTimeout(regCheckTimer);
+        regCheckTimer = null;
+      }
+      runRegisterCheck(authUsername.value, false);
     });
 
     document.querySelectorAll('[data-auth-tab]').forEach(btn => {
@@ -2583,7 +2805,14 @@
       if (e.target === authModal) closeAuthModal();
     });
     document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && authModal.classList.contains('show')) closeAuthModal();
+      if (e.key === 'Escape') {
+        const adminModal = document.getElementById('adminUsersModal');
+        if (adminModal && adminModal.classList.contains('show')) {
+          adminModal.classList.remove('show');
+          return;
+        }
+        if (authModal.classList.contains('show')) closeAuthModal();
+      }
     });
 
     authForm.addEventListener('submit', async (e) => {
@@ -2606,11 +2835,20 @@
         return;
       }
 
+      const adminUsername = authAdminUsername ? authAdminUsername.value.trim() : '';
+      const adminPassword = authAdminPassword ? authAdminPassword.value : '';
+      if (authMode === 'register' && adminApprovalRequired && (!adminUsername || !adminPassword)) {
+        showAuthError('该账号注册需由管理员审批，请输入管理员账号和密码');
+        if (!adminUsername && authAdminUsername) authAdminUsername.focus();
+        else if (authAdminPassword) authAdminPassword.focus();
+        return;
+      }
+
       authSubmitBtn.disabled = true;
       try {
         const endpoint = authMode === 'register' ? '/api/register' : '/api/login';
         const payload = authMode === 'register'
-          ? { username, password, confirmPassword }
+          ? { username, password, confirmPassword, adminUsername, adminPassword }
           : { username, password };
         const resp = await fetch(endpoint, {
           method: 'POST',
@@ -2620,6 +2858,25 @@
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
+          if (authMode === 'register' && data.code === 'ADMIN_APPROVAL_REQUIRED') {
+            setAdminWrapVisible(true, false);
+            showAuthError(data.error || '该账号注册需由管理员审批，请输入管理员账号和密码');
+            if (authAdminUsername && !authAdminUsername.value.trim()) {
+              authAdminUsername.focus();
+            } else if (authAdminPassword) {
+              authAdminPassword.focus();
+            }
+            return;
+          }
+          if (authMode === 'register' && data.code === 'ADMIN_APPROVAL_FAILED') {
+            setAdminWrapVisible(true, false);
+            showAuthError(data.error || '管理员账号或密码错误，无法完成注册');
+            if (authAdminPassword) {
+              authAdminPassword.focus();
+              authAdminPassword.select();
+            }
+            return;
+          }
           return showAuthError(data.error || '操作失败，请重试');
         }
         closeAuthModal();

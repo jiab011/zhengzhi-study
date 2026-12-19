@@ -54,6 +54,7 @@
   </div>
 </nav>
 
+<div class="gj-layout">
 <main class="gj-main" id="gjMain">
   <div class="gj-section-bar" id="gjSectionBar" style="display:none;"></div>
   <div id="gjContentRoot">
@@ -65,18 +66,25 @@
     </div>
   </div>
 </main>
+<aside class="gj-notes-rail" id="gjNotesRail" aria-label="本板块手账笔记栏"></aside>
+</div>
 
-<!-- Floating Highlight Popover for 消化清单 -->
-<div class="gj-hl-popover" id="gjHlPopover" role="dialog" aria-label="标重点高亮">
+<!-- Floating Highlight & Expansion Note Popover for 消化清单 -->
+<div class="gj-hl-popover gj-note-theme" id="gjHlPopover" role="dialog" aria-label="手账笔记与标重点">
   <div class="gj-hl-pop-head">
     <span class="gj-hl-pop-quote" id="gjHlPopQuote"></span>
+    <input class="gj-note-quote-input" id="gjNoteQuoteInput" type="text" maxlength="80" placeholder="笔记标题 / 引文（可选）..." autocomplete="off" aria-label="笔记引文" style="display:none;" />
     <button class="mini-btn" id="gjHlPopClose" type="button">Esc</button>
   </div>
-  <div class="gj-hl-pop-actions">
+  <div class="gj-hl-pop-actions" id="gjHlPopSwatches">
     <span class="gj-hl-pop-label">标重点：</span>
     <button class="gj-hl-swatch is-c0" type="button" data-gj-hl-color="0" title="鹅黄荧光笔">鹅黄</button>
     <button class="gj-hl-swatch is-c1" type="button" data-gj-hl-color="1" title="樱粉荧光笔">樱粉</button>
     <button class="gj-hl-swatch is-c2" type="button" data-gj-hl-color="2" title="浅青荧光笔">浅青</button>
+  </div>
+  <textarea class="gj-note-textarea" id="gjNoteInput" placeholder="写下拓展笔记、口诀或听课心得…" aria-label="输入手账笔记内容"></textarea>
+  <div class="gj-note-pop-foot">
+    <button class="gj-note-save-btn" id="gjNoteSaveBtn" type="button">保存笔记 (Ctrl+Enter)</button>
   </div>
 </div>
 
@@ -89,6 +97,19 @@
   <div class="gj-pk-pop-row">
     <input class="gj-pk-pop-input" id="gjPkPopInput" type="text" placeholder="输入正确替换词..." autocomplete="off" aria-label="输入正确替换词" />
     <button class="gj-pk-pop-submit" id="gjPkPopSubmit" type="button">确定</button>
+  </div>
+</div>
+
+<!-- Floating Personal Markup Popover for 选择题 -->
+<div class="gj-mcq-popover" id="gjMcqPopover" role="dialog" aria-label="选择题个人批注">
+  <div class="gj-mcq-pop-quick">
+    <button class="gj-pop-quick-btn is-err" id="gjMcqMarkErrBtn" type="button">✕ 标错划线</button>
+    <button class="gj-pop-quick-btn is-hl" id="gjMcqMarkHlBtn" type="button">★ 重点高亮</button>
+    <button class="mini-btn" id="gjMcqPopClose" type="button">Esc</button>
+  </div>
+  <div class="gj-mcq-pop-row">
+    <input class="gj-mcq-pop-input" id="gjMcqPopInput" type="text" placeholder="输入个人批注..." autocomplete="off" aria-label="输入个人批注" />
+    <button class="gj-mcq-pop-submit" id="gjMcqPopSubmit" type="button">批注</button>
   </div>
 </div>
 

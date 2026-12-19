@@ -1,5 +1,6 @@
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -11,10 +12,17 @@ import { DatabaseSync } from 'node:sqlite';
 const root = path.resolve(import.meta.dirname, '..');
 const host = '127.0.0.1';
 const statePath = '/api/modules/zhengzhi/state';
+const adminCredentials = { username: 'jiabao', password: 'admin-sample-123' };
 const credentials = { username: '测试用户', password: 'sample-123' };
 const empty = { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
 let port;
 let cookie = '';
+
+function hashLegacyPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `${salt}:${derived}`;
+}
 
 async function withServer(cwd, dataDir, run) {
   const child = spawn(process.execPath, ['server.mjs'], {
@@ -201,13 +209,227 @@ async function routes() {
   console.log('[PASS] Static boundaries and public module metadata');
 }
 
+async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
+  const legacyDir = path.join(tmpRoot, 'legacy-prod-db');
+  fs.mkdirSync(legacyDir, { recursive: true });
+  const dbPath = path.join(legacyDir, 'study.db');
+  const seedDb = new DatabaseSync(dbPath);
+  const hashes = {
+    jiabao: hashLegacyPassword('jiabao-old-pw'),
+    wangrui: hashLegacyPassword('wangrui-old-pw'),
+    litianyu: hashLegacyPassword('litianyu-old-pw'),
+  };
+  try {
+    seedDb.exec(`
+      CREATE TABLE users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT NOT NULL,
+        username_lower TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE TABLE user_states (
+        user_id INTEGER PRIMARY KEY,
+        state_json TEXT NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+    `);
+    const ins = seedDb.prepare('INSERT INTO users (username, username_lower, password_hash, created_at) VALUES (?, ?, ?, ?)');
+    ins.run('jiabao', 'jiabao', hashes.jiabao, 1700000001000);
+    ins.run('wangrui', 'wangrui', hashes.wangrui, 1700000002000);
+    ins.run('litianyu', 'litianyu', hashes.litianyu, 1700000003000);
+    seedDb.prepare('INSERT INTO user_states (user_id, state_json, updated_at) VALUES (?, ?, ?)').run(
+      2,
+      JSON.stringify({ ...empty, notes: { 'u-1': '老数据保留' } }),
+      1700000005000
+    );
+  } finally {
+    seedDb.close();
+  }
+
+  const prevCookie = cookie;
+  cookie = '';
+  try {
+    await withServer(root, legacyDir, async () => {
+      // 1. Verify schema migration added `role` column and preserved existing password hashes
+      const ro = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const cols = ro.prepare('PRAGMA table_info(users)').all().map(c => c.name);
+        assert.ok(cols.includes('role'), 'users table must gain role column');
+        const rows = ro.prepare('SELECT username_lower, password_hash, role FROM users ORDER BY id').all().map(r => ({ ...r }));
+        assert.deepEqual(rows, [
+          { username_lower: 'jiabao', password_hash: hashes.jiabao, role: 'admin' },
+          { username_lower: 'wangrui', password_hash: hashes.wangrui, role: 'user' },
+          { username_lower: 'litianyu', password_hash: hashes.litianyu, role: 'user' },
+        ]);
+      } finally {
+        ro.close();
+      }
+
+      // 2. Existing accounts log in with unchanged passwords & expected roles
+      const adminLogin = await api('/api/login', 'POST', { username: 'jiabao', password: 'jiabao-old-pw' });
+      assert.equal(adminLogin.user.username, 'jiabao');
+      assert.equal(adminLogin.user.role, 'admin');
+      assert.equal(adminLogin.user.isAdmin, true);
+      const adminCookie = cookie;
+      assert.deepEqual((await api('/api/me')).user, adminLogin.user);
+
+      // Re-registering jiabao must return 409
+      cookie = '';
+      await api('/api/register', 'POST', {
+        username: 'jiabao', password: 'another-password', confirmPassword: 'another-password',
+      }, 409);
+
+      const wangruiLogin = await api('/api/login', 'POST', { username: 'wangrui', password: 'wangrui-old-pw' });
+      assert.equal(wangruiLogin.user.role, 'user');
+      assert.equal(wangruiLogin.user.isAdmin, false);
+      assert.deepEqual(wangruiLogin.state.notes, { 'u-1': '老数据保留' });
+      const wangruiCookie = cookie;
+
+      cookie = '';
+      const litianyuLogin = await api('/api/login', 'POST', { username: 'litianyu', password: 'litianyu-old-pw' });
+      assert.equal(litianyuLogin.user.role, 'user');
+      assert.equal(litianyuLogin.user.isAdmin, false);
+
+      // 3. register-check behavior
+      cookie = '';
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'hansongyao' }), { exists: false, requiresAdmin: false });
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'DongHanXi' }), { exists: false, requiresAdmin: false });
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'newuser' }), { exists: false, requiresAdmin: true });
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'jiabao' }), { exists: true, requiresAdmin: false });
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'wangrui' }), { exists: true, requiresAdmin: false });
+
+      // 4. Invited whitelist self-registration & duplicate rejection (409)
+      const hsyReg = await api('/api/register', 'POST', {
+        username: 'hansongyao', password: 'hsy-password-1', confirmPassword: 'hsy-password-1',
+      }, 201);
+      assert.equal(hsyReg.user.username, 'hansongyao');
+      assert.equal(hsyReg.user.role, 'user');
+      assert.equal(hsyReg.user.isAdmin, false);
+      assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'hansongyao' }), { exists: true, requiresAdmin: false });
+      const hsyDup = await api('/api/register', 'POST', {
+        username: 'HanSongYao', password: 'hsy-password-2', confirmPassword: 'hsy-password-2',
+      }, 409);
+      assert.equal(hsyDup.error, '该账号已被注册，请直接登录');
+
+      cookie = '';
+      const dhxReg = await api('/api/register', 'POST', {
+        username: 'donghanxi', password: 'dhx-password-1', confirmPassword: 'dhx-password-1',
+      }, 201);
+      assert.equal(dhxReg.user.username, 'donghanxi');
+      assert.equal(dhxReg.user.role, 'user');
+      assert.equal(dhxReg.user.isAdmin, false);
+      await api('/api/register', 'POST', {
+        username: 'donghanxi', password: 'dhx-password-2', confirmPassword: 'dhx-password-2',
+      }, 409);
+
+      // 5. Third-party account (outsider) requires jiabao approval
+      cookie = '';
+      const noAdmin = await api('/api/register', 'POST', {
+        username: 'outsider', password: 'out-password-1', confirmPassword: 'out-password-1',
+      }, 403);
+      assert.equal(noAdmin.code, 'ADMIN_APPROVAL_REQUIRED');
+
+      const nonAdminAttempt = await api('/api/register', 'POST', {
+        username: 'outsider', password: 'out-password-1', confirmPassword: 'out-password-1',
+        adminUsername: 'hansongyao', adminPassword: 'hsy-password-1',
+      }, 403);
+      assert.equal(nonAdminAttempt.code, 'ADMIN_APPROVAL_FAILED');
+
+      const badAdminPw = await api('/api/register', 'POST', {
+        username: 'outsider', password: 'out-password-1', confirmPassword: 'out-password-1',
+        adminUsername: 'jiabao', adminPassword: 'wrong-admin-password',
+      }, 403);
+      assert.equal(badAdminPw.code, 'ADMIN_APPROVAL_FAILED');
+
+      const approved = await api('/api/register', 'POST', {
+        username: 'outsider', password: 'out-password-1', confirmPassword: 'out-password-1',
+        adminUsername: 'jiabao', adminPassword: 'jiabao-old-pw',
+      }, 201);
+      assert.equal(approved.user.username, 'outsider');
+      assert.equal(approved.user.role, 'user');
+      assert.equal(approved.user.isAdmin, false);
+      const outsiderCookie = cookie;
+      // Outsider can read/write own state and re-login
+      const putOut = await api(statePath, 'PUT', { state: { ...empty, notes: { 'u-2': '外部审批账号笔记' } } });
+      assert.equal(putOut.ok, true);
+      assert.deepEqual((await api(statePath)).state.notes, { 'u-2': '外部审批账号笔记' });
+      cookie = '';
+      const outLogin = await api('/api/login', 'POST', { username: 'outsider', password: 'out-password-1' });
+      assert.equal(outLogin.user.username, 'outsider');
+      assert.equal(outLogin.user.isAdmin, false);
+
+      // 6. GET /api/admin/users access control & zero password leakage
+      cookie = '';
+      await api('/api/admin/users', 'GET', undefined, 401);
+      cookie = wangruiCookie;
+      await api('/api/admin/users', 'GET', undefined, 403);
+      cookie = outsiderCookie;
+      await api('/api/admin/users', 'GET', undefined, 403);
+
+      cookie = adminCookie;
+      const rawAdminResp = await request('/api/admin/users', 200, 'GET', { cookie });
+      const rawText = rawAdminResp.bytes.toString('utf8');
+      assert.doesNotMatch(rawText, /password/i);
+      assert.ok(!rawText.includes(hashes.jiabao.split(':')[0]), 'must not leak salt');
+      const adminData = JSON.parse(rawText);
+      assert.deepEqual(
+        adminData.users.map(u => ({ username: u.username, role: u.role })),
+        [
+          { username: 'jiabao', role: 'admin' },
+          { username: 'wangrui', role: 'user' },
+          { username: 'litianyu', role: 'user' },
+          { username: 'hansongyao', role: 'user' },
+          { username: 'donghanxi', role: 'user' },
+          { username: 'outsider', role: 'user' },
+        ]
+      );
+      for (const u of adminData.users) {
+        assert.deepEqual(Object.keys(u).sort(), ['createdAt', 'id', 'role', 'username']);
+      }
+      assert.deepEqual(adminData.invited, [
+        { username: 'hansongyao', registered: true },
+        { username: 'donghanxi', registered: true },
+      ]);
+      console.log('[PASS] Legacy DB migration, admin approval, invited whitelist & /api/admin/users');
+    });
+  } finally {
+    cookie = prevCookie;
+  }
+}
+
 async function accounts(db) {
   assert.deepEqual(await api('/api/me'), { user: null });
   await api(statePath, 'GET', undefined, 401);
   for (const url of [statePath, '/api/state']) await api(url, 'PUT', {}, 401);
-  const signup = { ...credentials, confirmPassword: credentials.password };
+
+  // Cold-start empty DB: non-invited blocked before jiabao init; jiabao initializes as super admin
+  assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: 'jiabao' }), { exists: false, requiresAdmin: false });
+  assert.deepEqual(await api('/api/auth/register-check', 'POST', { username: credentials.username }), { exists: false, requiresAdmin: true });
+  await api('/api/register', 'POST', { ...credentials, confirmPassword: credentials.password }, 403);
+
+  const adminInit = await api('/api/register', 'POST', {
+    ...adminCredentials,
+    confirmPassword: adminCredentials.password,
+  }, 201);
+  assert.equal(adminInit.user.role, 'admin');
+  assert.equal(adminInit.user.isAdmin, true);
+  assert.deepEqual((await api('/api/admin/users')).invited, [
+    { username: 'hansongyao', registered: false },
+    { username: 'donghanxi', registered: false },
+  ]);
+  cookie = '';
+
+  const signup = {
+    ...credentials,
+    confirmPassword: credentials.password,
+    adminUsername: adminCredentials.username,
+    adminPassword: adminCredentials.password,
+  };
   const registered = await api('/api/register', 'POST', signup, 201);
   const { user } = registered;
+  assert.equal(user.role, 'user');
+  assert.equal(user.isAdmin, false);
   assert.match(cookie, /^zz_sid=[a-f0-9]{64}$/);
   assert.deepEqual(registered.state, empty);
   assert.deepEqual(await api('/api/me'), registered);
@@ -289,7 +511,13 @@ async function accounts(db) {
   // Guest (unauthenticated) and a second account both read the shared global overrides
   cookie = '';
   assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
-  await api('/api/register', 'POST', { username: '第二个用户', password: 'sample-456', confirmPassword: 'sample-456' }, 201);
+  await api('/api/register', 'POST', {
+    username: '第二个用户',
+    password: 'sample-456',
+    confirmPassword: 'sample-456',
+    adminUsername: adminCredentials.username,
+    adminPassword: adminCredentials.password,
+  }, 201);
   assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
   cookie = savedCookie;
   console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
@@ -330,6 +558,7 @@ async function fixtures(tmp) {
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'study-e2e-'));
 try {
   execFileSync(process.execPath, ['tools/verify-data.mjs'], { cwd: root, stdio: 'inherit' });
+  await legacyDbMigrationAndAuthPolicies(tmp);
   await withServer(root, tmp, async () => {
     await routes();
     await gongjiRoutes();

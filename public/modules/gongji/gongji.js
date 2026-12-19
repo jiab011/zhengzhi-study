@@ -2,9 +2,9 @@
  * 公共基础知识（/gongji）模块前端主逻辑
  * - 7 大板块吸顶 Tab 懒加载 + 内存 Map 缓存
  * - 双视图（按单元学 / 本板块刷题）进度完全互通
- * - 消化清单（para / table 挖空 + 调挖空自定义增删 + tip 卡片 + 划词三色重点高亮）
+ * - 消化清单（para / table 挖空 + 调挖空自定义增删 + tip 卡片 + 划词三色重点高亮 + 暖纸手账拓展笔记）
  * - 排坑手册（真/假混合判断 + ✓ 正确 + 划词替换即时判分 + 算我对 + spans 定位闪亮跳转）
- * - 选择题（单选 / 多选集合判分 / statements 分行 / 重复题折叠）
+ * - 选择题（单选 / 多选集合判分 / statements 分行 / 重复题折叠 / 划词批注划线高亮）
  * - 本地存储 + 云端 /api/modules/gongji/state & blank-overrides 节流同步 + 游客→登录合并 + 体积保护
  */
 (function () {
@@ -40,6 +40,7 @@
   var viewSwitchEl = document.getElementById('gjViewSwitch');
   var sectionBarEl = document.getElementById('gjSectionBar');
   var contentRoot = document.getElementById('gjContentRoot');
+  var notesRailEl = document.getElementById('gjNotesRail');
   var searchInput = document.getElementById('gjSearchInput');
   var searchClear = document.getElementById('gjSearchClear');
   var btnReset = document.getElementById('gjBtnReset');
@@ -47,12 +48,22 @@
   var authModal = document.getElementById('authModal');
   var hlPopover = document.getElementById('gjHlPopover');
   var hlPopQuote = document.getElementById('gjHlPopQuote');
+  var hlPopSwatches = document.getElementById('gjHlPopSwatches');
+  var noteQuoteInput = document.getElementById('gjNoteQuoteInput');
+  var noteInput = document.getElementById('gjNoteInput');
+  var noteSaveBtn = document.getElementById('gjNoteSaveBtn');
   var hlPopClose = document.getElementById('gjHlPopClose');
   var pkPopover = document.getElementById('gjPkPopover');
   var pkPopTarget = document.getElementById('gjPkPopTarget');
   var pkPopInput = document.getElementById('gjPkPopInput');
   var pkPopSubmit = document.getElementById('gjPkPopSubmit');
   var pkPopClose = document.getElementById('gjPkPopClose');
+  var mcqPopover = document.getElementById('gjMcqPopover');
+  var mcqMarkErrBtn = document.getElementById('gjMcqMarkErrBtn');
+  var mcqMarkHlBtn = document.getElementById('gjMcqMarkHlBtn');
+  var mcqPopInput = document.getElementById('gjMcqPopInput');
+  var mcqPopSubmit = document.getElementById('gjMcqPopSubmit');
+  var mcqPopClose = document.getElementById('gjMcqPopClose');
   var fabTop = document.getElementById('gjFabTop');
   var toastEl = document.getElementById('gjToast');
 
@@ -93,8 +104,11 @@
   var searchQuery = '';
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
-  var pendingHl = null;               // { blockId, quote }
+  var activeNote = null;              // { mode, targetKey, blockId, quote, hlQuote, editId }
   var activePkSel = null;             // { pkId, start, end, orig }
+  var activeMcqSel = null;            // { mcqId, markKey, start, end, orig }
+  var justFinishedDragSelect = false;
+  var dragSelectTimer = null;
 
   // Blank overrides state & sync
   var blankOverrides = { v: 1, disabled: {}, added: {} };
@@ -509,6 +523,8 @@
       pk: {},
       mcqs: {},
       hl: {},
+      notes: {},
+      mcqMarks: {},
       ui: { section: 'falv', view: 'unit', unitId: '' },
     };
   }
@@ -517,7 +533,7 @@
     if (!raw || typeof raw !== 'object') return emptyState();
     var ui = raw.ui && typeof raw.ui === 'object' ? raw.ui : {};
     var hlClean = {};
-    if (raw.hl && typeof raw.hl === 'object') {
+    if (raw.hl && typeof raw.hl === 'object' && !Array.isArray(raw.hl)) {
       Object.keys(raw.hl).forEach(function (bid) {
         var arr = raw.hl[bid];
         if (!Array.isArray(arr)) return;
@@ -534,12 +550,68 @@
         if (filtered.length > 0) hlClean[bid] = filtered;
       });
     }
+    var notesClean = {};
+    if (raw.notes && typeof raw.notes === 'object' && !Array.isArray(raw.notes)) {
+      Object.keys(raw.notes).forEach(function (nk) {
+        var arr = raw.notes[nk];
+        if (!Array.isArray(arr)) return;
+        var byId = new Map();
+        var list = [];
+        for (var i = 0; i < arr.length; i++) {
+          var item = arr[i];
+          if (!item || typeof item !== 'object' || typeof item.content !== 'string' || !item.content.trim()) continue;
+          var nid = (typeof item.id === 'string' && item.id.trim()) ? item.id.trim() : ('n-' + i);
+          var quote = typeof item.quote === 'string' ? item.quote.trim().slice(0, 160) : '';
+          var updatedAt = typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
+          var cleanItem = { id: nid, quote: quote, content: item.content, updatedAt: updatedAt };
+          if (byId.has(nid)) {
+            var prevIdx = byId.get(nid);
+            if (updatedAt >= (list[prevIdx].updatedAt || 0)) list[prevIdx] = cleanItem;
+          } else {
+            byId.set(nid, list.length);
+            list.push(cleanItem);
+          }
+        }
+        if (list.length > 0) notesClean[nk] = list;
+      });
+    }
+    var mcqMarksClean = {};
+    if (raw.mcqMarks && typeof raw.mcqMarks === 'object' && !Array.isArray(raw.mcqMarks)) {
+      Object.keys(raw.mcqMarks).forEach(function (mkKey) {
+        if (typeof mkKey !== 'string' || mkKey.indexOf(':') === -1) return;
+        var arr = raw.mcqMarks[mkKey];
+        if (!Array.isArray(arr)) return;
+        var parsed = [];
+        for (var j = 0; j < arr.length; j++) {
+          var mk = arr[j];
+          if (!mk || typeof mk !== 'object') continue;
+          var s = Number(mk.start);
+          var e = Number(mk.end);
+          if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s) continue;
+          var kind = mk.kind === 'hl' ? 'hl' : (mk.kind === 'note' ? 'note' : 'err');
+          var noteTxt = typeof mk.note === 'string' ? mk.note.trim().slice(0, 300) : '';
+          if (kind === 'note' && !noteTxt) kind = 'err';
+          parsed.push({ start: s, end: e, kind: kind, note: kind === 'note' ? noteTxt : '' });
+        }
+        parsed.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+        var nonOverlap = [];
+        var lastEnd = -1;
+        for (var k = 0; k < parsed.length; k++) {
+          if (parsed[k].start < lastEnd) continue;
+          nonOverlap.push(parsed[k]);
+          lastEnd = parsed[k].end;
+        }
+        if (nonOverlap.length > 0) mcqMarksClean[mkKey] = nonOverlap;
+      });
+    }
     return {
       v: 1,
       blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
       pk: raw.pk && typeof raw.pk === 'object' && !Array.isArray(raw.pk) ? Object.assign({}, raw.pk) : {},
       mcqs: raw.mcqs && typeof raw.mcqs === 'object' && !Array.isArray(raw.mcqs) ? Object.assign({}, raw.mcqs) : {},
       hl: hlClean,
+      notes: notesClean,
+      mcqMarks: mcqMarksClean,
       ui: {
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
@@ -566,11 +638,13 @@
       Object.keys(st.blanks || {}).length > 0 ||
       Object.keys(st.pk || {}).length > 0 ||
       Object.keys(st.mcqs || {}).length > 0 ||
-      Object.keys(st.hl || {}).length > 0
+      Object.keys(st.hl || {}).length > 0 ||
+      Object.keys(st.notes || {}).length > 0 ||
+      Object.keys(st.mcqMarks || {}).length > 0
     );
   }
 
-  // Merge guest state into server user state (user state wins on key conflicts)
+  // Merge guest state into server user state (user state wins on key conflicts; notes merge by id keeping newer updatedAt)
   function mergeGuestIntoUser(userStateRaw, guestStateRaw) {
     var userSt = normalizeState(userStateRaw);
     var guestSt = normalizeState(guestStateRaw);
@@ -591,6 +665,49 @@
     Object.keys(guestSt.hl).forEach(function (bid) {
       if (!Object.prototype.hasOwnProperty.call(merged.hl, bid) || merged.hl[bid].length === 0) {
         merged.hl[bid] = guestSt.hl[bid].slice();
+        changed = true;
+      }
+    });
+
+    Object.keys(guestSt.notes).forEach(function (nk) {
+      var gList = guestSt.notes[nk];
+      if (!Array.isArray(gList) || gList.length === 0) return;
+      var uList = Array.isArray(merged.notes[nk]) ? merged.notes[nk].slice() : [];
+      var byId = new Map();
+      for (var i = 0; i < uList.length; i++) byId.set(uList[i].id, i);
+      for (var j = 0; j < gList.length; j++) {
+        var gn = gList[j];
+        if (byId.has(gn.id)) {
+          var existIdx = byId.get(gn.id);
+          if ((gn.updatedAt || 0) > (uList[existIdx].updatedAt || 0)) {
+            uList[existIdx] = Object.assign({}, gn);
+            changed = true;
+          }
+        } else {
+          byId.set(gn.id, uList.length);
+          uList.push(Object.assign({}, gn));
+          changed = true;
+        }
+      }
+      if (uList.length > 0) merged.notes[nk] = uList;
+    });
+
+    Object.keys(guestSt.mcqMarks).forEach(function (mkKey) {
+      var gMarks = guestSt.mcqMarks[mkKey];
+      if (!Array.isArray(gMarks) || gMarks.length === 0) return;
+      var uMarks = Array.isArray(merged.mcqMarks[mkKey]) ? merged.mcqMarks[mkKey].slice() : [];
+      var addedAny = false;
+      for (var i = 0; i < gMarks.length; i++) {
+        var gm = gMarks[i];
+        var overlaps = uMarks.some(function (um) { return um.start < gm.end && um.end > gm.start; });
+        if (!overlaps) {
+          uMarks.push(Object.assign({}, gm));
+          addedAny = true;
+        }
+      }
+      if (addedAny) {
+        uMarks.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+        merged.mcqMarks[mkKey] = uMarks;
         changed = true;
       }
     });
@@ -620,7 +737,7 @@
       return serialized;
     }
 
-    // Sort oldest first and evict until under both highlight count & 1.5 MB byte limit
+    // Sort oldest first and evict highlights first until under both count & 1.5 MB byte limit (never silently drop handwritten notes)
     allHl.sort(function (a, b) { return a.t - b.t; });
     var evicted = 0;
     var removedSet = new Set();
@@ -637,7 +754,14 @@
     if (evicted > 0) {
       rebuildHlExcluding(removedSet);
       serialized = JSON.stringify(state);
-      showToast('学习记录体积接近上限，已自动清理较早的 ' + evicted + ' 条重点高亮', 3200);
+      byteLen = utf8ByteLength(serialized);
+      if (byteLen > MAX_STATE_BYTES) {
+        showToast('已自动清理 ' + evicted + ' 条较早高亮，但总记录仍超 1.5 MB，请适当精简部分笔记以确保同步', 3600);
+      } else {
+        showToast('学习记录体积接近上限，已自动清理较早的 ' + evicted + ' 条重点高亮（手账笔记已完整保留）', 3200);
+      }
+    } else if (byteLen > MAX_STATE_BYTES) {
+      showToast('学习记录体积已超过 1.5 MB 上限，手账笔记已本地保留，请适当精简较长笔记以确保云端同步', 3600);
     }
     return serialized;
   }
@@ -1397,7 +1521,7 @@
         ? renderSlotEditHtml(parsed.slotKey)
         : renderSlotNormalHtml(parsed.slotKey, blockId, buildBlockHighlightSpans(blockId, parsed.restoredText));
       return (
-        '<div class="gj-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
+        '<div class="gj-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           '<p class="gj-para">' + paraInner + '</p>' +
         '</div>'
       );
@@ -1406,6 +1530,7 @@
     if (block.type === 'table') {
       var tSpans = isEditMode ? [] : buildBlockHighlightSpans(blockId, parsed.restoredText);
       var cols = Array.isArray(block.columns) ? block.columns : [];
+      var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
       var thead = cols.length > 0
         ? '<thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead>'
         : '';
@@ -1418,9 +1543,9 @@
       }).join('') + '</tbody>';
 
       return (
-        '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
+        '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           (block.caption ? '<div class="gj-table-caption">' + esc(block.caption) + '</div>' : '') +
-          '<div class="gj-table-scroll"><table class="gj-table">' + thead + tbody + '</table></div>' +
+          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' +
         '</div>'
       );
     }
@@ -1436,6 +1561,109 @@
         '<div class="gj-tip-text">' + esc(block.text || '') + '</div>' +
       '</div>'
     );
+  }
+
+  // ===== Render 消化清单 Journal Notes =====
+  function renderNotesForKey(noteKey) {
+    var list = state.notes && state.notes[noteKey];
+    if (!Array.isArray(list) || list.length === 0) return '';
+    return list.map(function (n) {
+      var quoteText = n.quote || '手账笔记';
+      return (
+        '<div class="gj-note-card" data-gj-note-id="' + esc(n.id) + '">' +
+          '<div class="gj-note-head">' +
+            '<span class="gj-note-quote" title="' + esc(quoteText) + '">✎ ' + esc(quoteText) + '</span>' +
+            '<span class="gj-note-ops">' +
+              '<button type="button" class="gj-note-op" data-gj-note-edit="' + esc(noteKey) + '|' + esc(n.id) + '">编辑</button>' +
+              '<button type="button" class="gj-note-op del" data-gj-note-del="' + esc(noteKey) + '|' + esc(n.id) + '">删除</button>' +
+            '</span>' +
+          '</div>' +
+          '<div class="gj-note-body">' + esc(n.content) + '</div>' +
+        '</div>'
+      );
+    }).join('');
+  }
+
+  function collectSectionNotes() {
+    var out = [];
+    if (!activeSectionData || !Array.isArray(activeSectionData.units) || !state.notes) return out;
+    activeSectionData.units.forEach(function (u) {
+      if (!u || !u.id || u.deprecated) return;
+      var uTitle = u.title || '学习单元';
+      (Array.isArray(u.blocks) ? u.blocks : []).forEach(function (b) {
+        if (!b || !b.id) return;
+        var list = state.notes[b.id];
+        if (!Array.isArray(list) || list.length === 0) return;
+        var locLabel = b.type === 'table'
+          ? (b.caption ? ('表格 · ' + b.caption) : ('表格 · ' + uTitle))
+          : ('正文 · ' + uTitle);
+        for (var i = 0; i < list.length; i++) {
+          out.push({ noteKey: b.id, unitId: u.id, locLabel: locLabel, note: list[i] });
+        }
+      });
+      var uList = state.notes[u.id];
+      if (Array.isArray(uList) && uList.length > 0) {
+        for (var j = 0; j < uList.length; j++) {
+          out.push({ noteKey: u.id, unitId: u.id, locLabel: '单元总结 · ' + uTitle, note: uList[j] });
+        }
+      }
+    });
+    return out;
+  }
+
+  function getRailDefaultUnitId() {
+    var openIter = openUnits.values();
+    var step = openIter.next();
+    while (!step.done) {
+      if (unitMap.has(step.value)) return step.value;
+      step = openIter.next();
+    }
+    var first = unitMap.keys().next();
+    return first.done ? '' : first.value;
+  }
+
+  function renderNotesRail() {
+    if (!notesRailEl) return;
+    if (!activeSectionData) {
+      notesRailEl.innerHTML = '';
+      return;
+    }
+    var items = collectSectionNotes();
+    var defaultUid = getRailDefaultUnitId();
+    var bodyHtml = '';
+    if (items.length === 0) {
+      bodyHtml = '<div class="gj-rail-empty">划选正文或表格内容，或点上方「+ 记笔记」，本板块的手账笔记会自动汇总在这里。</div>';
+    } else {
+      bodyHtml = items.map(function (entry) {
+        var n = entry.note;
+        var quoteText = n.quote || '手账笔记';
+        return (
+          '<article class="gj-rail-item" data-gj-rail-note-id="' + esc(n.id) + '">' +
+            '<div class="gj-rail-item-top">' +
+              '<button type="button" class="gj-rail-loc" data-gj-rail-jump="' + esc(entry.noteKey) + '" data-gj-rail-quote="' + esc(quoteText) + '" title="点击跳转到对应位置">' + esc(entry.locLabel) + '</button>' +
+              '<span class="gj-rail-ops">' +
+                '<button type="button" class="gj-note-op" data-gj-note-edit="' + esc(entry.noteKey) + '|' + esc(n.id) + '">编辑</button>' +
+                '<button type="button" class="gj-note-op del" data-gj-note-del="' + esc(entry.noteKey) + '|' + esc(n.id) + '">删除</button>' +
+              '</span>' +
+            '</div>' +
+            '<button type="button" class="gj-rail-quote" data-gj-rail-jump="' + esc(entry.noteKey) + '" data-gj-rail-quote="' + esc(quoteText) + '" title="' + esc(quoteText) + '">✎ ' + esc(quoteText) + '</button>' +
+            '<div class="gj-rail-text">' + esc(n.content) + '</div>' +
+          '</article>'
+        );
+      }).join('');
+    }
+    notesRailEl.innerHTML =
+      '<div class="gj-rail-head">' +
+        '<span class="gj-rail-title"><span>✎ 手账笔记</span><span class="gj-rail-count">' + items.length + '</span></span>' +
+        (defaultUid ? '<button type="button" class="mini-btn gj-note-add-btn" data-gj-rail-add-note="' + esc(defaultUid) + '">+ 记笔记</button>' : '') +
+      '</div>' +
+      '<div class="gj-rail-body">' + bodyHtml + '</div>';
+  }
+
+  function rerenderNotesSlot(noteKey) {
+    var slot = contentRoot.querySelector('[data-gj-notes-for="' + cssEsc(noteKey) + '"]');
+    if (slot) slot.innerHTML = renderNotesForKey(noteKey);
+    renderNotesRail();
   }
 
   // ===== Render & Grade 排坑手册 Item =====
@@ -1857,6 +2085,84 @@
     return m ? ('T' + m[1]) : String(id || '');
   }
 
+  function getRenderedMcqMarks(marks, textLen) {
+    if (!Array.isArray(marks) || marks.length === 0) return [];
+    var sorted = marks.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+    var out = [];
+    var pos = 0;
+    for (var i = 0; i < sorted.length; i++) {
+      var mk = sorted[i];
+      if (!mk) continue;
+      var s = Math.max(0, Math.min(textLen, mk.start));
+      var e = Math.max(0, Math.min(textLen, mk.end));
+      if (e <= s || s < pos) continue;
+      out.push({ start: s, end: e, kind: mk.kind, note: mk.note || '' });
+      pos = e;
+    }
+    return out;
+  }
+
+  function renderMcqMarkedText(text, markKey) {
+    var str = String(text == null ? '' : text);
+    var rawMarks = state.mcqMarks && state.mcqMarks[markKey];
+    var rendered = getRenderedMcqMarks(rawMarks, str.length);
+    if (rendered.length === 0) return esc(str);
+    var out = '';
+    var pos = 0;
+    for (var i = 0; i < rendered.length; i++) {
+      var mk = rendered[i];
+      if (mk.start > pos) out += esc(str.slice(pos, mk.start));
+      var slice = esc(str.slice(mk.start, mk.end));
+      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + i + '" title="点击移除该个人标记"';
+      if (mk.kind === 'hl') {
+        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + slice + '</span>';
+      } else if (mk.kind === 'note') {
+        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + slice + '</span>' +
+          '<span class="gj-u-mark-note"' + rmAttr + '>' + esc(mk.note) + '</span>';
+      } else {
+        out += '<span class="gj-u-mark-err"' + rmAttr + '>' + slice + '</span>';
+      }
+      pos = mk.end;
+    }
+    if (pos < str.length) out += esc(str.slice(pos));
+    return out;
+  }
+
+  function mcqHasAnyMarks(mcqId) {
+    if (!state.mcqMarks) return false;
+    var prefix = mcqId + ':';
+    var keys = Object.keys(state.mcqMarks);
+    for (var i = 0; i < keys.length; i++) {
+      if (keys[i].indexOf(prefix) === 0 && Array.isArray(state.mcqMarks[keys[i]]) && state.mcqMarks[keys[i]].length > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getMcqMarkSlotText(markKey) {
+    var colonIdx = String(markKey || '').indexOf(':');
+    if (colonIdx === -1) return '';
+    var mcqId = markKey.slice(0, colonIdx);
+    var slot = markKey.slice(colonIdx + 1);
+    var q = mcqMap.get(mcqId);
+    if (!q) return '';
+    if (slot === 'stem') return String(q.stem || '');
+    if (slot === 'exp') return String(q.explanation || '');
+    if (slot.indexOf('stmt:') === 0) {
+      var idx = parseInt(slot.slice(5), 10);
+      return (Array.isArray(q.statements) && q.statements[idx] != null) ? String(q.statements[idx]) : '';
+    }
+    if (slot.indexOf('opt:') === 0) {
+      var optKey = slot.slice(4);
+      var opts = getMcqOptionsList(q);
+      for (var i = 0; i < opts.length; i++) {
+        if (opts[i].key === optKey) return opts[i].text;
+      }
+    }
+    return '';
+  }
+
   function renderMcqCardHtml(q) {
     if (!q || q.deprecated) return '';
     var st = state.mcqs[q.id];
@@ -1880,12 +2186,13 @@
     if (Array.isArray(q.statements) && q.statements.length > 0) {
       statementsHtml = '<div class="gj-mcq-statements">' + q.statements.map(function (line, idx) {
         var fKey = q.id + '|' + idx;
+        var stmtMarkKey = q.id + ':stmt:' + idx;
         var fl = stmtFlags.get(fKey);
         var fCls = fl === 'ok' ? ' is-ok' : (fl === 'err' ? ' is-err' : '');
         var fTxt = fl === 'ok' ? '✓' : (fl === 'err' ? '✗' : '标');
         return (
           '<div class="gj-mcq-stmt-row">' +
-            '<div class="gj-stmt-text">' + esc(line) + '</div>' +
+            '<div class="gj-stmt-text gj-mcq-markable" data-gj-mcq-mark="' + esc(stmtMarkKey) + '">' + renderMcqMarkedText(line, stmtMarkKey) + '</div>' +
             '<button class="gj-stmt-flag' + fCls + '" type="button" data-gj-stmt-flag="' + esc(fKey) + '" title="个人临时标记（✓/✗）">' + fTxt + '</button>' +
           '</div>'
         );
@@ -1894,6 +2201,7 @@
 
     var optsHtml = options.map(function (opt) {
       var k = opt.key;
+      var optMarkKey = q.id + ':opt:' + k;
       var cls = 'gj-mcq-opt';
       var tagHtml = '';
       if (isLocked) {
@@ -1913,16 +2221,18 @@
       }
 
       var keyCls = 'gj-opt-key' + (isMulti ? ' is-box' : '');
-      var checkAttrs = isMulti ? ' role="checkbox" aria-checked="' +
-        (isLocked ? picked.indexOf(k) !== -1 : draftSet.has(k)) + '"' : '';
+      var roleAttrs = isMulti
+        ? ' role="checkbox" aria-checked="' + (isLocked ? picked.indexOf(k) !== -1 : draftSet.has(k)) + '"'
+        : ' role="button"';
+      var lockAttrs = isLocked ? ' aria-disabled="true" tabindex="-1"' : ' tabindex="0"';
       var keyLabel = isMulti && !isLocked && draftSet.has(k) ? '✓' : k;
 
       return (
-        '<button type="button" class="' + cls + '" data-gj-mcq-opt="' + esc(q.id) + '|' + esc(k) + '"' + checkAttrs + (isLocked ? ' disabled' : '') + '>' +
+        '<div class="' + cls + '" data-gj-mcq-opt="' + esc(q.id) + '|' + esc(k) + '"' + roleAttrs + lockAttrs + '>' +
           '<span class="' + keyCls + '">' + esc(keyLabel) + '</span>' +
-          '<span class="gj-opt-text">' + esc(opt.text) + '</span>' +
+          '<span class="gj-opt-text gj-mcq-markable" data-gj-mcq-mark="' + esc(optMarkKey) + '">' + renderMcqMarkedText(opt.text, optMarkKey) + '</span>' +
           tagHtml +
-        '</button>'
+        '</div>'
       );
     }).join('');
 
@@ -1937,6 +2247,7 @@
     }
 
     var showExp = (isLocked || mcqPeekExp.has(q.id)) && !!q.explanation;
+    var hasMarks = mcqHasAnyMarks(q.id);
     var resultHtml = '<span></span>';
     if (st) {
       resultHtml = st.ok
@@ -1948,6 +2259,7 @@
       '<div class="gj-mcq-foot">' +
         resultHtml +
         '<div class="gj-mcq-foot-right">' +
+          (hasMarks ? '<button type="button" class="mini-btn" data-gj-mcq-clear-marks="' + esc(q.id) + '" title="清除本题全部划词批注">清批注</button>' : '') +
           (!isLocked && q.explanation
             ? '<button type="button" class="mini-btn" data-gj-mcq-peek="' + esc(q.id) + '">' + (mcqPeekExp.has(q.id) ? '收起解析' : '看解析') + '</button>'
             : '') +
@@ -1955,14 +2267,16 @@
         '</div>' +
       '</div>';
 
+    var expMarkKey = q.id + ':exp';
     var expHtml = showExp
-      ? '<div class="gj-mcq-exp"><b>解析：</b>' + esc(q.explanation) + '</div>'
+      ? '<div class="gj-mcq-exp"><b>解析：</b><span class="gj-mcq-markable" data-gj-mcq-mark="' + esc(expMarkKey) + '">' + renderMcqMarkedText(q.explanation, expMarkKey) + '</span></div>'
       : '';
 
     var dupBadge = q.dupOf
       ? '<span class="gj-dup-badge" title="与 ' + esc(formatMcqDisplayNum(q.dupOf)) + ' 考点重复，进度独立记账">重复题 · 同 ' + esc(formatMcqDisplayNum(q.dupOf)) + '</span>'
       : '';
 
+    var stemMarkKey = q.id + ':stem';
     return (
       '<article class="' + cardCls + '" data-gj-mcq-card="' + esc(q.id) + '">' +
         '<div class="gj-mcq-meta">' +
@@ -1970,7 +2284,7 @@
           '<span class="gj-mcq-id">' + esc(formatMcqDisplayNum(q.id)) + '</span>' +
           dupBadge +
         '</div>' +
-        '<div class="gj-mcq-stem">' + esc(q.stem || '') + '</div>' +
+        '<div class="gj-mcq-stem gj-mcq-markable" data-gj-mcq-mark="' + esc(stemMarkKey) + '">' + renderMcqMarkedText(q.stem || '', stemMarkKey) + '</div>' +
         statementsHtml +
         '<div class="gj-mcq-options' + gridCls + '">' + optsHtml + '</div>' +
         multiBarHtml +
@@ -2139,12 +2453,24 @@
   function unitMatchesSearch(u, needle) {
     if (!needle) return true;
     if (matchesSearchText(u.title, needle)) return true;
+    var uNotes = state.notes && state.notes[u.id];
+    if (Array.isArray(uNotes)) {
+      for (var un = 0; un < uNotes.length; un++) {
+        if (matchesSearchText(uNotes[un].quote, needle) || matchesSearchText(uNotes[un].content, needle)) return true;
+      }
+    }
     var blocks = Array.isArray(u.blocks) ? u.blocks : [];
     for (var i = 0; i < blocks.length; i++) {
       var b = blocks[i];
       if (matchesSearchText(b.title, needle) || matchesSearchText(b.text, needle) || matchesSearchText(b.caption, needle)) return true;
       var entry = blockMap.get(b.id);
       if (entry && matchesSearchText(entry.parsed.restoredText, needle)) return true;
+      var bNotes = state.notes && state.notes[b.id];
+      if (Array.isArray(bNotes)) {
+        for (var bn = 0; bn < bNotes.length; bn++) {
+          if (matchesSearchText(bNotes[bn].quote, needle) || matchesSearchText(bNotes[bn].content, needle)) return true;
+        }
+      }
     }
     var groups = Array.isArray(u.paikengGroups) ? u.paikengGroups : [];
     for (var g = 0; g < groups.length; g++) {
@@ -2192,6 +2518,7 @@
     if (unitHasEditableSlots(uid)) {
       html += '<button class="mini-btn gj-be-toggle-btn' + (hasOv ? ' has-overrides' : '') + '" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '" title="自定义增删本单元挖空">调挖空</button>';
     }
+    html += '<button class="mini-btn gj-note-add-btn" type="button" data-gj-unit-add-note="' + esc(uid) + '" title="给本单元写一条手账总结笔记">+ 记笔记</button>';
     return html;
   }
 
@@ -2217,15 +2544,27 @@
     var hasBlanks = stats.blanksTotal > 0;
     var isEditing = editingBlankUnits.has(u.id);
     var actionsHtml = renderUnitXhHeaderActionsHtml(u.id, hasBlanks);
-    var blocksHtml = blocks.map(function (b) { return renderBlockHtml(b.id); }).join('');
+    var blocksHtml = blocks.map(function (b) {
+      var mainHtml = renderBlockHtml(b.id);
+      if (b.type === 'para' || b.type === 'table') {
+        return (
+          '<div class="gj-block-wrap">' +
+            mainHtml +
+            '<div class="gj-notes-slot" data-gj-notes-for="' + esc(b.id) + '">' + renderNotesForKey(b.id) + '</div>' +
+          '</div>'
+        );
+      }
+      return '<div class="gj-block-wrap">' + mainHtml + '</div>';
+    }).join('');
     return (
       '<section class="gj-sub gj-sub-xh" data-gj-unit-xh="' + esc(u.id) + '">' +
         '<div class="gj-sub-head">' +
-          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span><span class="gj-sub-hint">' + (isEditing ? '正在调整本单元挖空' : '划选正文可标重点') + '</span></div>' +
+          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span><span class="gj-sub-hint">' + (isEditing ? '正在调整本单元挖空' : '划选正文可标重点或记手账笔记') + '</span></div>' +
           (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
         '</div>' +
         renderUnitXhRibbonHtml(u.id) +
         '<div class="gj-blocks">' + blocksHtml + '</div>' +
+        '<div class="gj-notes-slot gj-unit-notes-slot" data-gj-notes-for="' + esc(u.id) + '">' + renderNotesForKey(u.id) + '</div>' +
       '</section>'
     );
   }
@@ -2406,9 +2745,13 @@
   function renderMain() {
     updateViewButtons();
     updateSectionBar();
-    if (!activeSectionData) return;
+    if (!activeSectionData) {
+      renderNotesRail();
+      return;
+    }
     if (activeView === 'quiz') renderQuizView();
     else renderUnitView();
+    renderNotesRail();
   }
 
   function rerenderBlock(blockId) {
@@ -2532,6 +2875,7 @@
   // ===== Lazy Section Loader =====
   function showSectionLoading(secTitle) {
     sectionBarEl.style.display = 'none';
+    if (notesRailEl) notesRailEl.innerHTML = '';
     contentRoot.innerHTML =
       '<div class="gj-state-card" role="status" aria-live="polite">' +
         '<div class="gj-state-title">正在加载「' + esc(secTitle) + '」板块…</div>' +
@@ -2543,6 +2887,7 @@
 
   function showSectionError(secMeta, msg) {
     sectionBarEl.style.display = 'none';
+    if (notesRailEl) notesRailEl.innerHTML = '';
     contentRoot.innerHTML =
       '<div class="gj-state-card is-error" role="alert">' +
         '<div class="gj-state-title">「' + esc(secMeta.title) + '」板块暂未就绪或加载失败</div>' +
@@ -2617,7 +2962,7 @@
   // ===== Popovers & Unified Selection Handling =====
   function closeHlPopover() {
     if (hlPopover) hlPopover.classList.remove('show');
-    pendingHl = null;
+    activeNote = null;
   }
 
   function closePkPopover() {
@@ -2625,9 +2970,194 @@
     activePkSel = null;
   }
 
+  function closeMcqPopover() {
+    if (mcqPopover) mcqPopover.classList.remove('show');
+    activeMcqSel = null;
+  }
+
   function closeAllPopovers() {
     closeHlPopover();
     closePkPopover();
+    closeMcqPopover();
+  }
+
+  function markJustFinishedDragSelect() {
+    justFinishedDragSelect = true;
+    clearTimeout(dragSelectTimer);
+    dragSelectTimer = setTimeout(function () {
+      justFinishedDragSelect = false;
+    }, 240);
+  }
+
+  function openNotePopover(opts) {
+    if (!hlPopover) return;
+    closePkPopover();
+    closeMcqPopover();
+    activeNote = {
+      mode: opts.mode || 'selection',
+      targetKey: opts.targetKey,
+      blockId: opts.blockId || null,
+      quote: opts.quote || '',
+      hlQuote: opts.hlQuote || '',
+      editId: opts.editId || null,
+      editableQuote: !!opts.editableQuote,
+    };
+    var useEditableQuote = !!activeNote.editableQuote;
+    if (hlPopQuote) {
+      hlPopQuote.style.display = useEditableQuote ? 'none' : '';
+      hlPopQuote.textContent = '✎ ' + (activeNote.quote || '手账笔记');
+      hlPopQuote.title = activeNote.quote || '';
+    }
+    if (noteQuoteInput) {
+      noteQuoteInput.style.display = useEditableQuote ? '' : 'none';
+      noteQuoteInput.value = useEditableQuote ? activeNote.quote : '';
+    }
+    if (hlPopSwatches) {
+      var showHl = activeNote.mode === 'selection' && !!activeNote.hlQuote && !!activeNote.blockId;
+      hlPopSwatches.style.display = showHl ? '' : 'none';
+    }
+    if (noteInput) {
+      noteInput.value = opts.content || '';
+    }
+    if (noteSaveBtn) {
+      noteSaveBtn.textContent = activeNote.editId ? '更新笔记 (Ctrl+Enter)' : '保存笔记 (Ctrl+Enter)';
+    }
+    positionPopover(hlPopover, opts.rect);
+    if (noteInput) {
+      setTimeout(function () { noteInput.focus(); }, 15);
+    }
+  }
+
+  function saveJournalNote() {
+    if (!activeNote) return;
+    var content = noteInput ? noteInput.value.trim() : '';
+    if (!content) {
+      showToast('请先输入笔记内容');
+      if (noteInput) noteInput.focus();
+      return;
+    }
+    var targetKey = activeNote.targetKey;
+    var quote = activeNote.editableQuote && noteQuoteInput
+      ? (noteQuoteInput.value.trim() || activeNote.quote || '手账笔记').slice(0, 160)
+      : (activeNote.quote || '手账笔记').slice(0, 160);
+    var editId = activeNote.editId;
+
+    if (!state.notes || typeof state.notes !== 'object') state.notes = {};
+    if (!Array.isArray(state.notes[targetKey])) state.notes[targetKey] = [];
+
+    if (editId) {
+      var existing = state.notes[targetKey].find(function (n) { return n.id === editId; });
+      if (existing) {
+        existing.quote = quote;
+        existing.content = content;
+        existing.updatedAt = Date.now();
+      }
+    } else {
+      state.notes[targetKey].push({
+        id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        quote: quote,
+        content: content,
+        updatedAt: Date.now(),
+      });
+    }
+
+    closeHlPopover();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    saveState();
+    rerenderNotesSlot(targetKey);
+    showToast(editId ? '已更新手账笔记' : '已保存手账笔记');
+  }
+
+  function getMcqOriginalOffsets(containerEl, range, existingMarks, fullText) {
+    if (!containerEl.contains(range.startContainer) || !containerEl.contains(range.endContainer)) return null;
+    if (range.startContainer.nodeType === 3 && range.startContainer.parentElement !== containerEl) return null;
+    if (range.endContainer.nodeType === 3 && range.endContainer.parentElement !== containerEl) return null;
+
+    var rendered = getRenderedMcqMarks(existingMarks, fullText.length);
+    var origPos = 0;
+    var spanIdx = 0;
+    var startOffset = -1;
+    var endOffset = -1;
+    var children = containerEl.childNodes;
+
+    for (var i = 0; i < children.length; i++) {
+      if (range.startContainer === containerEl && range.startOffset === i) startOffset = origPos;
+      if (range.endContainer === containerEl && range.endOffset === i) endOffset = origPos;
+      var node = children[i];
+      if (node.nodeType === 3) {
+        var len = node.nodeValue ? node.nodeValue.length : 0;
+        if (node === range.startContainer) startOffset = origPos + range.startOffset;
+        if (node === range.endContainer) endOffset = origPos + range.endOffset;
+        origPos += len;
+      } else if (node.nodeType === 1 && node.classList && (node.classList.contains('gj-u-mark-err') || node.classList.contains('gj-u-mark-hl'))) {
+        if (spanIdx < rendered.length) {
+          origPos = rendered[spanIdx].end;
+          spanIdx++;
+        }
+      }
+    }
+    if (range.startContainer === containerEl && range.startOffset === children.length) startOffset = origPos;
+    if (range.endContainer === containerEl && range.endOffset === children.length) endOffset = origPos;
+
+    if (startOffset < 0 || endOffset <= startOffset) return null;
+    var s = Math.max(0, Math.min(fullText.length, startOffset));
+    var e = Math.max(s, Math.min(fullText.length, endOffset));
+    while (s < e && /\s/.test(fullText[s])) s++;
+    while (e > s && /\s/.test(fullText[e - 1])) e--;
+    if (e <= s) return null;
+
+    for (var j = 0; j < rendered.length; j++) {
+      if (Math.max(s, rendered[j].start) < Math.min(e, rendered[j].end)) return null;
+    }
+    return { start: s, end: e };
+  }
+
+  function handleMcqDragSelection(mcqMarkEl, range) {
+    var markKey = mcqMarkEl.dataset.gjMcqMark;
+    if (!markKey) return;
+    var colonIdx = markKey.indexOf(':');
+    if (colonIdx === -1) return;
+    var mcqId = markKey.slice(0, colonIdx);
+    if (!mcqMap.has(mcqId)) return;
+
+    var fullText = getMcqMarkSlotText(markKey);
+    if (!fullText) return;
+    var existing = (state.mcqMarks && state.mcqMarks[markKey]) || [];
+    var offsets = getMcqOriginalOffsets(mcqMarkEl, range, existing, fullText);
+    if (!offsets) return;
+    var orig = fullText.slice(offsets.start, offsets.end);
+    if (!orig.trim()) return;
+
+    markJustFinishedDragSelect();
+    closeAllPopovers();
+    activeMcqSel = { mcqId: mcqId, markKey: markKey, start: offsets.start, end: offsets.end, orig: orig };
+    if (mcqPopInput) mcqPopInput.value = '';
+    if (mcqPopover) positionPopover(mcqPopover, range.getBoundingClientRect());
+    if (mcqPopInput) setTimeout(function () { mcqPopInput.focus(); }, 15);
+  }
+
+  function applyMcqMark(kind, noteText) {
+    if (!activeMcqSel) return;
+    var mcqId = activeMcqSel.mcqId;
+    var markKey = activeMcqSel.markKey;
+    var start = activeMcqSel.start;
+    var end = activeMcqSel.end;
+    var cleanNote = String(noteText || '').trim().slice(0, 300);
+    var finalKind = kind === 'hl' ? 'hl' : (kind === 'note' && cleanNote ? 'note' : 'err');
+
+    if (!state.mcqMarks || typeof state.mcqMarks !== 'object') state.mcqMarks = {};
+    var list = Array.isArray(state.mcqMarks[markKey]) ? state.mcqMarks[markKey].slice() : [];
+    var overlaps = list.some(function (mk) { return mk.start < end && mk.end > start; });
+    if (!overlaps) {
+      list.push({ start: start, end: end, kind: finalKind, note: finalKind === 'note' ? cleanNote : '' });
+      list.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+      state.mcqMarks[markKey] = list;
+    }
+
+    closeMcqPopover();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    saveState();
+    rerenderMcq(mcqId);
   }
 
   function positionPopover(popEl, rect) {
@@ -2777,55 +3307,82 @@
   function handleContentSelection() {
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
+    var selectedStr = sel.toString().trim();
+    if (!selectedStr) return;
     var range = sel.getRangeAt(0);
     var anchorEl = range.commonAncestorContainer.nodeType === 1
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement;
-    if (!anchorEl) return;
-    if (anchorEl.closest('input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-be-btn')) return;
+    var startEl = range.startContainer.nodeType === 1
+      ? range.startContainer
+      : range.startContainer.parentElement;
+    if (!anchorEl || !startEl) return;
+    if (!contentRoot.contains(startEl)) return;
+    var guardSel = 'input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-be-btn, .gj-notes-slot, .gj-notes-rail';
+    if (anchorEl.closest(guardSel) || startEl.closest(guardSel)) return;
 
-    // 1. 排坑手册 drag-select replacement (strictly isolated from highlight popover!)
-    var pkTextEl = anchorEl.closest('.gj-pk-text[data-gj-pk-text]');
+    // 1. 排坑手册 drag-select replacement (strictly isolated from notes & MCQ popovers!)
+    var pkTextEl = anchorEl.closest('.gj-pk-text[data-gj-pk-text]') || startEl.closest('.gj-pk-text[data-gj-pk-text]');
     if (pkTextEl) {
       handlePkDragSelection(pkTextEl, range);
       return;
     }
-    if (anchorEl.closest('.gj-pk-card, .gj-sub-pk')) return;
+    if (anchorEl.closest('.gj-pk-card, .gj-sub-pk') || startEl.closest('.gj-pk-card, .gj-sub-pk')) return;
 
-    // 2. 调挖空 mode drag-select to add custom blank (strictly isolated from highlight popover!)
-    var beSlotEl = anchorEl.closest('.gj-be-slot[data-gj-be-slot]');
+    // 2. 调挖空 mode drag-select to add custom blank (strictly isolated from notes/highlight popover!)
+    var beSlotEl = anchorEl.closest('.gj-be-slot[data-gj-be-slot]') || startEl.closest('.gj-be-slot[data-gj-be-slot]');
     if (beSlotEl) {
       handleBlankEditDragSelection(beSlotEl, range);
       return;
     }
 
-    // 3. 消化清单 highlight popover (paused when unit is in 调挖空 mode)
-    var blockEl = anchorEl.closest('[data-gj-hl-block]');
+    // 3. 选择题 personal markup popover (stem, statements, options, explanation)
+    var mcqMarkEl = anchorEl.closest('[data-gj-mcq-mark]') || startEl.closest('[data-gj-mcq-mark]');
+    if (mcqMarkEl) {
+      handleMcqDragSelection(mcqMarkEl, range);
+      return;
+    }
+    if (anchorEl.closest('.gj-mcq-card, .gj-sub-mcq') || startEl.closest('.gj-mcq-card, .gj-sub-mcq')) return;
+
+    // 4. 消化清单 highlight + journal note popover (paused when unit is in 调挖空 mode)
+    var blockEl = anchorEl.closest('[data-gj-hl-block], [data-gj-block]') || startEl.closest('[data-gj-hl-block], [data-gj-block]');
     if (!blockEl) return;
-    var blockId = blockEl.dataset.gjHlBlock;
+    if (!blockEl.contains(range.startContainer)) return;
+    var blockId = blockEl.dataset.gjBlock || blockEl.dataset.gjHlBlock || blockEl.dataset.blockId;
     var entry = blockMap.get(blockId);
     if (!entry) return;
     if (editingBlankUnits.has(entry.unitId)) return;
 
-    var rawText = sel.toString().replace(/\s+/g, ' ').trim();
-    if (!rawText || rawText.length > 120) return;
+    var rawText = selectedStr.replace(/✓/g, '').replace(/\s+/g, ' ').trim();
+    if (!rawText) return;
 
-    // Verify the exact text (or trimmed selection) can be matched in restoredText
-    var quote = entry.parsed.restoredText.indexOf(rawText) !== -1
-      ? rawText
-      : sel.toString().trim();
-    if (!quote || entry.parsed.restoredText.indexOf(quote) === -1) return;
+    // Verify if exact text (or trimmed selection) can be matched in restoredText for 3-color highlight
+    var hlQuote = '';
+    if (rawText.length <= 120 && entry.parsed.restoredText.indexOf(rawText) !== -1) {
+      hlQuote = rawText;
+    } else if (selectedStr.length <= 120 && entry.parsed.restoredText.indexOf(selectedStr) !== -1) {
+      hlQuote = selectedStr;
+    }
 
-    closePkPopover();
-    pendingHl = { blockId: blockId, quote: quote };
-    if (hlPopQuote) hlPopQuote.textContent = quote;
-    positionPopover(hlPopover, range.getBoundingClientRect());
+    var noteQuote = (hlQuote || rawText).slice(0, 120);
+    markJustFinishedDragSelect();
+    openNotePopover({
+      mode: 'selection',
+      targetKey: blockId,
+      blockId: blockId,
+      quote: noteQuote,
+      hlQuote: hlQuote,
+      editId: null,
+      editableQuote: false,
+      content: '',
+      rect: range.getBoundingClientRect(),
+    });
   }
 
   function applyHighlightColor(colorIdx) {
-    if (!pendingHl) return;
-    var blockId = pendingHl.blockId;
-    var quote = pendingHl.quote;
+    if (!activeNote || !activeNote.blockId || !activeNote.hlQuote) return;
+    var blockId = activeNote.blockId;
+    var quote = activeNote.hlQuote;
     if (!Array.isArray(state.hl[blockId])) state.hl[blockId] = [];
     var existing = state.hl[blockId].find(function (it) { return it.q === quote; });
     if (existing) {
@@ -2955,23 +3512,28 @@
   // Reset progress
   if (btnReset) {
     btnReset.addEventListener('click', function () {
-      if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮将保留）')) return;
+      if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮、手账笔记与个人批注将保留）')) return;
       var preservedHl = state.hl || {};
+      var preservedNotes = state.notes || {};
+      var preservedMcqMarks = state.mcqMarks || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
       state = emptyState();
       state.hl = preservedHl;
+      state.notes = preservedNotes;
+      state.mcqMarks = preservedMcqMarks;
       state.ui = preservedUi;
       multiDrafts.clear();
       mcqPeekExp.clear();
       closeAllPopovers();
       saveState();
       renderMain();
-      showToast('已重置作答进度（已保留重点高亮）');
+      showToast('已重置作答进度（已保留重点高亮、手账笔记与批注）');
     });
   }
 
-  // Highlight popover clicks
+  // Highlight & Journal Note popover events (stop mousedown propagation so document closer never clears activeNote!)
   if (hlPopover) {
+    hlPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
     hlPopover.addEventListener('click', function (e) {
       var sw = e.target.closest('[data-gj-hl-color]');
       if (sw) {
@@ -2979,7 +3541,38 @@
       }
     });
   }
+  if (pkPopover) {
+    pkPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+  }
+  if (mcqPopover) {
+    mcqPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
+  }
+  if (noteSaveBtn) noteSaveBtn.addEventListener('click', saveJournalNote);
   if (hlPopClose) hlPopClose.addEventListener('click', closeHlPopover);
+  if (noteInput) {
+    noteInput.addEventListener('compositionstart', function () { isComposing = true; });
+    noteInput.addEventListener('compositionend', function () { isComposing = false; });
+    noteInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        saveJournalNote();
+      } else if (e.key === 'Escape') {
+        closeHlPopover();
+      }
+    });
+  }
+  if (noteQuoteInput) {
+    noteQuoteInput.addEventListener('compositionstart', function () { isComposing = true; });
+    noteQuoteInput.addEventListener('compositionend', function () { isComposing = false; });
+    noteQuoteInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        if (noteInput) noteInput.focus();
+      } else if (e.key === 'Escape') {
+        closeHlPopover();
+      }
+    });
+  }
 
   // Paikeng replacement popover events
   if (pkPopSubmit) pkPopSubmit.addEventListener('click', applyPkPopoverEdit);
@@ -2997,12 +3590,39 @@
     });
   }
 
+  // MCQ personal markup popover events
+  if (mcqMarkErrBtn) mcqMarkErrBtn.addEventListener('click', function () { applyMcqMark('err', ''); });
+  if (mcqMarkHlBtn) mcqMarkHlBtn.addEventListener('click', function () { applyMcqMark('hl', ''); });
+  if (mcqPopSubmit) {
+    mcqPopSubmit.addEventListener('click', function () {
+      var txt = mcqPopInput ? mcqPopInput.value.trim() : '';
+      applyMcqMark(txt ? 'note' : 'err', txt);
+    });
+  }
+  if (mcqPopClose) mcqPopClose.addEventListener('click', closeMcqPopover);
+  if (mcqPopInput) {
+    mcqPopInput.addEventListener('compositionstart', function () { isComposing = true; });
+    mcqPopInput.addEventListener('compositionend', function () { isComposing = false; });
+    mcqPopInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        var txt = mcqPopInput.value.trim();
+        applyMcqMark(txt ? 'note' : 'err', txt);
+      } else if (e.key === 'Escape') {
+        closeMcqPopover();
+      }
+    });
+  }
+
   document.addEventListener('mousedown', function (e) {
     if (hlPopover && hlPopover.classList.contains('show')) {
       if (!hlPopover.contains(e.target)) closeHlPopover();
     }
     if (pkPopover && pkPopover.classList.contains('show')) {
       if (!pkPopover.contains(e.target) && !e.target.closest('.gj-pk-text')) closePkPopover();
+    }
+    if (mcqPopover && mcqPopover.classList.contains('show')) {
+      if (!mcqPopover.contains(e.target) && !e.target.closest('[data-gj-mcq-mark]')) closeMcqPopover();
     }
   });
   document.addEventListener('keydown', function (e) {
@@ -3011,16 +3631,101 @@
     }
   });
 
+  // Right-hand Widescreen Journal Notes Rail events
+  if (notesRailEl) {
+    notesRailEl.addEventListener('click', function (e) {
+      var addBtn = e.target.closest('[data-gj-rail-add-note]');
+      if (addBtn) {
+        var addUid = addBtn.dataset.gjRailAddNote;
+        var addUnit = unitMap.get(addUid);
+        if (addUnit) {
+          openNotePopover({
+            mode: 'unit',
+            targetKey: addUid,
+            blockId: null,
+            quote: addUnit.title || '单元手账笔记',
+            hlQuote: '',
+            editId: null,
+            editableQuote: true,
+            content: '',
+            rect: addBtn.getBoundingClientRect(),
+          });
+        }
+        return;
+      }
+
+      var editBtn = e.target.closest('[data-gj-note-edit]');
+      if (editBtn) {
+        var ep = editBtn.dataset.gjNoteEdit.split('|');
+        var ek = ep[0], eid = ep[1];
+        var elist = state.notes && state.notes[ek];
+        var enote = Array.isArray(elist) ? elist.find(function (n) { return n.id === eid; }) : null;
+        if (enote) {
+          openNotePopover({
+            mode: 'edit',
+            targetKey: ek,
+            blockId: blockMap.has(ek) ? ek : null,
+            quote: enote.quote || '',
+            hlQuote: '',
+            editId: eid,
+            editableQuote: unitMap.has(ek),
+            content: enote.content || '',
+            rect: editBtn.getBoundingClientRect(),
+          });
+        }
+        return;
+      }
+
+      var delBtn = e.target.closest('[data-gj-note-del]');
+      if (delBtn) {
+        var dp = delBtn.dataset.gjNoteDel.split('|');
+        var dk = dp[0], did = dp[1];
+        var dlist = state.notes && state.notes[dk];
+        if (Array.isArray(dlist)) {
+          var nextList = dlist.filter(function (n) { return n.id !== did; });
+          if (nextList.length === 0) delete state.notes[dk];
+          else state.notes[dk] = nextList;
+          saveState();
+          rerenderNotesSlot(dk);
+        }
+        return;
+      }
+
+      var jumpBtn = e.target.closest('[data-gj-rail-jump]');
+      if (jumpBtn) {
+        var jKey = jumpBtn.dataset.gjRailJump;
+        var jQuote = jumpBtn.dataset.gjRailQuote || '';
+        if (activeView !== 'unit') {
+          activeView = 'unit';
+          state.ui.view = 'unit';
+          saveState(true);
+          renderMain();
+        }
+        if (blockMap.has(jKey)) {
+          jumpToBlockQuote(jKey, jQuote);
+        } else if (unitMap.has(jKey)) {
+          if (!openUnits.has(jKey)) {
+            openUnits.add(jKey);
+            renderUnitView();
+          }
+          var targetSlot = contentRoot.querySelector('[data-gj-notes-for="' + cssEsc(jKey) + '"]') ||
+            contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(jKey) + '"]');
+          if (targetSlot) targetSlot.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+      }
+    });
+  }
+
   // Content Root Interactions
   contentRoot.addEventListener('compositionstart', function () { isComposing = true; });
   contentRoot.addEventListener('compositionend', function () { isComposing = false; });
 
-  contentRoot.addEventListener('mouseup', function (e) {
-    if (e.target && e.target.closest('button, input, textarea')) return;
-    setTimeout(handleContentSelection, 10);
+  document.addEventListener('mouseup', function (e) {
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-notes-slot, .gj-notes-rail, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover')) return;
+    handleContentSelection();
   });
   contentRoot.addEventListener('touchend', function (e) {
-    if (e.target && e.target.closest('button, input, textarea')) return;
+    if (e.target && e.target.closest('button, input, textarea, .gj-notes-slot')) return;
     setTimeout(handleContentSelection, 120);
   });
 
@@ -3036,6 +3741,12 @@
   });
 
   contentRoot.addEventListener('keydown', function (e) {
+    var optKeyEl = e.target.closest('[data-gj-mcq-opt]');
+    if (optKeyEl && (e.key === 'Enter' || e.key === ' ')) {
+      e.preventDefault();
+      optKeyEl.click();
+      return;
+    }
     var inp = e.target.closest('[data-gj-blank-input]');
     if (!inp) return;
     if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
@@ -3174,9 +3885,99 @@
       return;
     }
 
+    // Add unit-level journal note (+ 记笔记)
+    var addUnitNoteBtn = e.target.closest('[data-gj-unit-add-note]');
+    if (addUnitNoteBtn) {
+      var noteUid = addUnitNoteBtn.dataset.gjUnitAddNote;
+      var noteUnit = unitMap.get(noteUid);
+      if (noteUnit) {
+        openNotePopover({
+          mode: 'unit',
+          targetKey: noteUid,
+          blockId: null,
+          quote: noteUnit.title || '单元手账笔记',
+          hlQuote: '',
+          editId: null,
+          editableQuote: true,
+          content: '',
+          rect: addUnitNoteBtn.getBoundingClientRect(),
+        });
+      }
+      return;
+    }
+
+    // Edit existing journal note
+    var noteEditBtn = e.target.closest('[data-gj-note-edit]');
+    if (noteEditBtn) {
+      var editParts = noteEditBtn.dataset.gjNoteEdit.split('|');
+      var editKey = editParts[0];
+      var editId = editParts[1];
+      var editList = state.notes && state.notes[editKey];
+      var targetNote = Array.isArray(editList) ? editList.find(function (n) { return n.id === editId; }) : null;
+      if (targetNote) {
+        openNotePopover({
+          mode: 'edit',
+          targetKey: editKey,
+          blockId: blockMap.has(editKey) ? editKey : null,
+          quote: targetNote.quote || '',
+          hlQuote: '',
+          editId: editId,
+          editableQuote: unitMap.has(editKey),
+          content: targetNote.content || '',
+          rect: noteEditBtn.getBoundingClientRect(),
+        });
+      }
+      return;
+    }
+
+    // Delete existing journal note
+    var noteDelBtn = e.target.closest('[data-gj-note-del]');
+    if (noteDelBtn) {
+      var delParts = noteDelBtn.dataset.gjNoteDel.split('|');
+      var delKey = delParts[0];
+      var delId = delParts[1];
+      var delList = state.notes && state.notes[delKey];
+      if (Array.isArray(delList)) {
+        var nextNotes = delList.filter(function (n) { return n.id !== delId; });
+        if (nextNotes.length === 0) delete state.notes[delKey];
+        else state.notes[delKey] = nextNotes;
+        saveState();
+        rerenderNotesSlot(delKey);
+      }
+      return;
+    }
+
+    // Remove MCQ personal mark on click (ignore drag-select!)
+    var rmMcqMark = e.target.closest('[data-gj-rm-mcq-mark]');
+    if (rmMcqMark) {
+      if (justFinishedDragSelect) return;
+      var selMk = window.getSelection && window.getSelection();
+      if (selMk && !selMk.isCollapsed && selMk.toString().trim().length > 0) return;
+      e.stopPropagation();
+      var rmMkVal = rmMcqMark.dataset.gjRmMcqMark;
+      var pipeIdx = rmMkVal.lastIndexOf('|');
+      if (pipeIdx === -1) return;
+      var rmMkKey = rmMkVal.slice(0, pipeIdx);
+      var rmMkIdx = parseInt(rmMkVal.slice(pipeIdx + 1), 10);
+      var rmMkList = state.mcqMarks && state.mcqMarks[rmMkKey];
+      if (Array.isArray(rmMkList)) {
+        var sortedMk = rmMkList.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
+        if (rmMkIdx >= 0 && rmMkIdx < sortedMk.length) {
+          sortedMk.splice(rmMkIdx, 1);
+          if (sortedMk.length === 0) delete state.mcqMarks[rmMkKey];
+          else state.mcqMarks[rmMkKey] = sortedMk;
+          saveState();
+          var mkMcqId = rmMkKey.slice(0, rmMkKey.indexOf(':'));
+          if (mkMcqId) rerenderMcq(mkMcqId);
+        }
+      }
+      return;
+    }
+
     // Remove highlight on click
     var rmHl = e.target.closest('[data-gj-rm-hl]');
     if (rmHl) {
+      if (justFinishedDragSelect) return;
       var sel = window.getSelection();
       if (sel && !sel.isCollapsed) return;
       var parts = rmHl.dataset.gjRmHl.split('|');
@@ -3211,6 +4012,7 @@
         }
       }
       renderUnitView();
+      renderNotesRail();
       return;
     }
 
@@ -3224,9 +4026,12 @@
       return;
     }
 
-    // Blank click to re-edit
+    // Blank click to re-edit (ignore when drag-selecting for notes/highlights!)
     var reeditEl = e.target.closest('[data-gj-blank-reedit]');
     if (reeditEl) {
+      if (justFinishedDragSelect || (hlPopover && hlPopover.classList.contains('show'))) return;
+      var selBlank = window.getSelection && window.getSelection();
+      if (selBlank && selBlank.toString().trim().length > 0) return;
       var rBid = reeditEl.dataset.gjBlankReedit;
       var prev = state.blanks[rBid];
       var keepVal = (prev && prev.graded && !prev.ok && prev.val) ? prev.val : '';
@@ -3393,9 +4198,27 @@
       return;
     }
 
-    // MCQ option click
+    // Clear all personal marks on an MCQ card
+    var clearMcqMarksBtn = e.target.closest('[data-gj-mcq-clear-marks]');
+    if (clearMcqMarksBtn) {
+      var cmMid = clearMcqMarksBtn.dataset.gjMcqClearMarks;
+      if (cmMid && state.mcqMarks) {
+        var cmPrefix = cmMid + ':';
+        Object.keys(state.mcqMarks).forEach(function (k) {
+          if (k.indexOf(cmPrefix) === 0) delete state.mcqMarks[k];
+        });
+        saveState();
+        rerenderMcq(cmMid);
+      }
+      return;
+    }
+
+    // MCQ option click (ignore if user was drag-selecting text for personal annotation!)
     var optBtn = e.target.closest('[data-gj-mcq-opt]');
     if (optBtn) {
+      if (justFinishedDragSelect) return;
+      var selOpt = window.getSelection && window.getSelection();
+      if (selOpt && selOpt.toString().trim().length > 0) return;
       var op = optBtn.dataset.gjMcqOpt.split('|');
       var mid = op[0];
       var key = op[1];
