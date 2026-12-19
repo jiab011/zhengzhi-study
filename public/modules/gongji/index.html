@@ -80,6 +80,18 @@
   </div>
 </div>
 
+<!-- Floating Drag-Select Replacement Popover for 排坑手册 -->
+<div class="gj-pk-popover" id="gjPkPopover" role="dialog" aria-label="划词纠错替换">
+  <div class="gj-pk-pop-head">
+    <span class="gj-pk-pop-label">把「<span class="gj-pk-pop-target" id="gjPkPopTarget"></span>」改为：</span>
+    <button class="mini-btn" id="gjPkPopClose" type="button">取消</button>
+  </div>
+  <div class="gj-pk-pop-row">
+    <input class="gj-pk-pop-input" id="gjPkPopInput" type="text" placeholder="输入正确替换词..." autocomplete="off" aria-label="输入正确替换词" />
+    <button class="gj-pk-pop-submit" id="gjPkPopSubmit" type="button">确定</button>
+  </div>
+</div>
+
 <button class="gj-fab-top" id="gjFabTop" type="button" title="回到顶部">↑</button>
 <div class="gj-toast" id="gjToast" role="status" aria-live="polite"></div>
 

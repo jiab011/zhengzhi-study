@@ -88,17 +88,26 @@ function checkUnit(u, section, prefix, links) {
   strings(u.sources, u.id);
   if ('sourceNotes' in u) text(u.sourceNotes, u.id);
   const blocks = new Map(list(u.blocks, u.id).map(b => [b.id, blockText(b, u.id)]));
+  const kinds = new Set();
   for (const group of list(u.paikengGroups, u.id, 0)) {
     register(group.id, u.id + '-g');
     text(group.title, group.id);
     for (const p of list(group.items, group.id)) {
       register(p.id, prefix + '-pk');
       strings(p.sources, p.id);
-      for (const s of [p.wrong, p.right, p.note]) text(s, p.id);
-      assert(Array.from(p.wrong).length <= 40, p.id);
-      if ('wrongPhrase' in p) {
+      assert.equal(typeof p.isCorrect, 'boolean', p.id);
+      kinds.add(p.isCorrect);
+      for (const s of [p.text, p.right, p.note]) text(s, p.id);
+      if (p.isCorrect) {
+        assert.equal(p.text, p.right, p.id);
+      } else {
+        assert.equal(p.wrong, p.text, p.id);
+        assert(Array.from(p.text).length <= 40, p.id);
         text(p.wrongPhrase, p.id);
-        assert(p.wrong.includes(p.wrongPhrase), p.id);
+        const start = p.text.indexOf(p.wrongPhrase);
+        assert(start >= 0 && start === p.text.lastIndexOf(p.wrongPhrase), p.id);
+        strings(p.corrections, p.id);
+        for (const c of p.corrections) assert.notEqual(c.trim(), p.wrongPhrase.trim(), p.id);
       }
       for (const { blockId, quote } of list(p.spans, p.id)) {
         const target = blocks.get(blockId);
@@ -108,6 +117,7 @@ function checkUnit(u, section, prefix, links) {
       }
     }
   }
+  assert.equal(kinds.size, 2, u.id);
   for (const id of list(u.mcqIds, u.id, 0)) {
     assert(!links.has(id), 'Duplicate unit link ' + id);
     links.set(id, u.id);
@@ -148,6 +158,7 @@ function checkQuestion(q, section, links) {
   assert.equal(q.qType, many ? '多选' : '单选', id);
   assert.match(answer, many ? /^(?=.{2,4}$)A?B?C?D?$/ : /^[A-D]$/, id);
   text(q.explanation, id);
+  assert.doesNotMatch(q.explanation, /其余选项均?不符合题意|其他选项均?错误|其余选项均?排除|待核对课上答案|核对备注/, id);
   assert.equal(typeof q.needsVerify, 'boolean', id);
   if (q.needsVerify) {
     text(q.verifyNote, id);
@@ -176,6 +187,8 @@ for (let n = 1; n <= 370; n++) {
   assert(questions.has(id), 'Missing ' + id);
 }
 assert.equal(questions.size, 370);
+assert.equal(expected.totals.units, 57);
+for (const file of ['index.html', 'gongji.css', 'gongji.js']) read(mod + file);
 for (const { id, stats } of expected.sections) assert.deepEqual(source.get(id), stats, id);
 assert.deepEqual(json(data + 'manifest.json'), expected);
 const meta = json(mod + 'module.json');
@@ -196,4 +209,14 @@ assert.deepEqual(structuredClone(window.ZZModuleProgress.gongji(null)), {
   done: 0, total: stats.reduce((sum, s) => sum + s.total, 0),
   parts: stats.map(s => ({ ...s, done: 0 })),
 });
+const correct = { graded: true, ok: true };
+const sample = {
+  blanks: { 'gj-cb-gj-fl-u01-b02-r01:c1-0-2': correct, 'gj-cb-gj-fl-u02-b02-4-5': correct, 'gj-invalid': correct },
+  pk: { 'gj-fl-pk54': { mode: 'graded', status: 'ok' }, other: { mode: 'graded', status: 'ok' } },
+  mcqs: { other: correct },
+};
+const summarize = window.ZZModuleProgress.gongji;
+assert.deepEqual(Array.from(summarize(sample).parts, p => p.done), [2, 1, 0]);
+assert.equal(summarize(sample, { stats: stats.map(s => ({ ...s, total: 1 })) }).done, 2);
+assert.equal(summarize(sample, { stats: stats.map(s => ({ ...s, total: 0 })) }).done, 0);
 console.log('[PASS] gongji', { ...expected.totals, single: 370 - multi.size, multi: multi.size, needsVerify: pending });

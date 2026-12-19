@@ -11,7 +11,7 @@
 
   var DEFAULT_TOTALS = {
     blanks: 879,
-    pk: 235,
+    pk: 372,
     mcqs: 370,
   };
 
@@ -49,7 +49,7 @@
     var blankKeys = Object.keys(blanksObj);
     for (var i = 0; i < blankKeys.length; i++) {
       var bk = blankKeys[i];
-      if (bk.indexOf('gj-') !== 0) continue;
+      if (!/^gj-(?:[a-z]{2}-u\d+-b\d+-k\d+|cb-gj-[a-z]{2}-u\d+-b\d+(?:-r\d+:c\d+)?-\d+-\d+)$/.test(bk)) continue;
       var b = blanksObj[bk];
       if (b && typeof b === 'object' && b.graded === true && b.ok === true) {
         blanksDone++;
@@ -59,6 +59,7 @@
     var pkDone = 0;
     var pkKeys = Object.keys(pkObj);
     for (var j = 0; j < pkKeys.length; j++) {
+      if (!/^gj-[a-z]{2}-pk\d+$/.test(pkKeys[j])) continue;
       var p = pkObj[pkKeys[j]];
       if (p && typeof p === 'object' && p.mode === 'graded' && p.status === 'ok') {
         pkDone++;
@@ -68,6 +69,7 @@
     var mcqsDone = 0;
     var mcqKeys = Object.keys(mcqsObj);
     for (var k = 0; k < mcqKeys.length; k++) {
+      if (!/^gj-q-bs-\d{3}$/.test(mcqKeys[k])) continue;
       var m = mcqsObj[mcqKeys[k]];
       if (m && typeof m === 'object' && m.ok === true) {
         mcqsDone++;

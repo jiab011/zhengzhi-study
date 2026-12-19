@@ -2,19 +2,24 @@
  * 公共基础知识（/gongji）模块前端主逻辑
  * - 7 大板块吸顶 Tab 懒加载 + 内存 Map 缓存
  * - 双视图（按单元学 / 本板块刷题）进度完全互通
- * - 消化清单（para / table 挖空 + tip 卡片 + 划词三色重点高亮）
- * - 排坑手册（自测纠错 + wrongPhrase 红线划错 + spans 定位闪亮跳转）
- * - 选择题（单选 / 多选集合判分 / statements 分行 / 待核对徽章 / 重复题折叠）
- * - 本地存储 + 云端 /api/modules/gongji/state 节流同步 + 游客→登录合并 + 1.5MB 体积保护
+ * - 消化清单（para / table 挖空 + 调挖空自定义增删 + tip 卡片 + 划词三色重点高亮）
+ * - 排坑手册（真/假混合判断 + ✓ 正确 + 划词替换即时判分 + 算我对 + spans 定位闪亮跳转）
+ * - 选择题（单选 / 多选集合判分 / statements 分行 / 重复题折叠）
+ * - 本地存储 + 云端 /api/modules/gongji/state & blank-overrides 节流同步 + 游客→登录合并 + 体积保护
  */
 (function () {
   'use strict';
 
   var MODULE_ID = 'gongji';
   var GUEST_KEY = 'gongji_study_guest';
+  var BLANK_OVERRIDES_CACHE_KEY = 'gongji_blank_overrides_cache';
+  var overridesReady = false;
+  var BLANK_BASE_KEY = 'gongji_blank_overrides_base';
+  var BLANK_OVERRIDES_PENDING_KEY = 'gongji_blank_overrides_pending';
   var MANIFEST_URL = '/data/gongji/manifest.json';
   var MAX_HL_COUNT = 3000;
   var MAX_STATE_BYTES = 1572864; // 1.5 MB soft cap (server limit 2 MB)
+  var MAX_OVERRIDES_BYTES = 524288; // 512 KB blank-overrides cap
 
   var IS_ONLINE = location.protocol === 'http:' || location.protocol === 'https:';
 
@@ -43,6 +48,11 @@
   var hlPopover = document.getElementById('gjHlPopover');
   var hlPopQuote = document.getElementById('gjHlPopQuote');
   var hlPopClose = document.getElementById('gjHlPopClose');
+  var pkPopover = document.getElementById('gjPkPopover');
+  var pkPopTarget = document.getElementById('gjPkPopTarget');
+  var pkPopInput = document.getElementById('gjPkPopInput');
+  var pkPopSubmit = document.getElementById('gjPkPopSubmit');
+  var pkPopClose = document.getElementById('gjPkPopClose');
   var fabTop = document.getElementById('gjFabTop');
   var toastEl = document.getElementById('gjToast');
 
@@ -64,22 +74,34 @@
   // Per-section indexes rebuilt when section changes
   var unitMap = new Map();            // unitId -> unit
   var blockMap = new Map();           // blockId -> { block, unitId, parsed }
-  var blankMap = new Map();           // blankId -> { id, answer, alts, blockId, unitId }
-  var pkMap = new Map();              // pkId -> { item, unitId, groupId }
+  var slotMap = new Map();            // slotKey -> { slotKey, blockId, unitId, blockOffset, plainText, origBlanks }
+  var unitSlotKeysMap = new Map();    // unitId -> [slotKey, ...]
+  var unitOrigBlanksMap = new Map();  // unitId -> [origBlankId, ...]
+  var origBlankMap = new Map();       // origBlankId -> { id, answer, alts, slotKey, blockId, unitId, start, end }
+  var blankMap = new Map();           // active blankId -> { id, answer, alts, slotKey, blockId, unitId, start, end, isCustom }
+  var pkMap = new Map();              // pkId -> { item, unitId, groupId, num }
   var mcqMap = new Map();             // mcqId -> mcq
 
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
-  var openPkItems = new Set();        // paikeng items expanded before grading
+  var editingBlankUnits = new Set();  // unitIds currently in 调挖空 mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
   var mcqPeekExp = new Set();         // mcqId -> user clicked "看解析" before answering
   var stmtFlags = new Map();          // `${mcqId}|${idx}` -> 'ok' | 'err'
-  var quizFilter = 'all';             // 'all' | 'todo' | 'wrong' | 'verify' | 'multi'
+  var quizFilter = 'all';             // 'all' | 'todo' | 'wrong' | 'multi'
   var showDuplicates = false;
   var searchQuery = '';
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
   var pendingHl = null;               // { blockId, quote }
+  var activePkSel = null;             // { pkId, start, end, orig }
+
+  // Blank overrides state & sync
+  var blankOverrides = { v: 1, disabled: {}, added: {} };
+  var overridesSyncStatus = 'local';  // 'ok' | 'saving' | 'err' | 'local'
+  var overridesSaveTimer = null;
+  var overridesDirty = false;
+  var overridesSaving = false;
 
   // Auth & Sync state
   var currentUser = null;
@@ -173,7 +195,83 @@
     if (!u || !t) return false;
     if (u === t) return true;
     if (NUM_EQUIV[u] && NUM_EQUIV[t] && NUM_EQUIV[u] === NUM_EQUIV[t]) return true;
+    if (normChineseNumsInPhrase(u) === normChineseNumsInPhrase(t)) return true;
     return false;
+  }
+
+  function normChineseNumsInPhrase(str) {
+    var map = {
+      '零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+      '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+    };
+    function parseCnNum(cn) {
+      if (cn === '半') return '0.5';
+      if (cn === '十') return '10';
+      if (cn.length === 1 && map[cn] != null) return String(map[cn]);
+      var idx = cn.indexOf('十');
+      if (idx !== -1) {
+        var tens = idx === 0 ? 1 : (map[cn.slice(0, idx)] || 0);
+        var ones = idx === cn.length - 1 ? 0 : (map[cn.slice(idx + 1)] || 0);
+        return String(tens * 10 + ones);
+      }
+      return cn;
+    }
+    return String(str || '').replace(/([一二两三四五六七八九]?十[一二三四五六七八九]?|[零〇一二两三四五六七八九半])(?=(周岁|岁|周年|年|个月|月|日|天|小时|时|分钟|分|秒|次|倍|项|条|款|级|档|届|大|人|名|元|万元|亿元|%|％))/g, function (_, num) {
+      return parseCnNum(num);
+    });
+  }
+
+  function pkSemNorm(raw) {
+    var x = normChineseNumsInPhrase(normAnswer(raw))
+      .replace(/[，。、；：！？“”‘’"'（）()【】《》—·…\-.,;:!?]/g, '');
+    x = x
+      .replace(/没有发生变化|没有发生改变|并未发生变化|并未发生改变|没有改变|没有变化|并未改变|并未变化|未发生变化|未发生改变|未改变|未变化|没改变|没变化|无变化|无改变|没有变|没变|未变|不变/g, '没有变')
+      .replace(/第一部|第1部|首个|首部/g, '首部')
+      .replace(/世界贸易组织|世贸组织/g, '世贸组织')
+      .replace(/不划分|无需划分|不分/g, '不分')
+      .replace(/不包括|不包含|不含/g, '不包括')
+      .replace(/原则上不得|原则上不能|严禁|禁止|不得|不可以|不可|不能/g, '不得')
+      .replace(/一致|一样|相同/g, '相同')
+      .replace(/人民政府/g, '政府')
+      .replace(/人民法院/g, '法院')
+      .replace(/人民检察院/g, '检察院');
+    return x;
+  }
+
+  function stripPkLeadWords(str) {
+    return String(str || '')
+      .trim()
+      .replace(/^(应改为|改为|改成|应为|应该是|应当是|须为|应是|必须|应当|应该|须|为|是)/, '')
+      .replace(/[的了呢吧啊]+$/, '')
+      .trim();
+  }
+
+  function isPkValueMatch(userVal, targetVal) {
+    if (isSingleAnswerMatch(userVal, targetVal)) return true;
+    var uSem = pkSemNorm(userVal);
+    var tSem = pkSemNorm(targetVal);
+    if (!uSem || !tSem) return false;
+    if (uSem === tSem) return true;
+    var uCore = pkSemNorm(stripPkLeadWords(userVal));
+    var tCore = pkSemNorm(stripPkLeadWords(targetVal));
+    if (uCore && tCore && uCore === tCore) return true;
+    return false;
+  }
+
+  function getMinimalCoreCorrection(origSpan, corr) {
+    var a = String(origSpan || '');
+    var b = String(corr || '');
+    var pre = 0;
+    while (pre < a.length && pre < b.length && a[pre] === b[pre]) pre++;
+    var suf = 0;
+    while (suf < a.length - pre && suf < b.length - pre &&
+      a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+    return {
+      pre: pre,
+      suf: suf,
+      minOrig: a.slice(pre, a.length - suf),
+      minCorr: b.slice(pre, b.length - suf),
+    };
   }
 
   function gradeBlankValue(blankInfo, userVal) {
@@ -477,17 +575,264 @@
     }
   }
 
-  window.addEventListener('pagehide', function () { flushCloudSync(true); });
+  // ===== Blank Overrides Normalization, Cache & Sync =====
+  function emptyBlankOverrides() {
+    return { v: 1, disabled: {}, added: {} };
+  }
+
+  function normalizeBlankOverridesObj(raw) {
+    var clean = emptyBlankOverrides();
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+
+    if (raw.disabled && typeof raw.disabled === 'object' && !Array.isArray(raw.disabled)) {
+      Object.keys(raw.disabled).forEach(function (k) {
+        if (raw.disabled[k] === true && typeof k === 'string' && /^gj-[a-z]{2}-u\d+-b\d+-k\d+$/.test(k)) {
+          clean.disabled[k] = true;
+        }
+      });
+    }
+
+    if (raw.added && typeof raw.added === 'object' && !Array.isArray(raw.added)) {
+      Object.keys(raw.added).forEach(function (slotKey) {
+        var list = raw.added[slotKey];
+        if (typeof slotKey !== 'string' || !/^gj-[a-z]{2}-u\d+-b\d+(?:-r\d+:c\d+)?$/.test(slotKey) || !Array.isArray(list)) return;
+        var seen = new Set();
+        var items = [];
+        for (var i = 0; i < list.length; i++) {
+          var it = list[i];
+          if (!it || typeof it !== 'object') continue;
+          var start = Number(it.start);
+          var end = Number(it.end);
+          if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end - start > 24) continue;
+          var id = 'gj-cb-' + slotKey + '-' + start + '-' + end;
+          if (seen.has(id)) continue;
+          seen.add(id);
+          var answer = typeof it.answer === 'string' ? it.answer.slice(0, 60) : '';
+          items.push({ id: id, start: start, end: end, answer: answer });
+        }
+        items.sort(function (a, b) { return a.start - b.start; });
+        var nonOverlap = [];
+        var lastEnd = -1;
+        for (var j = 0; j < items.length; j++) {
+          if (items[j].start < lastEnd) continue;
+          nonOverlap.push(items[j]);
+          lastEnd = items[j].end;
+        }
+        if (nonOverlap.length > 0) clean.added[slotKey] = nonOverlap;
+      });
+    }
+    return clean;
+  }
+
+  function loadOverridesLocalCache() {
+    try {
+      var raw = localStorage.getItem(BLANK_OVERRIDES_CACHE_KEY);
+      if (raw) return normalizeBlankOverridesObj(JSON.parse(raw));
+    } catch (e) {}
+    return emptyBlankOverrides();
+  }
+
+  function saveOverridesLocalCache(ov) {
+    try {
+      localStorage.setItem(BLANK_OVERRIDES_CACHE_KEY, JSON.stringify(ov));
+    } catch (e) {}
+  }
+
+  // Apply only edits made since the last successful read/write. A guest
+  // restoring an original blank or deleting a custom blank is an edit too.
+  function reconcileOverrides(server, local, base) {
+    var result = normalizeBlankOverridesObj(server);
+    Object.keys(base.disabled).forEach(function (id) {
+      if (!local.disabled[id]) delete result.disabled[id];
+    });
+    Object.keys(local.disabled).forEach(function (id) {
+      if (!base.disabled[id]) result.disabled[id] = true;
+    });
+    new Set(Object.keys(base.added).concat(Object.keys(local.added))).forEach(function (key) {
+      var before = base.added[key] || [];
+      var after = local.added[key] || [];
+      var items = (result.added[key] || []).filter(function (it) {
+        return !before.some(function (b) { return b.id === it.id; }) ||
+          after.some(function (a) { return a.id === it.id; });
+      });
+      after.forEach(function (it) {
+        if (before.some(function (b) { return b.id === it.id; })) return;
+        if (!items.some(function (b) { return b.start < it.end && b.end > it.start; })) items.push(it);
+      });
+      if (items.length) result.added[key] = items.sort(function (a, b) { return a.start - b.start; });
+      else delete result.added[key];
+    });
+    return result;
+  }
+
+  blankOverrides = loadOverridesLocalCache();
+
+  function getOverridesSyncBadgeInfo() {
+    if (!currentUser) {
+      return { text: '本地生效（登录后同步云端）', cls: 'is-local' };
+    }
+    if (overridesSyncStatus === 'saving') return { text: '同步中…', cls: 'is-saving' };
+    if (overridesSyncStatus === 'err') return { text: '同步失败（已存本地）', cls: 'is-err' };
+    if (overridesSyncStatus === 'local') return { text: '已存本地', cls: 'is-local' };
+    return { text: '已同步云端', cls: '' };
+  }
+
+  function updateEditRibbonSyncBadges() {
+    var info = getOverridesSyncBadgeInfo();
+    contentRoot.querySelectorAll('.gj-be-sync').forEach(function (el) {
+      el.className = 'gj-be-sync' + (info.cls ? (' ' + info.cls) : '');
+      el.textContent = info.text;
+    });
+  }
+
+  async function fetchBlankOverridesFromServer() {
+    if (!IS_ONLINE) return null;
+    try {
+      if (window.ZZApi && typeof window.ZZApi.getModuleBlankOverrides === 'function') {
+        var res = await window.ZZApi.getModuleBlankOverrides(MODULE_ID);
+        if (res && res.ok && res.data && res.data.overrides) {
+          return normalizeBlankOverridesObj(res.data.overrides);
+        }
+        return null;
+      }
+      var resp = await fetch('/api/modules/' + MODULE_ID + '/blank-overrides', {
+        credentials: 'same-origin',
+        cache: 'no-store',
+      });
+      if (!resp.ok) return null;
+      var json = await resp.json();
+      if (json && json.overrides) return normalizeBlankOverridesObj(json.overrides);
+    } catch (e) {}
+    return null;
+  }
+
+  function flushBlankOverridesSync(keepalive) {
+    if (!IS_ONLINE || !currentUser || !overridesReady || !overridesDirty) return;
+    if (overridesSaving) return;
+    var requestSeq = authSeq;
+
+    var payloadObj = { overrides: blankOverrides };
+    var serialized = JSON.stringify(payloadObj);
+    if (utf8ByteLength(serialized) > MAX_OVERRIDES_BYTES) {
+      overridesDirty = false;
+      overridesSyncStatus = 'err';
+      updateEditRibbonSyncBadges();
+      showToast('挖空配置超过 512 KB 体积上限，未同步到云端', 3200);
+      return;
+    }
+
+    overridesDirty = false;
+    overridesSaving = true;
+    overridesSyncStatus = 'saving';
+    updateEditRibbonSyncBadges();
+
+    var reqPromise = (window.ZZApi && typeof window.ZZApi.putModuleBlankOverrides === 'function')
+      ? window.ZZApi.putModuleBlankOverrides(MODULE_ID, blankOverrides, !!keepalive)
+      : fetch('/api/modules/' + MODULE_ID + '/blank-overrides', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          keepalive: !!keepalive,
+          body: serialized,
+        }).then(function (r) { return { ok: r.ok, status: r.status }; });
+
+    reqPromise.then(function (res) {
+      if (requestSeq !== authSeq) return;
+      overridesSaving = false;
+      if (res && res.ok) {
+        overridesSyncStatus = 'ok';
+        try {
+          localStorage.setItem(BLANK_BASE_KEY, JSON.stringify(JSON.parse(serialized).overrides));
+          if (!overridesDirty) localStorage.removeItem(BLANK_OVERRIDES_PENDING_KEY);
+        } catch (e) {}
+        updateEditRibbonSyncBadges();
+        if (overridesDirty) flushBlankOverridesSync(false);
+      } else if (res && res.status === 401) {
+        overridesSyncStatus = 'err';
+        updateEditRibbonSyncBadges();
+        showToast('登录已失效，本地已保存，重新登录后可同步挖空配置', 3000);
+      } else if (res && res.status === 413) {
+        overridesSyncStatus = 'err';
+        updateEditRibbonSyncBadges();
+        showToast('挖空配置超出 512 KB 上限', 3000);
+      } else {
+        overridesSyncStatus = 'err';
+        updateEditRibbonSyncBadges();
+      }
+    }).catch(function () {
+      if (requestSeq !== authSeq) return;
+      overridesSaving = false;
+      overridesSyncStatus = 'err';
+      updateEditRibbonSyncBadges();
+    });
+  }
+
+  function saveBlankOverrides(immediate) {
+    var payloadStr = JSON.stringify({ overrides: blankOverrides });
+    if (utf8ByteLength(payloadStr) > MAX_OVERRIDES_BYTES) {
+      showToast('挖空配置超过 512 KB 上限，请先精简自定义挖空', 3200);
+      return false;
+    }
+    saveOverridesLocalCache(blankOverrides);
+    try { localStorage.setItem(BLANK_OVERRIDES_PENDING_KEY, '1'); } catch (e) {}
+    if (!IS_ONLINE || !currentUser || !overridesReady) {
+      overridesSyncStatus = 'local';
+      updateEditRibbonSyncBadges();
+      return true;
+    }
+    overridesDirty = true;
+    overridesSyncStatus = 'saving';
+    updateEditRibbonSyncBadges();
+    clearTimeout(overridesSaveTimer);
+    if (immediate) {
+      flushBlankOverridesSync(false);
+    } else {
+      overridesSaveTimer = setTimeout(function () { flushBlankOverridesSync(false); }, 180);
+    }
+    return true;
+  }
+
+  window.addEventListener('pagehide', function () {
+    flushCloudSync(true);
+    flushBlankOverridesSync(true);
+  });
   document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') flushCloudSync(true);
+    if (document.visibilityState === 'hidden') {
+      flushCloudSync(true);
+      flushBlankOverridesSync(true);
+    }
   });
 
   // ===== Global Stats (via progress.js) =====
-  function getManifestModuleMeta() {
+  function getBlankOverrideCounts() {
+    var disabledObj = blankOverrides.disabled || {};
+    var addedObj = blankOverrides.added || {};
+    var disabledCount = 0;
+    Object.keys(disabledObj).forEach(function (k) {
+      if (disabledObj[k] === true) disabledCount++;
+    });
+    var addedCount = 0;
+    var activeCustomIds = new Set();
+    Object.keys(addedObj).forEach(function (sk) {
+      var arr = addedObj[sk];
+      if (!Array.isArray(arr)) return;
+      for (var i = 0; i < arr.length; i++) {
+        if (arr[i] && arr[i].id && (!slotMap.has(sk) || blankMap.has(arr[i].id))) {
+          addedCount++;
+          activeCustomIds.add(arr[i].id);
+        }
+      }
+    });
+    return { disabledCount: disabledCount, addedCount: addedCount, activeCustomIds: activeCustomIds };
+  }
+
+  function getManifestModuleMeta(overrideCounts) {
     if (!manifest || !manifest.totals) return null;
+    var baseBlanks = typeof manifest.totals.blanks === 'number' ? manifest.totals.blanks : 0;
+    var effBlanks = Math.max(0, baseBlanks - overrideCounts.disabledCount + overrideCounts.addedCount);
     return {
       stats: [
-        { key: 'blanks', label: '挖空', total: manifest.totals.blanks },
+        { key: 'blanks', label: '挖空', total: effBlanks },
         { key: 'pk', label: '排坑', total: manifest.totals.paikeng },
         { key: 'mcqs', label: '选择题', total: manifest.totals.mcqs },
       ],
@@ -497,7 +842,20 @@
   function updateGlobalStats() {
     var fn = window.ZZModuleProgress && window.ZZModuleProgress.gongji;
     if (typeof fn !== 'function') return;
-    var summary = fn(state, getManifestModuleMeta());
+    var ovCounts = getBlankOverrideCounts();
+    var disabledObj = blankOverrides.disabled || {};
+    var filteredBlanks = {};
+    Object.keys(state.blanks || {}).forEach(function (bk) {
+      if (disabledObj[bk]) return;
+      if (bk.indexOf('gj-cb-') === 0 && !ovCounts.activeCustomIds.has(bk)) return;
+      filteredBlanks[bk] = state.blanks[bk];
+    });
+    var effectiveState = {
+      blanks: filteredBlanks,
+      pk: state.pk,
+      mcqs: state.mcqs,
+    };
+    var summary = fn(effectiveState, getManifestModuleMeta(ovCounts));
     if (!summary || !Array.isArray(summary.parts)) return;
     summary.parts.forEach(function (p) {
       if (p.key === 'blanks') {
@@ -513,81 +871,192 @@
     });
   }
 
-  // ===== Block Parsing & Safe Highlight Slicing =====
-  function parseTextWithBlanks(text, blanksArr, cursorRef, blockId, offsetRef) {
+  // ===== Slot & Block Parsing, Blank Overrides Resolution & Highlight Slicing =====
+  function parseSlotText(text, blanksArr, cursorRef, blockId, slotKey, unitId) {
     var src = String(text == null ? '' : text);
-    var tokens = [];
+    var origBlanks = [];
+    var plainParts = [];
     var re = /\{\{([^{}]+)\}\}/g;
     var last = 0;
+    var pos = 0;
     var m;
 
     while ((m = re.exec(src)) !== null) {
       if (m.index > last) {
         var plain = src.slice(last, m.index);
-        tokens.push({ type: 'text', text: plain, start: offsetRef.pos, end: offsetRef.pos + plain.length });
-        offsetRef.pos += plain.length;
+        plainParts.push(plain);
+        pos += plain.length;
       }
       var inner = m[1];
       var bIdx = cursorRef.idx++;
       var defined = Array.isArray(blanksArr) ? blanksArr[bIdx] : null;
       if (!defined || !defined.id) throw new Error('缺少挖空 ID ' + blockId);
-      var blankObj = { id: defined.id, answer: String(defined.answer != null ? defined.answer : inner), alts: Array.isArray(defined.alts) ? defined.alts : [] };
-
-      tokens.push({
-        type: 'blank',
-        blank: blankObj,
+      var origObj = {
+        id: defined.id,
+        answer: String(defined.answer != null ? defined.answer : inner),
+        alts: Array.isArray(defined.alts) ? defined.alts : [],
         rawText: inner,
-        start: offsetRef.pos,
-        end: offsetRef.pos + inner.length,
-      });
-      offsetRef.pos += inner.length;
+        start: pos,
+        end: pos + inner.length,
+        slotKey: slotKey,
+        blockId: blockId,
+        unitId: unitId,
+      };
+      origBlanks.push(origObj);
+      origBlankMap.set(origObj.id, origObj);
+      plainParts.push(inner);
+      pos += inner.length;
       last = re.lastIndex;
     }
 
     if (last < src.length) {
-      var tail = src.slice(last);
-      tokens.push({ type: 'text', text: tail, start: offsetRef.pos, end: offsetRef.pos + tail.length });
-      offsetRef.pos += tail.length;
+      plainParts.push(src.slice(last));
     }
-    return tokens;
+
+    return { plainText: plainParts.join(''), origBlanks: origBlanks };
+  }
+
+  function registerSlot(slotMeta) {
+    slotMap.set(slotMeta.slotKey, slotMeta);
+    var uSlots = unitSlotKeysMap.get(slotMeta.unitId);
+    if (!uSlots) {
+      uSlots = [];
+      unitSlotKeysMap.set(slotMeta.unitId, uSlots);
+    }
+    uSlots.push(slotMeta.slotKey);
+
+    var uOrig = unitOrigBlanksMap.get(slotMeta.unitId);
+    if (!uOrig) {
+      uOrig = [];
+      unitOrigBlanksMap.set(slotMeta.unitId, uOrig);
+    }
+    for (var i = 0; i < slotMeta.origBlanks.length; i++) {
+      uOrig.push(slotMeta.origBlanks[i].id);
+    }
   }
 
   function parseBlock(block, unitId) {
     var cursorRef = { idx: 0 };
-    var offsetRef = { pos: 0 };
-    var restoredParts = [];
 
     if (block.type === 'para') {
-      var tokens = parseTextWithBlanks(block.text, block.blanks, cursorRef, block.id, offsetRef);
-      tokens.forEach(function (tok) {
-        restoredParts.push(tok.type === 'text' ? tok.text : tok.rawText);
-        if (tok.type === 'blank') {
-          blankMap.set(tok.blank.id, Object.assign({}, tok.blank, { blockId: block.id, unitId: unitId }));
-        }
+      var slotKey = block.id;
+      var parsedSlot = parseSlotText(block.text, block.blanks, cursorRef, block.id, slotKey, unitId);
+      registerSlot({
+        slotKey: slotKey,
+        blockId: block.id,
+        unitId: unitId,
+        blockOffset: 0,
+        plainText: parsedSlot.plainText,
+        origBlanks: parsedSlot.origBlanks,
       });
-      return { type: 'para', tokens: tokens, restoredText: restoredParts.join('') };
+      return { type: 'para', slotKey: slotKey, restoredText: parsedSlot.plainText };
     }
 
     if (block.type === 'table') {
-      var rowsParsed = (Array.isArray(block.rows) ? block.rows : []).map(function (row) {
-        var cells = (Array.isArray(row.cells) ? row.cells : []).map(function (cell) {
-          var cellTokens = parseTextWithBlanks(cell, block.blanks, cursorRef, block.id, offsetRef);
-          cellTokens.forEach(function (tok) {
-            restoredParts.push(tok.type === 'text' ? tok.text : tok.rawText);
-            if (tok.type === 'blank') {
-              blankMap.set(tok.blank.id, Object.assign({}, tok.blank, { blockId: block.id, unitId: unitId }));
-            }
+      var restoredParts = [];
+      var blockOffset = 0;
+      var rowsParsed = (Array.isArray(block.rows) ? block.rows : []).map(function (row, rIdx) {
+        var rowId = row.id || (block.id + '-r' + rIdx);
+        var cellSlotKeys = (Array.isArray(row.cells) ? row.cells : []).map(function (cell, cIdx) {
+          var cellSlotKey = rowId + ':c' + cIdx;
+          var parsedCell = parseSlotText(cell, block.blanks, cursorRef, block.id, cellSlotKey, unitId);
+          registerSlot({
+            slotKey: cellSlotKey,
+            blockId: block.id,
+            unitId: unitId,
+            blockOffset: blockOffset,
+            plainText: parsedCell.plainText,
+            origBlanks: parsedCell.origBlanks,
           });
+          restoredParts.push(parsedCell.plainText);
           restoredParts.push('\n');
-          offsetRef.pos += 1;
-          return cellTokens;
+          blockOffset += parsedCell.plainText.length + 1;
+          return cellSlotKey;
         });
-        return { id: row.id, cells: cells };
+        return { id: rowId, cellSlotKeys: cellSlotKeys };
       });
       return { type: 'table', rows: rowsParsed, restoredText: restoredParts.join('') };
     }
 
     return { type: block.type || 'tip', restoredText: String(block.text || '') };
+  }
+
+  function isOrigBlankDisabled(id) {
+    return !!(blankOverrides.disabled && blankOverrides.disabled[id]);
+  }
+
+  function getSlotActiveBlanks(slotKey) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return [];
+    var activeOrig = [];
+    for (var i = 0; i < meta.origBlanks.length; i++) {
+      var ob = meta.origBlanks[i];
+      if (!isOrigBlankDisabled(ob.id)) {
+        activeOrig.push({
+          id: ob.id,
+          start: ob.start,
+          end: ob.end,
+          answer: ob.answer,
+          alts: ob.alts,
+          slotKey: slotKey,
+          blockId: meta.blockId,
+          unitId: meta.unitId,
+          isCustom: false,
+        });
+      }
+    }
+    var addedList = (blankOverrides.added && blankOverrides.added[slotKey]) || [];
+    var activeCustom = [];
+    for (var j = 0; j < addedList.length; j++) {
+      var item = addedList[j];
+      if (item.start < 0 || item.end <= item.start || item.end > meta.plainText.length) continue;
+      if (item.answer && item.answer !== meta.plainText.slice(item.start, item.end)) continue;
+      var overlapsOrig = activeOrig.some(function (ob) { return ob.start < item.end && ob.end > item.start; });
+      if (overlapsOrig) continue;
+      var overlapsCustom = activeCustom.some(function (cb) { return cb.start < item.end && cb.end > item.start; });
+      if (overlapsCustom) continue;
+      activeCustom.push({
+        id: item.id,
+        start: item.start,
+        end: item.end,
+        answer: meta.plainText.slice(item.start, item.end),
+        alts: [],
+        slotKey: slotKey,
+        blockId: meta.blockId,
+        unitId: meta.unitId,
+        isCustom: true,
+      });
+    }
+    return activeOrig.concat(activeCustom).sort(function (a, b) { return a.start - b.start; });
+  }
+
+  function rebuildActiveBlanks() {
+    blankMap.clear();
+    slotMap.forEach(function (meta, slotKey) {
+      var actives = getSlotActiveBlanks(slotKey);
+      for (var i = 0; i < actives.length; i++) {
+        blankMap.set(actives[i].id, actives[i]);
+      }
+    });
+  }
+
+  function unitHasBlankOverrides(unitId) {
+    var origIds = unitOrigBlanksMap.get(unitId) || [];
+    for (var i = 0; i < origIds.length; i++) {
+      if (isOrigBlankDisabled(origIds[i])) return true;
+    }
+    var slots = unitSlotKeysMap.get(unitId) || [];
+    for (var j = 0; j < slots.length; j++) {
+      if (blankOverrides.added && blankOverrides.added[slots[j]] && blankOverrides.added[slots[j]].length > 0) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function unitHasEditableSlots(unitId) {
+    var slots = unitSlotKeysMap.get(unitId);
+    return !!(slots && slots.length > 0);
   }
 
   function buildBlockHighlightSpans(blockId, restoredText) {
@@ -697,24 +1166,90 @@
     return '<span class="gj-blank-wrap' + flashCls + '" data-gj-blank-wrap="' + esc(id) + '">' + inner + '</span>';
   }
 
-  function renderTokensHtml(tokens, blockId, spans) {
+  function renderSlotNormalHtml(slotKey, blockId, spans) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return '';
+    var active = getSlotActiveBlanks(slotKey);
     var html = '';
-    for (var i = 0; i < tokens.length; i++) {
-      var tok = tokens[i];
-      if (tok.type === 'text') {
-        html += renderTextTokenWithSpans(tok, blockId, spans);
-      } else {
-        var flashed = false;
-        for (var j = 0; j < spans.length; j++) {
-          if (spans[j].isFlash && spans[j].end > tok.start && spans[j].start < tok.end) {
-            flashed = true;
-            break;
-          }
-        }
-        html += renderBlankHtml(tok.blank, flashed);
+    var pos = 0;
+    for (var i = 0; i < active.length; i++) {
+      var ab = active[i];
+      if (ab.start > pos) {
+        var gapTok = {
+          type: 'text',
+          text: meta.plainText.slice(pos, ab.start),
+          start: meta.blockOffset + pos,
+          end: meta.blockOffset + ab.start,
+        };
+        html += renderTextTokenWithSpans(gapTok, blockId, spans);
       }
+      var flashed = false;
+      var absStart = meta.blockOffset + ab.start;
+      var absEnd = meta.blockOffset + ab.end;
+      for (var j = 0; j < spans.length; j++) {
+        if (spans[j].isFlash && spans[j].end > absStart && spans[j].start < absEnd) {
+          flashed = true;
+          break;
+        }
+      }
+      html += renderBlankHtml(ab, flashed);
+      pos = ab.end;
+    }
+    if (pos < meta.plainText.length) {
+      var tailTok = {
+        type: 'text',
+        text: meta.plainText.slice(pos),
+        start: meta.blockOffset + pos,
+        end: meta.blockOffset + meta.plainText.length,
+      };
+      html += renderTextTokenWithSpans(tailTok, blockId, spans);
     }
     return html;
+  }
+
+  function renderSlotEditHtml(slotKey) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return '';
+    var active = getSlotActiveBlanks(slotKey);
+    var chips = active.map(function (ab) {
+      return {
+        kind: ab.isCustom ? 'custom' : 'orig',
+        id: ab.id,
+        start: ab.start,
+        end: ab.end,
+        text: ab.answer,
+      };
+    });
+    for (var i = 0; i < meta.origBlanks.length; i++) {
+      var ob = meta.origBlanks[i];
+      if (isOrigBlankDisabled(ob.id)) {
+        var covered = active.some(function (ab) { return ab.start < ob.end && ab.end > ob.start; });
+        if (!covered) {
+          chips.push({ kind: 'disabled', id: ob.id, start: ob.start, end: ob.end, text: ob.rawText });
+        }
+      }
+    }
+    chips.sort(function (a, b) { return a.start - b.start; });
+
+    var inner = '';
+    var pos = 0;
+    for (var j = 0; j < chips.length; j++) {
+      var ch = chips[j];
+      if (ch.start > pos) inner += esc(meta.plainText.slice(pos, ch.start));
+      if (ch.kind === 'orig') {
+        inner += '<span class="gj-be-chip is-orig"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>';
+      } else if (ch.kind === 'custom') {
+        inner += '<span class="gj-be-chip is-custom"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>';
+      } else {
+        inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
+      }
+      pos = ch.end;
+    }
+    if (pos < meta.plainText.length) inner += esc(meta.plainText.slice(pos));
+    return '<span class="gj-be-slot" data-gj-be-slot="' + esc(slotKey) + '">' + inner + '</span>';
   }
 
   function tipKindClass(kind) {
@@ -729,28 +1264,31 @@
     if (!entry) return '';
     var block = entry.block;
     var parsed = entry.parsed;
-    var isBlockFlashed = flashTarget && flashTarget.blockId === blockId;
+    var isEditMode = editingBlankUnits.has(entry.unitId);
+    var isBlockFlashed = !isEditMode && flashTarget && flashTarget.blockId === blockId;
     var flashCls = isBlockFlashed ? ' gj-block-flash' : '';
 
     if (block.type === 'para') {
-      var spans = buildBlockHighlightSpans(blockId, parsed.restoredText);
+      var paraInner = isEditMode
+        ? renderSlotEditHtml(parsed.slotKey)
+        : renderSlotNormalHtml(parsed.slotKey, blockId, buildBlockHighlightSpans(blockId, parsed.restoredText));
       return (
         '<div class="gj-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
-          '<p class="gj-para">' + renderTokensHtml(parsed.tokens, blockId, spans) + '</p>' +
+          '<p class="gj-para">' + paraInner + '</p>' +
         '</div>'
       );
     }
 
     if (block.type === 'table') {
-      var tSpans = buildBlockHighlightSpans(blockId, parsed.restoredText);
+      var tSpans = isEditMode ? [] : buildBlockHighlightSpans(blockId, parsed.restoredText);
       var cols = Array.isArray(block.columns) ? block.columns : [];
       var thead = cols.length > 0
         ? '<thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead>'
         : '';
       var tbody = '<tbody>' + parsed.rows.map(function (row) {
         return '<tr data-row-id="' + esc(row.id || '') + '">' +
-          row.cells.map(function (cellTokens) {
-            return '<td>' + renderTokensHtml(cellTokens, blockId, tSpans) + '</td>';
+          row.cellSlotKeys.map(function (cSlotKey) {
+            return '<td>' + (isEditMode ? renderSlotEditHtml(cSlotKey) : renderSlotNormalHtml(cSlotKey, blockId, tSpans)) + '</td>';
           }).join('') +
         '</tr>';
       }).join('') + '</tbody>';
@@ -776,45 +1314,210 @@
     );
   }
 
-  // ===== Render 排坑手册 Item =====
-  function renderWrongTextWithPhrase(wrongText, wrongPhrase, showStrike) {
-    var text = String(wrongText || '');
-    if (!showStrike || !wrongPhrase) return esc(text);
-    var idx = text.indexOf(wrongPhrase);
-    if (idx === -1) return esc(text);
-    return (
-      esc(text.slice(0, idx)) +
-      '<span class="gj-pk-wrong-strike">' + esc(wrongPhrase) + '</span>' +
-      esc(text.slice(idx + wrongPhrase.length))
-    );
+  // ===== Render & Grade 排坑手册 Item =====
+  function getPkText(item) {
+    if (!item) return '';
+    return String(item.text != null ? item.text : (item.wrong != null ? item.wrong : ''));
+  }
+
+  function isPkItemCorrect(item) {
+    return !!(item && item.isCorrect === true);
+  }
+
+  function getPkWrongSpan(item, text) {
+    if (!item || isPkItemCorrect(item)) return null;
+    var wp = typeof item.wrongPhrase === 'string' ? item.wrongPhrase : '';
+    if (wp) {
+      var idx = text.indexOf(wp);
+      if (idx !== -1) {
+        return { start: idx, end: idx + wp.length, text: wp };
+      }
+    }
+    if (typeof item.right === 'string' && item.right && item.right !== text) {
+      var core = getMinimalCoreCorrection(text, item.right);
+      if (core.minOrig) {
+        return { start: core.pre, end: text.length - core.suf, text: core.minOrig };
+      }
+    }
+    return null;
+  }
+
+  function getPkCandidateCorrections(item, text, wrongSpan) {
+    var list = [];
+    if (Array.isArray(item.corrections)) {
+      item.corrections.forEach(function (c) {
+        if (typeof c === 'string' && c.trim()) list.push(c.trim());
+      });
+    }
+    if (list.length) return list;
+    if (typeof item.right === 'string' && item.right.trim()) {
+      var rightTrim = item.right.trim();
+      var core = getMinimalCoreCorrection(text, rightTrim);
+      if (core.minCorr && list.indexOf(core.minCorr) === -1) {
+        list.push(core.minCorr);
+      }
+      if (wrongSpan && rightTrim.indexOf(text.slice(0, wrongSpan.start)) === 0) {
+        var tail = text.slice(wrongSpan.end);
+        if (!tail || rightTrim.slice(rightTrim.length - tail.length) === tail) {
+          var mid = rightTrim.slice(wrongSpan.start, rightTrim.length - tail.length).trim();
+          if (mid && list.indexOf(mid) === -1) list.push(mid);
+        }
+      }
+      if (list.indexOf(rightTrim) === -1) list.push(rightTrim);
+    }
+    return list;
+  }
+
+  function evaluatePkSelectionEdit(item, selStart, selEnd, replaceVal) {
+    var text = getPkText(item);
+    var wrongSpan = getPkWrongSpan(item, text);
+    var candidates = getPkCandidateCorrections(item, text, wrongSpan);
+
+    // 1. Full resulting sentence check against item.right
+    var userSent = text.slice(0, selStart) + replaceVal + text.slice(selEnd);
+    if (pkSemNorm(userSent) === pkSemNorm(text) || !pkSemNorm(replaceVal)) return { ok: false, hitWrong: false };
+    if (item.right && isPkValueMatch(userSent, item.right)) {
+      return { ok: true, hitWrong: true };
+    }
+
+    // 2. Check if selection hits wrongSpan (exact, containing, or overlapping core part)
+    var hitWrong = !wrongSpan;
+    if (wrongSpan) {
+      var overlap = Math.min(selEnd, wrongSpan.end) - Math.max(selStart, wrongSpan.start);
+      if (overlap > 0) {
+        var wrongCoreLen = pkSemNorm(wrongSpan.text).length || wrongSpan.text.length;
+        var overlapText = text.slice(Math.max(selStart, wrongSpan.start), Math.min(selEnd, wrongSpan.end));
+        var overlapCoreLen = pkSemNorm(overlapText).length;
+        if (
+          (selStart <= wrongSpan.start && selEnd >= wrongSpan.end) ||
+          overlapCoreLen >= Math.max(1, Math.ceil(wrongCoreLen * 0.5))
+        ) {
+          hitWrong = true;
+        } else {
+          // Also allow selecting the minimal differing core inside wrongSpan (e.g. "16" inside "满16周岁" -> "满18周岁")
+          for (var c = 0; c < candidates.length; c++) {
+            var core = getMinimalCoreCorrection(wrongSpan.text, candidates[c]);
+            if (core.minOrig) {
+              var coreStart = wrongSpan.start + core.pre;
+              var coreEnd = wrongSpan.end - core.suf;
+              if (selStart <= coreStart && selEnd >= coreEnd) {
+                hitWrong = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (!hitWrong) {
+      return { ok: false, hitWrong: false };
+    }
+
+    // 3. Check if replacement value matches any candidate correction
+    for (var i = 0; i < candidates.length; i++) {
+      var corr = candidates[i];
+      if (isPkValueMatch(replaceVal, corr)) {
+        return { ok: true, hitWrong: true };
+      }
+      if (wrongSpan) {
+        var uStart = Math.min(selStart, wrongSpan.start);
+        var uEnd = Math.max(selEnd, wrongSpan.end);
+        var userWin = text.slice(uStart, selStart) + replaceVal + text.slice(selEnd, uEnd);
+        var expWin = text.slice(uStart, wrongSpan.start) + corr + text.slice(wrongSpan.end, uEnd);
+        if (isPkValueMatch(userWin, expWin)) {
+          return { ok: true, hitWrong: true };
+        }
+        var minCore = getMinimalCoreCorrection(wrongSpan.text, corr);
+        if (minCore.minCorr && selStart <= wrongSpan.start + minCore.pre && selEnd >= wrongSpan.end - minCore.suf && isPkValueMatch(replaceVal, minCore.minCorr)) {
+          return { ok: true, hitWrong: true };
+        }
+      }
+    }
+
+    return { ok: false, hitWrong: true };
+  }
+
+  function renderPkSentenceHtml(item, st) {
+    var text = getPkText(item);
+    var isCorr = isPkItemCorrect(item);
+    var isLegacyBad = !!(st && st.mode === 'graded' && st.status === 'bad' && !st.userJudge && !st.edit && !st.revealed);
+    var showOfficial = !!(st && (st.revealed || isLegacyBad));
+
+    if (showOfficial && !isCorr) {
+      var wrongSpan = getPkWrongSpan(item, text);
+      if (wrongSpan) {
+        var corr0 = Array.isArray(item.corrections) && item.corrections[0] ? item.corrections[0] : '';
+        return (
+          esc(text.slice(0, wrongSpan.start)) +
+          '<span class="gj-pk-wrong-strike">' + esc(text.slice(wrongSpan.start, wrongSpan.end)) + '</span>' +
+          (corr0 ? '<span class="gj-pk-trap-fix">' + esc(corr0) + '</span>' : '') +
+          esc(text.slice(wrongSpan.end))
+        );
+      }
+      return esc(text);
+    }
+
+    if (st && st.edit && typeof st.edit.start === 'number' && typeof st.edit.end === 'number') {
+      var s = Math.max(0, Math.min(text.length, st.edit.start));
+      var e = Math.max(s, Math.min(text.length, st.edit.end));
+      var insCls = isCorr ? 'gj-pk-edit-ins is-err' : (st.status === 'ok' ? 'gj-pk-edit-ins is-ok' : 'gj-pk-edit-ins is-user');
+      return (
+        esc(text.slice(0, s)) +
+        '<span class="gj-pk-edit-del">' + esc(text.slice(s, e)) + '</span>' +
+        '<span class="' + insCls + '">' + esc(st.edit.replace || '') + '</span>' +
+        esc(text.slice(e))
+      );
+    }
+
+    return esc(text);
   }
 
   function renderPkItemHtml(pkId) {
     var meta = pkMap.get(pkId);
     if (!meta) return '';
     var item = meta.item;
-    var st = state.pk[pkId];
+    var isCorr = isPkItemCorrect(item);
+    var st = state.pk[pkId] || null;
     var isGraded = !!(st && st.mode === 'graded');
-    var isExpanded = isGraded || openPkItems.has(pkId);
+    var isLegacyBad = !!(isGraded && st.status === 'bad' && !st.userJudge && !st.edit && !st.revealed);
+    var isRevealed = !!(st && (st.revealed || isLegacyBad));
+
     var cardCls = 'gj-pk-card';
     if (isGraded) cardCls += st.status === 'ok' ? ' is-ok' : ' is-bad';
 
     var actionsHtml = '';
     if (!isGraded) {
-      if (!isExpanded) {
-        actionsHtml =
-          '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-open="' + esc(pkId) + '">查看纠错</button>';
-      } else {
-        actionsHtml =
-          '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-grade="' + esc(pkId) + '|ok">我避开了 ✓</button>' +
-          '<button class="gj-pk-btn is-bad" type="button" data-gj-pk-grade="' + esc(pkId) + '|bad">踩坑了 ✗</button>';
+      actionsHtml =
+        '<button class="gj-pk-btn is-right" type="button" data-gj-pk-judge-ok="' + esc(pkId) + '">✓ 正确</button>' +
+        '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>';
+    } else if (st.status === 'ok') {
+      if (st.userJudge === 'ok') {
+        actionsHtml += '<button class="gj-pk-btn is-right chosen-ok" type="button" disabled>✓ 正确</button>';
       }
+      actionsHtml += '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (isCorr && st.edit) {
+      actionsHtml =
+        '<button class="gj-pk-btn is-right" type="button" data-gj-pk-judge-ok="' + esc(pkId) + '">✓ 正确</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (isRevealed) {
+      if (!isCorr && st.edit) {
+        actionsHtml += '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-force-ok="' + esc(pkId) + '" title="表达不同但意思一致，标为通过">算我对</button>';
+      }
+      actionsHtml += '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (st.userJudge === 'ok') {
+      actionsHtml =
+        '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (st.edit) {
+      actionsHtml =
+        '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-force-ok="' + esc(pkId) + '" title="表达不同但意思一致，标为通过">算我对</button>' +
+        '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
     } else {
       actionsHtml =
-        (st.status === 'bad'
-          ? '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-grade="' + esc(pkId) + '|ok">改为已掌握</button>'
-          : '') +
-        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重测</button>';
+        '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
     }
 
     var spansHtml = '';
@@ -826,27 +1529,58 @@
     }
 
     var revealHtml = '';
-    if (isExpanded) {
-      var statusPill = isGraded
-        ? (st.status === 'ok'
-            ? '<span class="gj-pk-status-pill is-ok">✓ 已成功排坑</span>'
-            : '<span class="gj-pk-status-pill is-bad">✗ 曾踩坑，建议复盘</span>')
-        : '<span class="gj-sub-hint">请先核对正确表述，再标记自己是否避坑</span>';
+    if (isGraded) {
+      var parts = [];
+      var showNoteAndSpans = false;
 
-      revealHtml =
-        '<div class="gj-pk-reveal">' +
-          '<div class="gj-pk-right">✓ 正确表述：' + esc(item.right || '') + '</div>' +
-          (item.note ? '<div class="gj-pk-note">简析：' + esc(item.note) + '</div>' : '') +
-          '<div class="gj-pk-reveal-foot">' + statusPill + spansHtml + '</div>' +
-        '</div>';
+      if (st.status === 'ok') {
+        parts.push('<div class="gj-pk-fb is-ok">' + (isCorr ? '✓ 判断正确！该表述无误。' : '✓ 排坑成功！') + '</div>');
+        if (!isCorr && item.right) {
+          parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(item.right) + '</div>');
+        }
+        showNoteAndSpans = true;
+      } else if (isCorr && st.edit) {
+        parts.push('<div class="gj-pk-fb is-bad">✗ 该句本身正确无误，无需修改！</div>');
+        showNoteAndSpans = true;
+      } else if (isRevealed) {
+        if (isCorr) {
+          parts.push('<div class="gj-pk-fb is-ok">✓ 该句表述正确，无陷阱。</div>');
+        } else {
+          if (st.edit) {
+            parts.push('<div class="gj-pk-user-recap">你的修改：「' + esc(st.edit.orig || '') + '」→「' + esc(st.edit.replace || '') + '」</div>');
+          }
+          var rightDisplay = item.right || (Array.isArray(item.corrections) && item.corrections[0]) || '';
+          if (rightDisplay) {
+            parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(rightDisplay) + '</div>');
+          }
+        }
+        showNoteAndSpans = true;
+      } else if (st.userJudge === 'ok') {
+        parts.push('<div class="gj-pk-fb is-bad">✗ 该表述有坑！请拖选句中错误词并输入修改，或点查看纠错</div>');
+      } else if (st.edit) {
+        parts.push('<div class="gj-pk-fb is-bad">未命中标准改法，可核对纠错或点击“算我对”</div>');
+      }
+
+      if (showNoteAndSpans) {
+        if (item.note) {
+          parts.push('<div class="gj-pk-note">简析：' + esc(item.note) + '</div>');
+        }
+        if (spansHtml) {
+          parts.push('<div class="gj-pk-reveal-foot">' + spansHtml + '</div>');
+        }
+      }
+
+      if (parts.length > 0) {
+        revealHtml = '<div class="gj-pk-reveal">' + parts.join('') + '</div>';
+      }
     }
 
     return (
       '<div class="' + cardCls + '" data-gj-pk-card="' + esc(pkId) + '">' +
         '<div class="gj-pk-top">' +
           '<div class="gj-pk-wrong-wrap">' +
-            '<span class="gj-pk-tag">误区</span>' +
-            renderWrongTextWithPhrase(item.wrong, item.wrongPhrase || item.wrong, isExpanded) +
+            '<span class="gj-pk-num">' + esc(meta.num) + '.</span>' +
+            '<span class="gj-pk-text" data-gj-pk-text="' + esc(pkId) + '">' + renderPkSentenceHtml(item, st) + '</span>' +
           '</div>' +
           '<div class="gj-pk-actions">' + actionsHtml + '</div>' +
         '</div>' +
@@ -960,16 +1694,8 @@
         '</div>' +
       '</div>';
 
-    var verifyNoteHtml = (q.needsVerify && q.verifyNote)
-      ? '<div class="gj-verify-note">⚠️ 核对备注：' + esc(q.verifyNote) + '</div>'
-      : '';
-
     var expHtml = showExp
-      ? '<div class="gj-mcq-exp"><b>解析：</b>' + esc(q.explanation) + verifyNoteHtml + '</div>'
-      : '';
-
-    var verifyBadge = q.needsVerify
-      ? '<span class="gj-verify-badge" title="' + esc(q.verifyNote || '该题答案待核对课上口径') + '">⚠️ 待核对课上答案</span>'
+      ? '<div class="gj-mcq-exp"><b>解析：</b>' + esc(q.explanation) + '</div>'
       : '';
 
     var dupBadge = q.dupOf
@@ -981,7 +1707,6 @@
         '<div class="gj-mcq-meta">' +
           '<span class="gj-mcq-type' + (isMulti ? ' is-multi' : '') + '">' + esc(isMulti ? '多选' : '单选') + '</span>' +
           '<span class="gj-mcq-id">' + esc(formatMcqDisplayNum(q.id)) + '</span>' +
-          verifyBadge +
           dupBadge +
         '</div>' +
         '<div class="gj-mcq-stem">' + esc(q.stem || '') + '</div>' +
@@ -998,6 +1723,10 @@
   function indexSectionData(secData) {
     unitMap.clear();
     blockMap.clear();
+    slotMap.clear();
+    unitSlotKeysMap.clear();
+    unitOrigBlanksMap.clear();
+    origBlankMap.clear();
     blankMap.clear();
     pkMap.clear();
     mcqMap.clear();
@@ -1021,12 +1750,17 @@
       });
       (Array.isArray(u.paikengGroups) ? u.paikengGroups : []).forEach(function (g) {
         if (!g) return;
+        var seqNum = 0;
         (Array.isArray(g.items) ? g.items : []).forEach(function (it) {
           if (!it || !it.id || it.deprecated) return;
-          pkMap.set(it.id, { item: it, unitId: u.id, groupId: g.id });
+          seqNum++;
+          var displayNum = typeof it.num === 'number' && it.num > 0 ? it.num : seqNum;
+          pkMap.set(it.id, { item: it, unitId: u.id, groupId: g.id, num: displayNum });
         });
       });
     });
+
+    rebuildActiveBlanks();
   }
 
   function getUnitStats(u) {
@@ -1131,7 +1865,6 @@
     sectionBarEl.innerHTML =
       '<div class="gj-sec-info">' +
         '<h1 class="gj-sec-title">' + esc(secMeta.title) + '</h1>' +
-        (secMeta.bookRef ? '<span class="gj-sec-ref">' + esc(secMeta.bookRef) + '</span>' : '') +
         '<span class="gj-sec-progress">本板块：挖空 <b>' + blanksDone + '</b>/' + blanksTotal + ' · 排坑 <b>' + pkDone + '</b>/' + pkTotal + ' · 选择题 <b>' + mcqDone + '</b>/' + mcqTotal + '</span>' +
       '</div>' +
       '<div class="gj-sec-actions">' + actionsHtml + '</div>';
@@ -1156,7 +1889,7 @@
     for (var g = 0; g < groups.length; g++) {
       var items = Array.isArray(groups[g].items) ? groups[g].items : [];
       for (var it = 0; it < items.length; it++) {
-        if (matchesSearchText(items[it].wrong, needle) || matchesSearchText(items[it].right, needle) || matchesSearchText(items[it].note, needle)) return true;
+        if (matchesSearchText(getPkText(items[it]), needle) || matchesSearchText(items[it].right, needle) || matchesSearchText(items[it].note, needle)) return true;
       }
     }
     var mids = Array.isArray(u.mcqIds) ? u.mcqIds : [];
@@ -1182,8 +1915,63 @@
     return false;
   }
 
-  function renderUnitCardHtml(u, index) {
+  function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
+    var isEditing = editingBlankUnits.has(uid);
+    var hasOv = unitHasBlankOverrides(uid);
+    if (isEditing) {
+      return '<button class="mini-btn gj-be-done-btn" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '">完成</button>';
+    }
+    var html = '';
+    if (hasBlanks) {
+      html +=
+        '<button class="mini-btn primary" type="button" data-gj-unit-grade-blanks="' + esc(uid) + '">核对本单元填空</button>' +
+        '<button class="mini-btn" type="button" data-gj-unit-reveal-blanks="' + esc(uid) + '">全部看答案</button>' +
+        '<button class="mini-btn" type="button" data-gj-unit-clear-blanks="' + esc(uid) + '">隐藏重练</button>';
+    }
+    if (unitHasEditableSlots(uid)) {
+      html += '<button class="mini-btn gj-be-toggle-btn' + (hasOv ? ' has-overrides' : '') + '" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '" title="自定义增删本单元挖空">调挖空</button>';
+    }
+    return html;
+  }
+
+  function renderUnitXhRibbonHtml(uid) {
+    if (!editingBlankUnits.has(uid)) return '';
+    var hasOv = unitHasBlankOverrides(uid);
+    var syncInfo = getOverridesSyncBadgeInfo();
+    return (
+      '<div class="gj-be-ribbon" data-gj-be-ribbon="' + esc(uid) + '">' +
+        '<span>调挖空模式：点 <b>×</b> 取消/删除挖空 · 点 <b>+</b> 恢复原挖空 · 拖选正文或表格文字立即设为新挖空</span>' +
+        '<span class="gj-be-ribbon-actions">' +
+          '<span class="gj-be-sync' + (syncInfo.cls ? (' ' + syncInfo.cls) : '') + '">' + esc(syncInfo.text) + '</span>' +
+          '<button class="mini-btn gj-be-reset-btn" type="button" data-gj-unit-reset-overrides="' + esc(uid) + '"' + (hasOv ? '' : ' disabled') + '>恢复本单元默认</button>' +
+          '<button class="mini-btn gj-be-done-btn" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '">完成</button>' +
+        '</span>' +
+      '</div>'
+    );
+  }
+
+  function renderUnitXhSectionHtml(u, stats) {
+    var blocks = Array.isArray(u.blocks) ? u.blocks : [];
+    if (blocks.length === 0) return '';
+    var hasBlanks = stats.blanksTotal > 0;
+    var isEditing = editingBlankUnits.has(u.id);
+    var actionsHtml = renderUnitXhHeaderActionsHtml(u.id, hasBlanks);
+    var blocksHtml = blocks.map(function (b) { return renderBlockHtml(b.id); }).join('');
+    return (
+      '<section class="gj-sub gj-sub-xh" data-gj-unit-xh="' + esc(u.id) + '">' +
+        '<div class="gj-sub-head">' +
+          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span><span class="gj-sub-hint">' + (isEditing ? '正在调整本单元挖空' : '划选正文可标重点') + '</span></div>' +
+          (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
+        '</div>' +
+        renderUnitXhRibbonHtml(u.id) +
+        '<div class="gj-blocks">' + blocksHtml + '</div>' +
+      '</section>'
+    );
+  }
+
+  function renderUnitCardHtml(u) {
     var isOpen = openUnits.has(u.id);
+    var isEditing = editingBlankUnits.has(u.id);
     var stats = getUnitStats(u);
 
     var miniStats = '';
@@ -1200,25 +1988,7 @@
     var bodyHtml = '';
     if (isOpen) {
       // 1. 消化清单
-      var blocks = Array.isArray(u.blocks) ? u.blocks : [];
-      var hasBlanks = stats.blanksTotal > 0;
-      var blocksHtml = blocks.map(function (b) { return renderBlockHtml(b.id); }).join('');
-      if (blocks.length > 0) {
-        bodyHtml +=
-          '<section class="gj-sub">' +
-            '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span><span class="gj-sub-hint">划选正文可标重点</span></div>' +
-              (hasBlanks
-                ? '<div class="gj-sub-actions">' +
-                    '<button class="mini-btn primary" type="button" data-gj-unit-grade-blanks="' + esc(u.id) + '">核对本单元填空</button>' +
-                    '<button class="mini-btn" type="button" data-gj-unit-reveal-blanks="' + esc(u.id) + '">全部看答案</button>' +
-                    '<button class="mini-btn" type="button" data-gj-unit-clear-blanks="' + esc(u.id) + '">隐藏重练</button>' +
-                  '</div>'
-                : '') +
-            '</div>' +
-            '<div class="gj-blocks">' + blocksHtml + '</div>' +
-          '</section>';
-      }
+      bodyHtml += renderUnitXhSectionHtml(u, stats);
 
       // 2. 排坑手册
       var groups = Array.isArray(u.paikengGroups) ? u.paikengGroups : [];
@@ -1237,7 +2007,7 @@
         bodyHtml +=
           '<section class="gj-sub gj-sub-pk">' +
             '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span><span class="gj-sub-hint">先自测找错，再核对纠错</span></div>' +
+              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span><span class="gj-sub-hint">正确点「✓ 正确」，有误划选错词输入修改</span></div>' +
             '</div>' +
             pkGroupsHtml +
           '</section>';
@@ -1257,11 +2027,9 @@
     }
 
     return (
-      '<section class="gj-unit-card' + (isOpen ? ' is-open' : '') + '" data-gj-unit-card="' + esc(u.id) + '">' +
+      '<section class="gj-unit-card' + (isOpen ? ' is-open' : '') + (isEditing ? ' is-editing-blanks' : '') + '" data-gj-unit-card="' + esc(u.id) + '">' +
         '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + esc(u.id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">' +
           '<div class="gj-unit-head-left">' +
-            '<span class="gj-unit-badge">单元 ' + String(index + 1).padStart(2, '0') + '</span>' +
-            (u.bookRef ? '<span class="gj-unit-ref">' + esc(u.bookRef) + '</span>' : '') +
             '<h2 class="gj-unit-title">' + esc(u.title || '') + '</h2>' +
           '</div>' +
           '<div class="gj-unit-head-right">' +
@@ -1291,8 +2059,8 @@
       return;
     }
 
-    var html = filteredUnits.map(function (u, idx) {
-      return renderUnitCardHtml(u, idx);
+    var html = filteredUnits.map(function (u) {
+      return renderUnitCardHtml(u);
     }).join('');
 
     if (orphans.length > 0) {
@@ -1303,7 +2071,6 @@
         '<section class="gj-unit-card' + (isOrphanOpen ? ' is-open' : '') + '" data-gj-unit-card="' + orphanId + '">' +
           '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + orphanId + '" aria-expanded="' + (isOrphanOpen ? 'true' : 'false') + '">' +
             '<div class="gj-unit-head-left">' +
-              '<span class="gj-unit-badge">拓展题组</span>' +
               '<h2 class="gj-unit-title">本板块拓展 / 通用题组</h2>' +
             '</div>' +
             '<div class="gj-unit-head-right">' +
@@ -1339,12 +2106,11 @@
       return mcqMatchesSearch(q, needle);
     });
 
-    var counts = { all: baseList.length, todo: 0, wrong: 0, verify: 0, multi: 0 };
+    var counts = { all: baseList.length, todo: 0, wrong: 0, multi: 0 };
     baseList.forEach(function (q) {
       var st = state.mcqs[q.id];
       if (!st) counts.todo++;
       else if (!st.ok) counts.wrong++;
-      if (q.needsVerify) counts.verify++;
       if (q.qType === '多选') counts.multi++;
     });
 
@@ -1352,7 +2118,6 @@
       var st = state.mcqs[q.id];
       if (quizFilter === 'todo') return !st;
       if (quizFilter === 'wrong') return !!(st && !st.ok);
-      if (quizFilter === 'verify') return !!q.needsVerify;
       if (quizFilter === 'multi') return q.qType === '多选';
       return true;
     });
@@ -1363,7 +2128,6 @@
           '<button type="button" class="gj-filter-chip' + (quizFilter === 'all' ? ' active' : '') + '" data-gj-filter="all">全部 <span data-gj-fcount="all">' + counts.all + '</span></button>' +
           '<button type="button" class="gj-filter-chip' + (quizFilter === 'todo' ? ' active' : '') + '" data-gj-filter="todo">未做 <span data-gj-fcount="todo">' + counts.todo + '</span></button>' +
           '<button type="button" class="gj-filter-chip' + (quizFilter === 'wrong' ? ' active-err' : '') + '" data-gj-filter="wrong">错题 <span data-gj-fcount="wrong">' + counts.wrong + '</span></button>' +
-          '<button type="button" class="gj-filter-chip' + (quizFilter === 'verify' ? ' active-warn' : '') + '" data-gj-filter="verify">⚠️ 待核对 <span data-gj-fcount="verify">' + counts.verify + '</span></button>' +
           '<button type="button" class="gj-filter-chip' + (quizFilter === 'multi' ? ' active' : '') + '" data-gj-filter="multi">多选 <span data-gj-fcount="multi">' + counts.multi + '</span></button>' +
         '</div>' +
         (dupCount > 0
@@ -1391,6 +2155,47 @@
     if (el) el.outerHTML = renderBlockHtml(blockId);
   }
 
+  function rerenderUnitXh(uid) {
+    var u = unitMap.get(uid);
+    if (!u) return;
+    var card = contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(uid) + '"]');
+    if (card) card.classList.toggle('is-editing-blanks', editingBlankUnits.has(uid));
+    var secEl = contentRoot.querySelector('[data-gj-unit-xh="' + cssEsc(uid) + '"]');
+    if (secEl) secEl.outerHTML = renderUnitXhSectionHtml(u, getUnitStats(u));
+    refreshUnitMiniStats(uid);
+    updateSectionBar();
+    updateGlobalStats();
+  }
+
+  function onBlankOverridesMutated(uid, blockId) {
+    if (utf8ByteLength(JSON.stringify({ overrides: blankOverrides })) > MAX_OVERRIDES_BYTES) {
+      blankOverrides = loadOverridesLocalCache();
+      showToast('挖空配置超过 512 KB，本次修改未保存', 3200);
+      return;
+    }
+    rebuildActiveBlanks();
+    if (blockId) {
+      rerenderBlock(blockId);
+      var hasOv = unitHasBlankOverrides(uid);
+      var ribbon = contentRoot.querySelector('[data-gj-be-ribbon="' + cssEsc(uid) + '"]');
+      if (ribbon) {
+        var resetBtn = ribbon.querySelector('[data-gj-unit-reset-overrides]');
+        if (resetBtn) resetBtn.disabled = !hasOv;
+      }
+      var actionsEl = contentRoot.querySelector('[data-gj-xh-actions="' + cssEsc(uid) + '"]');
+      var u = unitMap.get(uid);
+      if (actionsEl && u) {
+        actionsEl.innerHTML = renderUnitXhHeaderActionsHtml(uid, getUnitStats(u).blanksTotal > 0);
+      }
+      refreshUnitMiniStats(uid);
+      updateSectionBar();
+      updateGlobalStats();
+    } else {
+      rerenderUnitXh(uid);
+    }
+    saveBlankOverrides(false);
+  }
+
   function rerenderBlank(blankId) {
     var info = blankMap.get(blankId);
     if (!info) return;
@@ -1409,7 +2214,7 @@
 
   function updateQuizFilterCounts() {
     var needle = searchQuery.trim().toLowerCase();
-    var counts = { all: 0, todo: 0, wrong: 0, verify: 0, multi: 0 };
+    var counts = { all: 0, todo: 0, wrong: 0, multi: 0 };
     mcqMap.forEach(function (q) {
       if (!showDuplicates && q.dupOf) return;
       if (!mcqMatchesSearch(q, needle)) return;
@@ -1417,10 +2222,9 @@
       var st = state.mcqs[q.id];
       if (!st) counts.todo++;
       else if (!st.ok) counts.wrong++;
-      if (q.needsVerify) counts.verify++;
       if (q.qType === '多选') counts.multi++;
     });
-    ['all', 'todo', 'wrong', 'verify', 'multi'].forEach(function (k) {
+    ['all', 'todo', 'wrong', 'multi'].forEach(function (k) {
       var el = contentRoot.querySelector('[data-gj-fcount="' + k + '"]');
       if (el) el.textContent = String(counts[k]);
     });
@@ -1495,7 +2299,11 @@
     state.ui.section = activeSectionId;
     saveState(true); // UI navigation saved locally without hammering cloud PUT
     renderTabs();
-    closeHlPopover();
+    closeAllPopovers();
+    if (editingBlankUnits.size > 0) {
+      editingBlankUnits.clear();
+      if (overridesDirty) saveBlankOverrides(true);
+    }
 
     var mySeq = ++loadSeq;
     if (!forceReload && sectionCache.has(secMeta.id)) {
@@ -1535,7 +2343,7 @@
     activeSectionData = data;
     indexSectionData(data);
     openUnits.clear();
-    openPkItems.clear();
+    editingBlankUnits.clear();
     if (state.ui.unitId && unitMap.has(state.ui.unitId)) {
       openUnits.add(state.ui.unitId);
     } else {
@@ -1545,16 +2353,26 @@
     renderMain();
   }
 
-  // ===== Highlight Popover =====
+  // ===== Popovers & Unified Selection Handling =====
   function closeHlPopover() {
     if (hlPopover) hlPopover.classList.remove('show');
     pendingHl = null;
   }
 
+  function closePkPopover() {
+    if (pkPopover) pkPopover.classList.remove('show');
+    activePkSel = null;
+  }
+
+  function closeAllPopovers() {
+    closeHlPopover();
+    closePkPopover();
+  }
+
   function positionPopover(popEl, rect) {
     popEl.classList.add('show');
-    var popW = popEl.offsetWidth || 280;
-    var popH = popEl.offsetHeight || 78;
+    var popW = popEl.offsetWidth || 292;
+    var popH = popEl.offsetHeight || 86;
     var left = rect.left + rect.width / 2 - popW / 2;
     left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
     var top = rect.top - popH - 10;
@@ -1563,7 +2381,139 @@
     popEl.style.top = top + 'px';
   }
 
-  function handleSelectionForHighlight() {
+  function getOffsetWithinElement(el, container, offset) {
+    var tmp = document.createRange();
+    tmp.setStart(el, 0);
+    tmp.setEnd(container, offset);
+    return tmp.toString().length;
+  }
+
+  function handlePkDragSelection(pkTextEl, range) {
+    var pkId = pkTextEl.dataset.gjPkText;
+    var meta = pkMap.get(pkId);
+    if (!meta) return;
+    var st = state.pk[pkId];
+    // Allow drag-select on ungraded items OR after clicking "✓ 正确" on a false sentence (unrevealed)
+    var canSelect = !st || (st.mode === 'graded' && st.status !== 'ok' && st.userJudge === 'ok' && !st.revealed);
+    if (!canSelect) return;
+    if (!pkTextEl.contains(range.startContainer) || !pkTextEl.contains(range.endContainer)) return;
+
+    var text = getPkText(meta.item);
+    var rawStart = getOffsetWithinElement(pkTextEl, range.startContainer, range.startOffset);
+    var rawEnd = getOffsetWithinElement(pkTextEl, range.endContainer, range.endOffset);
+    var start = Math.max(0, rawStart);
+    var end = Math.min(text.length, rawEnd);
+    while (start < end && /\s/.test(text[start])) start++;
+    while (end > start && /\s/.test(text[end - 1])) end--;
+    if (end <= start) return;
+
+    var orig = text.slice(start, end);
+    if (!orig.trim()) return;
+
+    closeAllPopovers();
+    activePkSel = { pkId: pkId, start: start, end: end, orig: orig };
+    if (pkPopTarget) pkPopTarget.textContent = orig;
+    if (pkPopInput) pkPopInput.value = '';
+    if (pkPopover) positionPopover(pkPopover, range.getBoundingClientRect());
+    if (pkPopInput) setTimeout(function () { pkPopInput.focus(); }, 15);
+  }
+
+  function applyPkPopoverEdit() {
+    if (!activePkSel) return;
+    var replaceVal = pkPopInput ? pkPopInput.value.trim() : '';
+    if (!replaceVal) {
+      if (pkPopInput) pkPopInput.focus();
+      return;
+    }
+    var pkId = activePkSel.pkId;
+    var selStart = activePkSel.start;
+    var selEnd = activePkSel.end;
+    var orig = activePkSel.orig;
+    var meta = pkMap.get(pkId);
+    closePkPopover();
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+    if (!meta) return;
+
+    var item = meta.item;
+    if (isPkItemCorrect(item)) {
+      state.pk[pkId] = {
+        mode: 'graded',
+        status: 'bad',
+        edit: { start: selStart, end: selEnd, orig: orig, replace: replaceVal },
+      };
+      saveState();
+      rerenderPk(pkId);
+      return;
+    }
+
+    var evalRes = evaluatePkSelectionEdit(item, selStart, selEnd, replaceVal);
+    state.pk[pkId] = {
+      mode: 'graded',
+      status: evalRes.ok ? 'ok' : 'bad',
+      edit: { start: selStart, end: selEnd, orig: orig, replace: replaceVal },
+      hitWrong: evalRes.hitWrong,
+    };
+    saveState();
+    rerenderPk(pkId);
+  }
+
+  function handleBlankEditDragSelection(slotEl, range) {
+    var slotKey = slotEl.dataset.gjBeSlot;
+    var meta = slotMap.get(slotKey);
+    if (!meta || !editingBlankUnits.has(meta.unitId)) return;
+    if (!slotEl.contains(range.startContainer) || !slotEl.contains(range.endContainer)) {
+      showToast('自定义挖空不能跨越多个段落或表格单元格');
+      try { window.getSelection().removeAllRanges(); } catch (e) {}
+      return;
+    }
+
+    var rawStart = getOffsetWithinElement(slotEl, range.startContainer, range.startOffset);
+    var rawEnd = getOffsetWithinElement(slotEl, range.endContainer, range.endOffset);
+    try { window.getSelection().removeAllRanges(); } catch (e) {}
+
+    if (rawEnd <= rawStart) return;
+    var start = Math.max(0, rawStart);
+    var end = Math.min(meta.plainText.length, rawEnd);
+    while (start < end && /\s/.test(meta.plainText[start])) start++;
+    while (end > start && /\s/.test(meta.plainText[end - 1])) end--;
+    if (end <= start) return;
+
+    var phrase = meta.plainText.slice(start, end);
+    if (phrase.length > 24) {
+      showToast('单次自定义挖空限制 1–24 字');
+      return;
+    }
+    if (/^[\s，。、；：！？“”‘’"'（）()【】《》—·…\-.,;:!?]+$/.test(phrase)) {
+      showToast('不能只把标点符号设为挖空');
+      return;
+    }
+
+    var activeBlanks = getSlotActiveBlanks(slotKey);
+    if (activeBlanks.some(function (ab) { return ab.start < end && ab.end > start; })) {
+      showToast('所选范围与现有挖空重叠，请先点 × 取消原挖空');
+      return;
+    }
+
+    // Smart restore: if selection exactly matches a disabled original blank, restore it cleanly
+    var exactDisabledOrig = meta.origBlanks.find(function (ob) {
+      return isOrigBlankDisabled(ob.id) && ob.start === start && ob.end === end;
+    });
+    if (exactDisabledOrig) {
+      delete blankOverrides.disabled[exactDisabledOrig.id];
+      onBlankOverridesMutated(meta.unitId, meta.blockId);
+      return;
+    }
+
+    if (!blankOverrides.added) blankOverrides.added = {};
+    var list = (blankOverrides.added[slotKey] || []).slice();
+    var id = 'gj-cb-' + slotKey + '-' + start + '-' + end;
+    list.push({ id: id, start: start, end: end, answer: phrase });
+    list.sort(function (a, b) { return a.start - b.start; });
+    blankOverrides.added[slotKey] = list;
+    onBlankOverridesMutated(meta.unitId, meta.blockId);
+  }
+
+  function handleContentSelection() {
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     var range = sel.getRangeAt(0);
@@ -1571,22 +2521,41 @@
       ? range.commonAncestorContainer
       : range.commonAncestorContainer.parentElement;
     if (!anchorEl) return;
-    if (anchorEl.closest('input, textarea, button, .gj-hl-popover')) return;
+    if (anchorEl.closest('input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-be-btn')) return;
 
+    // 1. 排坑手册 drag-select replacement (strictly isolated from highlight popover!)
+    var pkTextEl = anchorEl.closest('.gj-pk-text[data-gj-pk-text]');
+    if (pkTextEl) {
+      handlePkDragSelection(pkTextEl, range);
+      return;
+    }
+    if (anchorEl.closest('.gj-pk-card, .gj-sub-pk')) return;
+
+    // 2. 调挖空 mode drag-select to add custom blank (strictly isolated from highlight popover!)
+    var beSlotEl = anchorEl.closest('.gj-be-slot[data-gj-be-slot]');
+    if (beSlotEl) {
+      handleBlankEditDragSelection(beSlotEl, range);
+      return;
+    }
+
+    // 3. 消化清单 highlight popover (paused when unit is in 调挖空 mode)
     var blockEl = anchorEl.closest('[data-gj-hl-block]');
     if (!blockEl) return;
     var blockId = blockEl.dataset.gjHlBlock;
+    var entry = blockMap.get(blockId);
+    if (!entry) return;
+    if (editingBlankUnits.has(entry.unitId)) return;
+
     var rawText = sel.toString().replace(/\s+/g, ' ').trim();
     if (!rawText || rawText.length > 120) return;
 
-    var entry = blockMap.get(blockId);
-    if (!entry) return;
     // Verify the exact text (or trimmed selection) can be matched in restoredText
     var quote = entry.parsed.restoredText.indexOf(rawText) !== -1
       ? rawText
       : sel.toString().trim();
     if (!quote || entry.parsed.restoredText.indexOf(quote) === -1) return;
 
+    closePkPopover();
     pendingHl = { blockId: blockId, quote: quote };
     if (hlPopQuote) hlPopQuote.textContent = quote;
     positionPopover(hlPopover, range.getBoundingClientRect());
@@ -1620,6 +2589,10 @@
     if (!openUnits.has(entry.unitId)) {
       openUnits.add(entry.unitId);
       renderUnitView();
+    } else if (editingBlankUnits.has(entry.unitId)) {
+      editingBlankUnits.delete(entry.unitId);
+      if (overridesDirty) saveBlankOverrides(true);
+      rerenderUnitXh(entry.unitId);
     }
 
     var prevBlockId = flashTarget ? flashTarget.blockId : null;
@@ -1662,7 +2635,11 @@
       activeView = v;
       state.ui.view = v;
       saveState(true);
-      closeHlPopover();
+      closeAllPopovers();
+      if (editingBlankUnits.size > 0) {
+        editingBlankUnits.clear();
+        if (overridesDirty) saveBlankOverrides(true);
+      }
       renderMain();
     });
   }
@@ -1677,6 +2654,10 @@
       }
       if (e.target.closest('#gjCollapseAllUnits')) {
         openUnits.clear();
+        if (editingBlankUnits.size > 0) {
+          editingBlankUnits.clear();
+          if (overridesDirty) saveBlankOverrides(true);
+        }
         renderUnitView();
         return;
       }
@@ -1721,7 +2702,7 @@
       state.ui = preservedUi;
       multiDrafts.clear();
       mcqPeekExp.clear();
-      openPkItems.clear();
+      closeAllPopovers();
       saveState();
       renderMain();
       showToast('已重置作答进度（已保留重点高亮）');
@@ -1739,14 +2720,33 @@
   }
   if (hlPopClose) hlPopClose.addEventListener('click', closeHlPopover);
 
+  // Paikeng replacement popover events
+  if (pkPopSubmit) pkPopSubmit.addEventListener('click', applyPkPopoverEdit);
+  if (pkPopClose) pkPopClose.addEventListener('click', closePkPopover);
+  if (pkPopInput) {
+    pkPopInput.addEventListener('compositionstart', function () { isComposing = true; });
+    pkPopInput.addEventListener('compositionend', function () { isComposing = false; });
+    pkPopInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        applyPkPopoverEdit();
+      } else if (e.key === 'Escape') {
+        closePkPopover();
+      }
+    });
+  }
+
   document.addEventListener('mousedown', function (e) {
     if (hlPopover && hlPopover.classList.contains('show')) {
       if (!hlPopover.contains(e.target)) closeHlPopover();
     }
+    if (pkPopover && pkPopover.classList.contains('show')) {
+      if (!pkPopover.contains(e.target) && !e.target.closest('.gj-pk-text')) closePkPopover();
+    }
   });
   document.addEventListener('keydown', function (e) {
-    if (e.key === 'Escape' && hlPopover && hlPopover.classList.contains('show')) {
-      closeHlPopover();
+    if (e.key === 'Escape') {
+      closeAllPopovers();
     }
   });
 
@@ -1754,11 +2754,13 @@
   contentRoot.addEventListener('compositionstart', function () { isComposing = true; });
   contentRoot.addEventListener('compositionend', function () { isComposing = false; });
 
-  contentRoot.addEventListener('mouseup', function () {
-    setTimeout(handleSelectionForHighlight, 10);
+  contentRoot.addEventListener('mouseup', function (e) {
+    if (e.target && e.target.closest('button, input, textarea')) return;
+    setTimeout(handleContentSelection, 10);
   });
-  contentRoot.addEventListener('touchend', function () {
-    setTimeout(handleSelectionForHighlight, 120);
+  contentRoot.addEventListener('touchend', function (e) {
+    if (e.target && e.target.closest('button, input, textarea')) return;
+    setTimeout(handleContentSelection, 120);
   });
 
   contentRoot.addEventListener('input', function (e) {
@@ -1812,6 +2814,105 @@
       return;
     }
 
+    // Blank Edit Mode controls (调挖空 / 恢复默认 / 取消原空 / 恢复原空 / 删除自定义空)
+    var editBlanksBtn = e.target.closest('[data-gj-unit-edit-blanks]');
+    if (editBlanksBtn) {
+      var editUid = editBlanksBtn.dataset.gjUnitEditBlanks;
+      closeAllPopovers();
+      if (editingBlankUnits.has(editUid)) {
+        editingBlankUnits.delete(editUid);
+        rerenderUnitXh(editUid);
+        if (overridesDirty) saveBlankOverrides(true);
+      } else {
+        editingBlankUnits.add(editUid);
+        rerenderUnitXh(editUid);
+      }
+      return;
+    }
+
+    var resetOverridesBtn = e.target.closest('[data-gj-unit-reset-overrides]');
+    if (resetOverridesBtn) {
+      var resetUid = resetOverridesBtn.dataset.gjUnitResetOverrides;
+      if (!unitHasBlankOverrides(resetUid)) return;
+      if (!confirm('确定恢复本单元的默认挖空设置吗？')) return;
+      var origIds = unitOrigBlanksMap.get(resetUid) || [];
+      for (var oi = 0; oi < origIds.length; oi++) {
+        if (blankOverrides.disabled) delete blankOverrides.disabled[origIds[oi]];
+      }
+      var slotKeys = unitSlotKeysMap.get(resetUid) || [];
+      var removedState = false;
+      for (var si = 0; si < slotKeys.length; si++) {
+        var sk = slotKeys[si];
+        var oldAdded = blankOverrides.added && blankOverrides.added[sk];
+        if (Array.isArray(oldAdded)) {
+          for (var ai = 0; ai < oldAdded.length; ai++) {
+            if (oldAdded[ai] && state.blanks[oldAdded[ai].id]) {
+              delete state.blanks[oldAdded[ai].id];
+              removedState = true;
+            }
+          }
+          delete blankOverrides.added[sk];
+        }
+      }
+      if (removedState) saveState();
+      onBlankOverridesMutated(resetUid, null);
+      showToast('已恢复本单元默认挖空');
+      return;
+    }
+
+    var beDisableBtn = e.target.closest('[data-gj-be-disable]');
+    if (beDisableBtn) {
+      var disBid = beDisableBtn.dataset.gjBeDisable;
+      var origInfoDis = origBlankMap.get(disBid);
+      if (origInfoDis) {
+        if (!blankOverrides.disabled) blankOverrides.disabled = {};
+        blankOverrides.disabled[disBid] = true;
+        onBlankOverridesMutated(origInfoDis.unitId, origInfoDis.blockId);
+      }
+      return;
+    }
+
+    var beRestoreBtn = e.target.closest('[data-gj-be-restore]');
+    if (beRestoreBtn) {
+      var resBid = beRestoreBtn.dataset.gjBeRestore;
+      var origInfoRes = origBlankMap.get(resBid);
+      if (origInfoRes) {
+        if (blankOverrides.disabled) delete blankOverrides.disabled[resBid];
+        var addedForSlot = blankOverrides.added && blankOverrides.added[origInfoRes.slotKey];
+        if (Array.isArray(addedForSlot) && addedForSlot.length > 0) {
+          var keptRes = addedForSlot.filter(function (it) {
+            var overlap = it.start < origInfoRes.end && it.end > origInfoRes.start;
+            if (overlap && state.blanks[it.id]) delete state.blanks[it.id];
+            return !overlap;
+          });
+          if (keptRes.length > 0) blankOverrides.added[origInfoRes.slotKey] = keptRes;
+          else delete blankOverrides.added[origInfoRes.slotKey];
+        }
+        onBlankOverridesMutated(origInfoRes.unitId, origInfoRes.blockId);
+      }
+      return;
+    }
+
+    var beRemoveBtn = e.target.closest('[data-gj-be-remove]');
+    if (beRemoveBtn) {
+      var rmParts = beRemoveBtn.dataset.gjBeRemove.split('|');
+      var rmSlotKey = rmParts[0];
+      var rmCbid = rmParts[1];
+      var rmMeta = slotMap.get(rmSlotKey);
+      var rmList = blankOverrides.added && blankOverrides.added[rmSlotKey];
+      if (rmMeta && Array.isArray(rmList)) {
+        var keptRm = rmList.filter(function (it) { return it.id !== rmCbid; });
+        if (keptRm.length > 0) blankOverrides.added[rmSlotKey] = keptRm;
+        else delete blankOverrides.added[rmSlotKey];
+        if (state.blanks[rmCbid]) {
+          delete state.blanks[rmCbid];
+          saveState();
+        }
+        onBlankOverridesMutated(rmMeta.unitId, rmMeta.blockId);
+      }
+      return;
+    }
+
     // Remove highlight on click
     var rmHl = e.target.closest('[data-gj-rm-hl]');
     if (rmHl) {
@@ -1819,6 +2920,8 @@
       if (sel && !sel.isCollapsed) return;
       var parts = rmHl.dataset.gjRmHl.split('|');
       var bid = parts[0];
+      var hlEntry = blockMap.get(bid);
+      if (hlEntry && editingBlankUnits.has(hlEntry.unitId)) return;
       var idx = parseInt(parts[1], 10);
       if (Array.isArray(state.hl[bid]) && idx >= 0 && idx < state.hl[bid].length) {
         state.hl[bid].splice(idx, 1);
@@ -1835,6 +2938,10 @@
       var uid = unitToggle.dataset.gjUnitToggle;
       if (openUnits.has(uid)) {
         openUnits.delete(uid);
+        if (editingBlankUnits.has(uid)) {
+          editingBlankUnits.delete(uid);
+          if (overridesDirty) saveBlankOverrides(true);
+        }
       } else {
         openUnits.add(uid);
         if (uid !== '__orphan__') {
@@ -1922,32 +3029,59 @@
       return;
     }
 
-    // Paikeng interactions
-    var pkOpenBtn = e.target.closest('[data-gj-pk-open]');
-    if (pkOpenBtn) {
-      var pkIdOpen = pkOpenBtn.dataset.gjPkOpen;
-      openPkItems.add(pkIdOpen);
-      rerenderPk(pkIdOpen);
+    // Paikeng interactions (✓ 正确 / 查看纠错 / 算我对 / 重做)
+    var pkJudgeOkBtn = e.target.closest('[data-gj-pk-judge-ok]');
+    if (pkJudgeOkBtn) {
+      var pkIdOk = pkJudgeOkBtn.dataset.gjPkJudgeOk;
+      var pkMetaOk = pkMap.get(pkIdOk);
+      if (!pkMetaOk) return;
+      closePkPopover();
+      var isCorrOk = isPkItemCorrect(pkMetaOk.item);
+      state.pk[pkIdOk] = {
+        mode: 'graded',
+        status: isCorrOk ? 'ok' : 'bad',
+        userJudge: 'ok',
+        revealed: false,
+      };
+      saveState();
+      rerenderPk(pkIdOk);
       return;
     }
 
-    var pkGradeBtn = e.target.closest('[data-gj-pk-grade]');
-    if (pkGradeBtn) {
-      var gp = pkGradeBtn.dataset.gjPkGrade.split('|');
-      var pkIdGrade = gp[0];
-      var status = gp[1] === 'ok' ? 'ok' : 'bad';
-      state.pk[pkIdGrade] = { mode: 'graded', status: status };
-      openPkItems.delete(pkIdGrade);
+    var pkRevealBtn = e.target.closest('[data-gj-pk-reveal]');
+    if (pkRevealBtn) {
+      var pkIdRev = pkRevealBtn.dataset.gjPkReveal;
+      closePkPopover();
+      var prevPk = state.pk[pkIdRev];
+      state.pk[pkIdRev] = Object.assign({}, prevPk || {}, {
+        mode: 'graded',
+        status: 'bad',
+        revealed: true,
+      });
       saveState();
-      rerenderPk(pkIdGrade);
+      rerenderPk(pkIdRev);
+      return;
+    }
+
+    var pkForceOkBtn = e.target.closest('[data-gj-pk-force-ok]');
+    if (pkForceOkBtn) {
+      var pkIdForce = pkForceOkBtn.dataset.gjPkForceOk;
+      var prevForce = state.pk[pkIdForce];
+      if (prevForce) {
+        prevForce.mode = 'graded';
+        prevForce.status = 'ok';
+        prevForce.forcedOk = true;
+        saveState();
+        rerenderPk(pkIdForce);
+      }
       return;
     }
 
     var pkResetBtn = e.target.closest('[data-gj-pk-reset]');
     if (pkResetBtn) {
       var pkIdReset = pkResetBtn.dataset.gjPkReset;
+      closePkPopover();
       delete state.pk[pkIdReset];
-      openPkItems.delete(pkIdReset);
       saveState();
       rerenderPk(pkIdReset);
       return;
@@ -2068,25 +3202,59 @@
     authArea.addEventListener('click', function (e) {
       if (e.target.closest('#btnLogout')) {
         flushCloudSync(true);
+        flushBlankOverridesSync(true);
       }
     }, true);
   }
 
-  async function hydrateUserState(user, skipSectionSwitch) {
+  async function syncBlankOverridesAfterAuth(user, preloadedServerOverrides) {
+    var seq = authSeq;
+    var server = preloadedServerOverrides !== undefined
+      ? preloadedServerOverrides : await fetchBlankOverridesFromServer();
+    if (seq !== authSeq) return;
+    var local = loadOverridesLocalCache();
+    blankOverrides = local;
+    overridesReady = !!server;
+    overridesSyncStatus = 'local';
+    if (server) {
+      var pending = false;
+      var base = emptyBlankOverrides();
+      try {
+        pending = !!localStorage.getItem(BLANK_OVERRIDES_PENDING_KEY);
+        base = normalizeBlankOverridesObj(JSON.parse(localStorage.getItem(BLANK_BASE_KEY)));
+      } catch (e) {}
+      blankOverrides = pending ? reconcileOverrides(server, local, base) : server;
+      try { localStorage.setItem(BLANK_BASE_KEY, JSON.stringify(server)); } catch (e) {}
+      saveOverridesLocalCache(blankOverrides);
+      if (JSON.stringify(blankOverrides) !== JSON.stringify(server)) {
+        if (user) saveBlankOverrides(true);
+      } else {
+        try { localStorage.removeItem(BLANK_OVERRIDES_PENDING_KEY); } catch (e) {}
+        if (user) overridesSyncStatus = 'ok';
+      }
+    }
+    rebuildActiveBlanks();
+  }
+
+  async function hydrateUserState(user, skipSectionSwitch, preloadedServerOverrides) {
     var seq = ++authSeq;
+    overridesReady = overridesDirty = overridesSaving = false;
+    clearTimeout(overridesSaveTimer);
     currentUser = user;
     cloudReady = false;
     multiDrafts.clear();
     mcqPeekExp.clear();
     stmtFlags.clear();
-    openPkItems.clear();
-    closeHlPopover();
+    editingBlankUnits.clear();
+    closeAllPopovers();
     syncDirty = false;
     clearTimeout(syncTimer);
 
     if (!user) {
       state = loadLocalState(GUEST_KEY);
       activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
+      await syncBlankOverridesAfterAuth(null, preloadedServerOverrides);
+      if (seq !== authSeq) return;
       updateGlobalStats();
       await selectSection(state.ui.section, false);
       return;
@@ -2096,13 +3264,22 @@
     var localUserState = loadLocalState(getActiveStorageKey(), true);
     var serverState = null;
 
-    if (window.ZZApi) {
-      var res = await window.ZZApi.getModuleState(MODULE_ID);
-      if (seq !== authSeq) return;
-      if (res && res.ok && res.data && res.data.state && typeof res.data.state === 'object') {
-        serverState = res.data.state;
-      }
+    var statePromise = window.ZZApi ? window.ZZApi.getModuleState(MODULE_ID) : Promise.resolve(null);
+    var ovPromise = preloadedServerOverrides !== undefined
+      ? Promise.resolve(preloadedServerOverrides)
+      : fetchBlankOverridesFromServer();
+
+    var fetched = await Promise.all([statePromise, ovPromise]);
+    if (seq !== authSeq) return;
+
+    var res = fetched[0];
+    var serverOv = fetched[1];
+    if (res && res.ok && res.data && res.data.state && typeof res.data.state === 'object') {
+      serverState = res.data.state;
     }
+
+    await syncBlankOverridesAfterAuth(user, serverOv);
+    if (seq !== authSeq) return;
 
     var baseUserState = serverState || localUserState;
     // Recover unsent local records without replacing conflicting account keys.
@@ -2158,18 +3335,20 @@
       });
     }
 
-    // Fetch manifest + check session in parallel
+    // Fetch manifest + check session + blank-overrides in parallel
     var manifestPromise = fetch(MANIFEST_URL, { credentials: 'same-origin' })
       .then(function (r) {
         if (!r.ok) throw new Error('清单加载失败（HTTP ' + r.status + '）');
         return r.json();
       });
     var mePromise = window.ZZAuth ? window.ZZAuth.me().catch(function () { return { user: null }; }) : Promise.resolve({ user: null });
+    var overridesPromise = fetchBlankOverridesFromServer().catch(function () { return null; });
 
     try {
-      var results = await Promise.all([manifestPromise, mePromise]);
+      var results = await Promise.all([manifestPromise, mePromise, overridesPromise]);
       manifest = results[0];
       var meRes = results[1];
+      var initialServerOv = results[2];
 
       if (!manifest || !Array.isArray(manifest.sections) || manifest.sections.length === 0) {
         throw new Error('manifest.json 缺少有效的 sections 列表');
@@ -2177,8 +3356,9 @@
 
       if (meRes && meRes.user) {
         if (authUI) authUI.setUser(meRes.user);
-        await hydrateUserState(meRes.user, true);
+        await hydrateUserState(meRes.user, true, initialServerOv);
       } else {
+        await syncBlankOverridesAfterAuth(null, initialServerOv);
         updateGlobalStats();
       }
 

@@ -77,6 +77,10 @@ async function api(target, method = 'GET', body, status = 200) {
 const gongjiPath = '/api/modules/gongji/state';
 let savedGongji;
 
+const gjOverrides = '/api/modules/gongji/blank-overrides';
+const zzOverrides = '/api/modules/zhengzhi/blank-overrides';
+let savedOverrides, savedPoliticalOverrides;
+
 async function gongjiRoutes() {
   const { modules } = await api('/api/modules');
   const meta = modules.find(m => m.id === 'gongji');
@@ -95,11 +99,24 @@ async function gongjiRoutes() {
     assert.equal(section.sectionId, id);
     assert.equal(section.mcqs.length, stats.mcqs);
   }
+  await api(gjOverrides, 'PUT', { overrides: {} }, 401);
+  assert.equal((await api(gjOverrides)).updatedAt, 0);
   for (const method of ['GET', 'PUT']) await api(gongjiPath, method, { state: {} }, 401);
   console.log('[PASS] Gongji routes, seven sections, public metadata and authorization');
 }
 
 async function gongjiState(db) {
+  savedPoliticalOverrides = await api(zzOverrides);
+  assert.equal((await api(gjOverrides)).updatedAt, 0);
+  await api(gjOverrides, 'PUT', { overrides: [] }, 400);
+  await api(gjOverrides, 'PUT', { overrides: { data: '界'.repeat(175000) } }, 413);
+  const overrides = { v: 1, disabled: { 'gj-fl-u01-b01-k01': true },
+    added: { 'gj-fl-u01-b01': [{ id: 'gj-cb-gj-fl-u01-b01-0-3', start: 0, end: 3, answer: '自然人' }] } };
+  const result = await api(gjOverrides, 'PUT', { overrides });
+  assert(result.ok && result.updatedAt > 0 && result.updatedBy);
+  savedOverrides = await api(gjOverrides);
+  assert.deepEqual(savedOverrides, { overrides, updatedAt: result.updatedAt, updatedBy: result.updatedBy });
+  assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);
   const before = await api(statePath);
   // Legacy /api/state accepts only PUT. Inspect its backing row and /api/me.
   const readLegacy = db.prepare('SELECT * FROM user_states ORDER BY user_id');
@@ -323,6 +340,9 @@ try {
   });
   await withServer(root, tmp, async () => {
     assert.deepEqual(await api(gongjiPath), savedGongji);
+    assert.deepEqual(await api(gjOverrides), savedOverrides);
+    assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);
+    console.log('[PASS] Isolated Gongji and Zhengzhi blank overrides survive restart');
     console.log('[PASS] Gongji state survives server restart');
   });
   await fixtures(tmp);
