@@ -1,0 +1,105 @@
+{
+  "schemaVersion": 1,
+  "moduleId": "gongji",
+  "placeholder": false,
+  "sections": [
+    {
+      "id": "falv",
+      "title": "法律",
+      "file": "falv.json",
+      "bookRef": "讲义 P1-19",
+      "stats": {
+        "units": 14,
+        "blocks": 87,
+        "blanks": 209,
+        "paikeng": 53,
+        "mcqs": 52
+      }
+    },
+    {
+      "id": "makesi",
+      "title": "马哲",
+      "file": "makesi.json",
+      "bookRef": "讲义 P20-26",
+      "stats": {
+        "units": 6,
+        "blocks": 27,
+        "blanks": 93,
+        "paikeng": 36,
+        "mcqs": 50
+      }
+    },
+    {
+      "id": "zhengzhi",
+      "title": "政治理论",
+      "file": "zhengzhi.json",
+      "bookRef": "讲义 P27-35",
+      "stats": {
+        "units": 7,
+        "blocks": 24,
+        "blanks": 110,
+        "paikeng": 24,
+        "mcqs": 52
+      }
+    },
+    {
+      "id": "wenshi",
+      "title": "文史",
+      "file": "wenshi.json",
+      "bookRef": "讲义 P36-61",
+      "stats": {
+        "units": 14,
+        "blocks": 61,
+        "blanks": 321,
+        "paikeng": 59,
+        "mcqs": 97
+      }
+    },
+    {
+      "id": "shengqing",
+      "title": "省情地理",
+      "file": "shengqing.json",
+      "bookRef": "讲义 P62-69",
+      "stats": {
+        "units": 8,
+        "blocks": 23,
+        "blanks": 79,
+        "paikeng": 30,
+        "mcqs": 67
+      }
+    },
+    {
+      "id": "jingji",
+      "title": "经济",
+      "file": "jingji.json",
+      "bookRef": "讲义 P70-74",
+      "stats": {
+        "units": 5,
+        "blocks": 17,
+        "blanks": 44,
+        "paikeng": 19,
+        "mcqs": 28
+      }
+    },
+    {
+      "id": "gongwen",
+      "title": "公文",
+      "file": "gongwen.json",
+      "bookRef": "讲义 P74-76",
+      "stats": {
+        "units": 3,
+        "blocks": 8,
+        "blanks": 23,
+        "paikeng": 14,
+        "mcqs": 24
+      }
+    }
+  ],
+  "totals": {
+    "units": 57,
+    "blocks": 247,
+    "blanks": 879,
+    "paikeng": 235,
+    "mcqs": 370
+  }
+}

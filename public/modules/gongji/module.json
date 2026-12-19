@@ -1,0 +1,31 @@
+{
+  "id": "gongji",
+  "route": "/gongji",
+  "title": "公共基础知识",
+  "subtitle": "消化清单 · 排坑手册 · 专项刷题",
+  "icon": "公",
+  "order": 20,
+  "enabled": true,
+  "entry": "index.html",
+  "data": {
+    "manifest": "/data/gongji/manifest.json"
+  },
+  "stats": [
+    {
+      "key": "blanks",
+      "label": "挖空",
+      "total": 879
+    },
+    {
+      "key": "pk",
+      "label": "排坑",
+      "total": 235
+    },
+    {
+      "key": "mcqs",
+      "label": "选择题",
+      "total": 370
+    }
+  ],
+  "placeholder": false
+}

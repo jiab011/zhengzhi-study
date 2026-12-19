@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { once } from 'node:events';
@@ -71,6 +72,72 @@ async function api(target, method = 'GET', body, status = 200) {
     cookie = session.split(';')[0];
   }
   return JSON.parse(result.bytes);
+}
+
+const gongjiPath = '/api/modules/gongji/state';
+let savedGongji;
+
+async function gongjiRoutes() {
+  const { modules } = await api('/api/modules');
+  const meta = modules.find(m => m.id === 'gongji');
+  const expected = JSON.parse(fs.readFileSync(path.join(root, 'public/modules/gongji/module.json')));
+  const { subtitle, icon, stats } = expected;
+  assert.deepEqual(meta, { id: 'gongji', route: '/gongji', title: '公共基础知识', order: 20, subtitle, icon, stats });
+  const previous = modules.findIndex(m => m.id === 'zhengzhi');
+  assert(previous >= 0 && previous < modules.indexOf(meta));
+  assert.match((await request('/gongji')).bytes.toString(), /gjSectionTabs/);
+  await request('/modules/gongji/module.json', 404);
+  const manifest = await api('/data/gongji/manifest.json');
+  assert.deepEqual(manifest.sections.map(s => s.id),
+    ['falv', 'makesi', 'zhengzhi', 'wenshi', 'shengqing', 'jingji', 'gongwen']);
+  for (const { id, file, stats } of manifest.sections) {
+    const section = await api('/data/gongji/' + file);
+    assert.equal(section.sectionId, id);
+    assert.equal(section.mcqs.length, stats.mcqs);
+  }
+  for (const method of ['GET', 'PUT']) await api(gongjiPath, method, { state: {} }, 401);
+  console.log('[PASS] Gongji routes, seven sections, public metadata and authorization');
+}
+
+async function gongjiState(db) {
+  const before = await api(statePath);
+  // Legacy /api/state accepts only PUT. Inspect its backing row and /api/me.
+  const readLegacy = db.prepare('SELECT * FROM user_states ORDER BY user_id');
+  const legacy = readLegacy.all();
+  const me = await api('/api/me');
+  assert.deepEqual(me.state, before.state);
+  assert.deepEqual(await api(gongjiPath), { state: {}, updatedAt: 0 });
+  const state = {
+    v: 1,
+    blanks: { 'gj-fl-u01-b01-k01': { graded: true, ok: true, val: '出生时' },
+      'gj-fl-u01-b01-k02': { revealed: true } },
+    pk: { 'gj-fl-pk01': { mode: 'graded', status: 'ok' }, 'gj-fl-pk02': { mode: 'graded', status: 'bad' } },
+    mcqs: { 'gj-q-bs-001': { picked: 'A', ok: true }, 'gj-q-bs-004': { picked: 'A', ok: false } },
+    hl: { 'gj-fl-u01-b01': [{ q: '自然人', c: 1, t: 123 }] },
+    ui: { section: 'falv', view: 'unit', unitId: 'gj-fl-u01' },
+  };
+  const { ok, updatedAt } = await api(gongjiPath, 'PUT', { state });
+  assert(ok && updatedAt > 0);
+  savedGongji = await api(gongjiPath);
+  assert.deepEqual(savedGongji, { state, updatedAt });
+  assert.deepEqual(await api(statePath), before);
+  assert.deepEqual(await api('/api/me'), me);
+  assert.deepEqual(readLegacy.all(), legacy);
+  const window = {};
+  vm.runInNewContext((await request('/modules/gongji/progress.js')).bytes.toString(), { window });
+  const meta = (await api('/api/modules')).modules.find(m => m.id === 'gongji');
+  const { blanks, paikeng, mcqs } = (await api('/data/gongji/manifest.json')).totals;
+  for (const metadata of [undefined, meta]) {
+    assert.deepEqual(structuredClone(window.ZZModuleProgress.gongji(savedGongji.state, metadata)), {
+      done: 3, total: blanks + paikeng + mcqs,
+      parts: [
+        { key: 'blanks', label: '挖空', done: 1, total: blanks },
+        { key: 'pk', label: '排坑', done: 1, total: paikeng },
+        { key: 'mcqs', label: '选择题', done: 1, total: mcqs },
+      ],
+    });
+  }
+  console.log('[PASS] Gongji state isolation and three progress dimensions');
 }
 
 async function routes() {
@@ -248,8 +315,15 @@ try {
   execFileSync(process.execPath, ['tools/verify-data.mjs'], { cwd: root, stdio: 'inherit' });
   await withServer(root, tmp, async () => {
     await routes();
+    await gongjiRoutes();
     const db = new DatabaseSync(path.join(tmp, 'study.db'));
     try { await accounts(db); } finally { db.close(); }
+    const snapshot = new DatabaseSync(path.join(tmp, 'study.db'), { readOnly: true });
+    try { await gongjiState(snapshot); } finally { snapshot.close(); }
+  });
+  await withServer(root, tmp, async () => {
+    assert.deepEqual(await api(gongjiPath), savedGongji);
+    console.log('[PASS] Gongji state survives server restart');
   });
   await fixtures(tmp);
   console.log('[e2e] ALL CHECKS PASSED');
