@@ -857,10 +857,13 @@ body.sidebar-collapsed .sidebar { display: none; }
   white-space: nowrap;
   transition: all 0.12s;
 }
-.pk-btn:hover { background: var(--surface-tint); color: var(--ink); border-color: var(--border-strong); }
-.pk-btn.btn-right:hover { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
-.pk-btn.btn-right.chosen-ok { background: var(--green); color: #fff; border-color: var(--green); }
-.pk-btn.btn-right.chosen-err { background: var(--red); color: #fff; border-color: var(--red); }
+.pk-btn:hover:not(:disabled) { background: var(--surface-tint); color: var(--ink); border-color: var(--border-strong); }
+.pk-btn.btn-wrong:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+.pk-btn.btn-wrong.chosen-ok { background: var(--green); color: #fff; border-color: var(--green); cursor: default; }
+.pk-btn.btn-wrong.chosen-err { background: var(--red); color: #fff; border-color: var(--red); cursor: default; }
+.pk-btn.btn-right:hover:not(:disabled) { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
+.pk-btn.btn-right.chosen-ok { background: var(--green); color: #fff; border-color: var(--green); cursor: default; }
+.pk-btn.btn-right.chosen-err { background: var(--red); color: #fff; border-color: var(--red); cursor: default; }
 .pk-btn.btn-check { background: var(--amber); color: #fff; border-color: var(--amber); }
 .pk-btn.btn-check:hover { filter: brightness(0.92); }
 

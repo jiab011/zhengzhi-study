@@ -768,7 +768,9 @@
 
       let btnsHtml = '';
       if (st.mode === 'graded') {
-        if (st.userJudge === 'ok') {
+        if (st.judged === 'wrong') {
+          btnsHtml += '<button class="pk-btn btn-wrong ' + (st.status === 'ok' ? 'chosen-ok' : 'chosen-err') + '" disabled>✗ 错误</button>';
+        } else if (st.userJudge === 'ok') {
           btnsHtml += '<button class="pk-btn btn-right ' + (st.status === 'ok' ? 'chosen-ok' : 'chosen-err') + '" disabled>✓ 正确</button>';
         }
         if (st.status === 'err' && !item.isCorrect && !st.revealed && st.edits && st.edits.length > 0 && st.hitTrap) {
@@ -780,6 +782,7 @@
           btnsHtml += '<button class="pk-btn btn-check" data-pk-submit="' + pkKey + '">核对</button>';
           btnsHtml += '<button class="pk-btn" data-pk-reset="' + pkKey + '">撤销</button>';
         } else {
+          btnsHtml += '<button class="pk-btn btn-wrong" data-pk-judge-err="' + pkKey + '">✗ 错误</button>';
           btnsHtml += '<button class="pk-btn btn-right" data-pk-judge-ok="' + pkKey + '">✓ 正确</button>';
         }
         btnsHtml += '<button class="pk-btn" data-pk-reveal="' + pkKey + '">看答案</button>';
@@ -794,13 +797,17 @@
         if (st.status === 'ok') {
           const msg = item.isCorrect
             ? '✓ 判断正确！该表述无误。'
-            : (item.isConceptual ? '✓ 抓住关键坑点！官方说明：' : '✓ 排坑成功！');
+            : (st.judged === 'wrong'
+              ? '✓ 判断正确！该表述有误。'
+              : (item.isConceptual ? '✓ 抓住关键坑点！官方说明：' : '✓ 排坑成功！'));
           fbHtml = '<div class="pk-feedback ok"><span>' + msg + '</span>' +
             '<span class="pk-official-ans">【' + esc(item.isCorrect ? '√' : item.ansRaw) + '】</span></div>';
         } else {
           let reason = '';
           if (st.revealed) {
             reason = item.isCorrect ? '该句表述正确，无陷阱：' : '官方标出坑点（见句中红线处）→ 正确应为：';
+          } else if (st.judged === 'wrong' && item.isCorrect) {
+            reason = '✗ 判断有误，该表述其实正确无误。';
           } else if (item.isCorrect) {
             reason = '✗ 该句其实表述完全正确，无需修改！';
           } else if (st.userJudge === 'ok') {
@@ -809,7 +816,7 @@
             reason = '✗ 修改有出入。官方标出坑点：' + item.spans.map(s => '「' + esc(s.text) + '」').join('、') + ' → 正确应为：';
           }
           fbHtml = '<div class="pk-feedback err"><span>' + reason + '</span>' +
-            '<span class="pk-official-ans">【' + esc(item.ansRaw) + '】</span></div>';
+            '<span class="pk-official-ans">【' + esc(item.isCorrect ? '√' : item.ansRaw) + '】</span></div>';
         }
       }
 
@@ -2216,6 +2223,21 @@
       }
 
       // 3. 排坑手册 item buttons
+      const pkErrBtn = e.target.closest('[data-pk-judge-err]');
+      if (pkErrBtn) {
+        const pkKey = pkErrBtn.dataset.pkJudgeErr;
+        const { item } = pkMap.get(pkKey);
+        closeAllPopovers();
+        state.pk[pkKey] = {
+          mode: 'graded',
+          status: item.isCorrect ? 'err' : 'ok',
+          judged: 'wrong',
+        };
+        saveState();
+        rerenderPkItem(pkKey);
+        return;
+      }
+
       const pkOkBtn = e.target.closest('[data-pk-judge-ok]');
       if (pkOkBtn) {
         const pkKey = pkOkBtn.dataset.pkJudgeOk;

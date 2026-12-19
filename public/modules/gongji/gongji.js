@@ -234,16 +234,137 @@
       .replace(/一致|一样|相同/g, '相同')
       .replace(/人民政府/g, '政府')
       .replace(/人民法院/g, '法院')
-      .replace(/人民检察院/g, '检察院');
+      .replace(/人民检察院/g, '检察院')
+      .replace(/(夏|商|周|秦|汉|晋|隋|唐|宋|元|明|清)朝/g, '$1代');
     return x;
+  }
+
+  function normStandaloneCnNum(str) {
+    if (!/^[零〇一二两三四五六七八九十半]+$/.test(str)) return str;
+    if (NUM_EQUIV[str]) return NUM_EQUIV[str];
+    var map = {
+      '零': 0, '〇': 0, '一': 1, '二': 2, '两': 2, '三': 3, '四': 4,
+      '五': 5, '六': 6, '七': 7, '八': 8, '九': 9,
+    };
+    var idx = str.indexOf('十');
+    if (idx !== -1) {
+      var tens = idx === 0 ? 1 : map[str.slice(0, idx)];
+      var ones = idx === str.length - 1 ? 0 : map[str.slice(idx + 1)];
+      if (tens != null && ones != null) return String(tens * 10 + ones);
+    }
+    return str;
   }
 
   function stripPkLeadWords(str) {
     return String(str || '')
       .trim()
-      .replace(/^(应改为|改为|改成|应为|应该是|应当是|须为|应是|必须|应当|应该|须|为|是)/, '')
+      .replace(/^(?:应改为|改为|改成|应为|应该是|应当是|须为|应是|必须|应当|应该|须|为|是)/, '')
       .replace(/[的了呢吧啊]+$/, '')
       .trim();
+  }
+
+  function stripPkBoundaryParticles(str) {
+    return String(str || '')
+      .trim()
+      .replace(/^(?:应改为|改为|改成|应为|应是|须为|属于)/, '')
+      .replace(/^[于为是的在自了着过指称属即]+/, '')
+      .replace(/[于为是的在自了着过指称属即呢吧啊]+$/, '')
+      .trim();
+  }
+
+  function pkLooseNorm(raw) {
+    var base = normStandaloneCnNum(pkSemNorm(raw));
+    if (!base) return '';
+    var stripped = pkSemNorm(stripPkBoundaryParticles(raw))
+      .replace(/^[于为是的在自了着过指称属即]+/, '')
+      .replace(/[于为是的在自了着过指称属即]+$/, '');
+    stripped = normStandaloneCnNum(stripped);
+    return stripped || base;
+  }
+
+  var PK_SINGLE_CORE_RE = /^[0-9零〇一二两三四五六七八九十半夏商周秦汉晋隋唐宋元明清民国东西南北中上下左右前后内外高低大小多寡增减升降正负公私单双无非未不否禁免减轻重甲乙丙丁子丑寅卯辰巳午未申酉戌亥]$/;
+  var PK_COMPOUND_SUFFIX_RE = /^[代朝国省市区县山河江海权罪法论观制型性度率期方人者点面线层级季岸都年日月天岁]/;
+
+  function computeCharLcsDiff(a, b) {
+    var s1 = String(a || '');
+    var s2 = String(b || '');
+    var n = s1.length;
+    var m = s2.length;
+    if (!n || !m || n * m > 20000) {
+      return {
+        aDiffs: s1 ? [{ start: 0, end: n, text: s1 }] : [],
+        bDiffs: s2 ? [{ start: 0, end: m, text: s2 }] : [],
+      };
+    }
+    var dp = new Array(n + 1);
+    for (var i = 0; i <= n; i++) dp[i] = new Uint16Array(m + 1);
+    for (var i2 = n - 1; i2 >= 0; i2--) {
+      for (var j2 = m - 1; j2 >= 0; j2--) {
+        if (s1[i2] === s2[j2]) {
+          dp[i2][j2] = dp[i2 + 1][j2 + 1] + 1;
+        } else {
+          dp[i2][j2] = dp[i2 + 1][j2] >= dp[i2][j2 + 1] ? dp[i2 + 1][j2] : dp[i2][j2 + 1];
+        }
+      }
+    }
+    var inA = new Uint8Array(n);
+    var inB = new Uint8Array(m);
+    var ia = 0, ib = 0;
+    while (ia < n && ib < m) {
+      if (s1[ia] === s2[ib]) {
+        inA[ia] = 1;
+        inB[ib] = 1;
+        ia++;
+        ib++;
+      } else if (dp[ia + 1][ib] >= dp[ia][ib + 1]) {
+        ia++;
+      } else {
+        ib++;
+      }
+    }
+    function collect(str, matched) {
+      var spans = [];
+      var idx = 0;
+      while (idx < str.length) {
+        if (matched[idx]) { idx++; continue; }
+        var st = idx;
+        while (idx < str.length && !matched[idx]) idx++;
+        spans.push({ start: st, end: idx, text: str.slice(st, idx) });
+      }
+      return spans;
+    }
+    return { aDiffs: collect(s1, inA), bDiffs: collect(s2, inB) };
+  }
+
+  function expandDiffSpanKeywords(str, span) {
+    var out = [];
+    var raw = str.slice(span.start, span.end);
+    if (raw) out.push(raw);
+    if (/\d/.test(raw)) {
+      var ns = span.start;
+      var ne = span.end;
+      while (ns > 0 && /[0-9.]/.test(str[ns - 1])) ns--;
+      while (ne < str.length && /[0-9.]/.test(str[ne])) ne++;
+      var numStr = str.slice(ns, ne);
+      if (numStr) out.push(numStr);
+      var tail = str.slice(ne).match(/^(?:周岁|岁|周年|年|个月|月|日|天|小时|时|分钟|分|秒|次|倍|项|条|款|级|档|届|大|人|名|元|万元|亿元|%|％|米|千米|公里|万|亿)/);
+      if (tail) out.push(numStr + tail[0]);
+    }
+    if (raw.length === 1) {
+      if (span.end < str.length && PK_COMPOUND_SUFFIX_RE.test(str[span.end])) {
+        out.push(str.slice(span.start, span.end + 1));
+      }
+      if (span.start > 0 && /[一-龥]/.test(str[span.start - 1]) && !/[于为是的在自了着过指称属即，。、；：]/.test(str[span.start - 1])) {
+        out.push(str.slice(span.start - 1, span.end));
+      }
+    }
+    return out;
+  }
+
+  function isValidPkKeyword(kw, allowExplicitSingle) {
+    if (!kw) return false;
+    if (kw.length >= 2) return true;
+    return !!allowExplicitSingle || PK_SINGLE_CORE_RE.test(kw);
   }
 
   function isPkValueMatch(userVal, targetVal) {
@@ -252,6 +373,9 @@
     var tSem = pkSemNorm(targetVal);
     if (!uSem || !tSem) return false;
     if (uSem === tSem) return true;
+    var uLoose = pkLooseNorm(userVal);
+    var tLoose = pkLooseNorm(targetVal);
+    if (uLoose && tLoose && uLoose === tLoose) return true;
     var uCore = pkSemNorm(stripPkLeadWords(userVal));
     var tCore = pkSemNorm(stripPkLeadWords(targetVal));
     if (uCore && tCore && uCore === tCore) return true;
@@ -1368,6 +1492,98 @@
     return list;
   }
 
+  function extractPkCoreKeywords(item, text, wrongSpan, candidates) {
+    var diffKws = new Set();
+    var fullKws = new Set();
+    var textSem = pkSemNorm(text);
+
+    function addTo(targetSet, raw, allowSingle) {
+      var k = pkLooseNorm(raw);
+      if (isValidPkKeyword(k, allowSingle)) targetSet.add(k);
+      var base = normStandaloneCnNum(pkSemNorm(raw));
+      if (isValidPkKeyword(base, allowSingle)) targetSet.add(base);
+    }
+
+    function addSplitPhrases(targetSet, raw, allowSingle) {
+      var segs = String(raw || '').split(/[，。、；：！？（）()【】《》“”‘’"'—·…\s,.;:!?]+/).filter(Boolean);
+      for (var s = 0; s < segs.length; s++) {
+        addTo(targetSet, segs[s], allowSingle);
+      }
+    }
+
+    // A. From item.corrections[]
+    for (var i = 0; i < candidates.length; i++) {
+      var corr = candidates[i];
+      var corrLoose = pkLooseNorm(corr);
+      if (corrLoose) addTo(fullKws, corr, true);
+
+      // Concise explicit corrections go into diffKws unless mostly identical to wrongSpan (e.g. only adding "不")
+      var isShortCand = corrLoose && corrLoose.length <= 8;
+      if (isShortCand) {
+        var sharesMostOfWrong = false;
+        if (wrongSpan) {
+          var wSem = pkSemNorm(wrongSpan.text);
+          var cSem = pkSemNorm(corr);
+          var mcShort = getMinimalCoreCorrection(wSem, cSem);
+          if (cSem && mcShort.minCorr && mcShort.minCorr.length <= cSem.length * 0.45) {
+            sharesMostOfWrong = true;
+          }
+        }
+        if (!sharesMostOfWrong && (!textSem || textSem.indexOf(corrLoose) === -1 || (wrongSpan && pkSemNorm(wrongSpan.text).indexOf(corrLoose) !== -1))) {
+          addTo(diffKws, corr, true);
+        }
+      }
+
+      if (wrongSpan) {
+        // Clause-aligned diff handles multi-error and swapped-clause statements cleanly
+        var wClauses = wrongSpan.text.split(/[，。、；：！？,.;:!?]+/).filter(Boolean);
+        var cClauses = corr.split(/[，。、；：！？,.;:!?]+/).filter(Boolean);
+        if (wClauses.length > 1 && wClauses.length === cClauses.length) {
+          for (var ci = 0; ci < cClauses.length; ci++) {
+            var cDiff = computeCharLcsDiff(wClauses[ci], cClauses[ci]);
+            for (var bi = 0; bi < cDiff.bDiffs.length; bi++) {
+              var cExp = expandDiffSpanKeywords(cClauses[ci], cDiff.bDiffs[bi]);
+              for (var ei = 0; ei < cExp.length; ei++) addSplitPhrases(diffKws, cExp[ei], false);
+            }
+            if (pkLooseNorm(wClauses[ci]) !== pkLooseNorm(cClauses[ci])) {
+              addTo(fullKws, cClauses[ci], false);
+            }
+          }
+        }
+        // Whole-span LCS diff between wrongSpan and candidate correction
+        var spanDiff = computeCharLcsDiff(wrongSpan.text, corr);
+        for (var sbi = 0; sbi < spanDiff.bDiffs.length; sbi++) {
+          var sExp = expandDiffSpanKeywords(corr, spanDiff.bDiffs[sbi]);
+          for (var sei = 0; sei < sExp.length; sei++) addSplitPhrases(diffKws, sExp[sei], false);
+        }
+        // Minimal prefix/suffix core diff
+        var mc = getMinimalCoreCorrection(wrongSpan.text, corr);
+        if (mc.minCorr) {
+          addTo(diffKws, mc.minCorr, true);
+          addSplitPhrases(diffKws, mc.minCorr, false);
+        }
+      } else {
+        addSplitPhrases(diffKws, corr, false);
+      }
+    }
+
+    // B. From item.right relative to text (newly added / replaced words)
+    if (typeof item.right === 'string' && item.right && item.right !== text) {
+      var rDiff = computeCharLcsDiff(text, item.right);
+      for (var ri = 0; ri < rDiff.bDiffs.length; ri++) {
+        var rExp = expandDiffSpanKeywords(item.right, rDiff.bDiffs[ri]);
+        for (var rei = 0; rei < rExp.length; rei++) {
+          addSplitPhrases(diffKws, rExp[rei], false);
+        }
+      }
+    }
+
+    return {
+      diffKws: Array.from(diffKws),
+      fullKws: Array.from(fullKws),
+    };
+  }
+
   function evaluatePkSelectionEdit(item, selStart, selEnd, replaceVal) {
     var text = getPkText(item);
     var wrongSpan = getPkWrongSpan(item, text);
@@ -1380,32 +1596,27 @@
       return { ok: true, hitWrong: true };
     }
 
-    // 2. Check if selection hits wrongSpan (exact, containing, or overlapping core part)
+    // 2. Relaxed selection check: overlaps any valid core char of wrongSpan OR any actual diff span between text and right
     var hitWrong = !wrongSpan;
     if (wrongSpan) {
-      var overlap = Math.min(selEnd, wrongSpan.end) - Math.max(selStart, wrongSpan.start);
-      if (overlap > 0) {
-        var wrongCoreLen = pkSemNorm(wrongSpan.text).length || wrongSpan.text.length;
-        var overlapText = text.slice(Math.max(selStart, wrongSpan.start), Math.min(selEnd, wrongSpan.end));
-        var overlapCoreLen = pkSemNorm(overlapText).length;
-        if (
-          (selStart <= wrongSpan.start && selEnd >= wrongSpan.end) ||
-          overlapCoreLen >= Math.max(1, Math.ceil(wrongCoreLen * 0.5))
-        ) {
+      var ovStart = Math.max(selStart, wrongSpan.start);
+      var ovEnd = Math.min(selEnd, wrongSpan.end);
+      if (ovEnd > ovStart) {
+        var ovText = text.slice(ovStart, ovEnd);
+        if (pkLooseNorm(ovText).length >= 1 || pkSemNorm(ovText).length >= 1) {
           hitWrong = true;
-        } else {
-          // Also allow selecting the minimal differing core inside wrongSpan (e.g. "16" inside "满16周岁" -> "满18周岁")
-          for (var c = 0; c < candidates.length; c++) {
-            var core = getMinimalCoreCorrection(wrongSpan.text, candidates[c]);
-            if (core.minOrig) {
-              var coreStart = wrongSpan.start + core.pre;
-              var coreEnd = wrongSpan.end - core.suf;
-              if (selStart <= coreStart && selEnd >= coreEnd) {
-                hitWrong = true;
-                break;
-              }
-            }
-          }
+        }
+      }
+    }
+    if (!hitWrong && typeof item.right === 'string' && item.right && item.right !== text) {
+      var rightDiff = computeCharLcsDiff(text, item.right);
+      for (var d = 0; d < rightDiff.aDiffs.length; d++) {
+        var ds = rightDiff.aDiffs[d];
+        var dovS = Math.max(selStart, ds.start);
+        var dovE = Math.min(selEnd, ds.end);
+        if (dovE > dovS && (pkLooseNorm(text.slice(dovS, dovE)).length >= 1 || pkSemNorm(text.slice(dovS, dovE)).length >= 1)) {
+          hitWrong = true;
+          break;
         }
       }
     }
@@ -1414,7 +1625,7 @@
       return { ok: false, hitWrong: false };
     }
 
-    // 3. Check if replacement value matches any candidate correction
+    // 3. Direct / window / minimal-core match against candidates
     for (var i = 0; i < candidates.length; i++) {
       var corr = candidates[i];
       if (isPkValueMatch(replaceVal, corr)) {
@@ -1435,14 +1646,51 @@
       }
     }
 
+    // 4. Loose keyword match: userCore contains any core keyword OR is contained by any core keyword
+    var userCore = pkLooseNorm(replaceVal);
+    var selCore = pkLooseNorm(text.slice(selStart, selEnd));
+    if (userCore && userCore !== selCore) {
+      var extracted = extractPkCoreKeywords(item, text, wrongSpan, candidates);
+      var diffKws = extracted.diffKws;
+      var fullKws = extracted.fullKws;
+      var userIsValidSub = userCore.length >= 2 || PK_SINGLE_CORE_RE.test(userCore);
+      var userInSelOrig = !!(selCore && selCore.indexOf(userCore) !== -1);
+      var textSem = pkSemNorm(text);
+      var userInOriginalText = !!(textSem && textSem.indexOf(userCore) !== -1);
+
+      for (var ki = 0; ki < diffKws.length; ki++) {
+        var dk = diffKws[ki];
+        if (!dk) continue;
+        if (userCore === dk) return { ok: true, hitWrong: true };
+        if (dk.length >= 2 && userCore.indexOf(dk) !== -1) {
+          return { ok: true, hitWrong: true };
+        }
+        if (userIsValidSub && !userInSelOrig && dk.indexOf(userCore) !== -1) {
+          return { ok: true, hitWrong: true };
+        }
+      }
+
+      for (var fi = 0; fi < fullKws.length; fi++) {
+        var fk = fullKws[fi];
+        if (!fk) continue;
+        if (userCore === fk) return { ok: true, hitWrong: true };
+        if (fk.length >= 2 && userCore.indexOf(fk) !== -1) {
+          return { ok: true, hitWrong: true };
+        }
+        if (userIsValidSub && !userInSelOrig && !userInOriginalText && fk.indexOf(userCore) !== -1) {
+          return { ok: true, hitWrong: true };
+        }
+      }
+    }
+
     return { ok: false, hitWrong: true };
   }
 
   function renderPkSentenceHtml(item, st) {
     var text = getPkText(item);
     var isCorr = isPkItemCorrect(item);
-    var isLegacyBad = !!(st && st.mode === 'graded' && st.status === 'bad' && !st.userJudge && !st.edit && !st.revealed);
-    var showOfficial = !!(st && (st.revealed || isLegacyBad));
+    var isLegacyBad = !!(st && st.mode === 'graded' && st.status === 'bad' && !st.userJudge && !st.judged && !st.edit && !st.revealed);
+    var showOfficial = !!(st && (st.revealed || isLegacyBad || (st.judged === 'wrong' && !isCorr)));
 
     if (showOfficial && !isCorr) {
       var wrongSpan = getPkWrongSpan(item, text);
@@ -1480,38 +1728,46 @@
     var isCorr = isPkItemCorrect(item);
     var st = state.pk[pkId] || null;
     var isGraded = !!(st && st.mode === 'graded');
-    var isLegacyBad = !!(isGraded && st.status === 'bad' && !st.userJudge && !st.edit && !st.revealed);
+    var isLegacyBad = !!(isGraded && st.status === 'bad' && !st.userJudge && !st.judged && !st.edit && !st.revealed);
     var isRevealed = !!(st && (st.revealed || isLegacyBad));
+    var isCalmEditReview = !!(isGraded && st.status !== 'ok' && !isCorr && st.edit);
 
     var cardCls = 'gj-pk-card';
-    if (isGraded) cardCls += st.status === 'ok' ? ' is-ok' : ' is-bad';
+    if (isGraded) {
+      if (st.status === 'ok') cardCls += ' is-ok';
+      else if (isCalmEditReview) cardCls += ' is-info';
+      else cardCls += ' is-bad';
+    }
 
     var actionsHtml = '';
     if (!isGraded) {
       actionsHtml =
+        '<button class="gj-pk-btn is-wrong" type="button" data-gj-pk-judge-wrong="' + esc(pkId) + '">✗ 错误</button>' +
         '<button class="gj-pk-btn is-right" type="button" data-gj-pk-judge-ok="' + esc(pkId) + '">✓ 正确</button>' +
         '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>';
     } else if (st.status === 'ok') {
-      if (st.userJudge === 'ok') {
+      if (st.judged === 'wrong') {
+        actionsHtml += '<button class="gj-pk-btn is-wrong chosen-ok" type="button" disabled>✗ 错误</button>';
+      } else if (st.userJudge === 'ok') {
         actionsHtml += '<button class="gj-pk-btn is-right chosen-ok" type="button" disabled>✓ 正确</button>';
       }
       actionsHtml += '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (st.judged === 'wrong') {
+      actionsHtml =
+        '<button class="gj-pk-btn is-wrong chosen-err" type="button" disabled>✗ 错误</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
     } else if (isCorr && st.edit) {
       actionsHtml =
         '<button class="gj-pk-btn is-right" type="button" data-gj-pk-judge-ok="' + esc(pkId) + '">✓ 正确</button>' +
         '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
-    } else if (isRevealed) {
-      if (!isCorr && st.edit) {
-        actionsHtml += '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-force-ok="' + esc(pkId) + '" title="表达不同但意思一致，标为通过">算我对</button>';
-      }
-      actionsHtml += '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
-    } else if (st.userJudge === 'ok') {
-      actionsHtml =
-        '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>' +
-        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
-    } else if (st.edit) {
+    } else if (isCalmEditReview) {
       actionsHtml =
         '<button class="gj-pk-btn is-ok" type="button" data-gj-pk-force-ok="' + esc(pkId) + '" title="表达不同但意思一致，标为通过">算我对</button>' +
+        '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (isRevealed) {
+      actionsHtml = '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
+    } else if (st.userJudge === 'ok') {
+      actionsHtml =
         '<button class="gj-pk-btn is-primary" type="button" data-gj-pk-reveal="' + esc(pkId) + '">查看纠错</button>' +
         '<button class="gj-pk-btn" type="button" data-gj-pk-reset="' + esc(pkId) + '">重做</button>';
     } else {
@@ -1532,38 +1788,43 @@
     if (isGraded) {
       var parts = [];
       var showNoteAndSpans = false;
+      var rightDisplay = item.right || (Array.isArray(item.corrections) && item.corrections[0]) || '';
 
       if (st.status === 'ok') {
-        parts.push('<div class="gj-pk-fb is-ok">' + (isCorr ? '✓ 判断正确！该表述无误。' : '✓ 排坑成功！') + '</div>');
-        if (!isCorr && item.right) {
-          parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(item.right) + '</div>');
+        var okMsg = isCorr
+          ? '✓ 判断正确！该表述无误。'
+          : (st.judged === 'wrong' ? '✓ 判断正确！该表述有误。' : '✓ 排坑通过');
+        parts.push('<div class="gj-pk-fb is-ok">' + okMsg + '</div>');
+        if (!isCorr && rightDisplay) {
+          parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(rightDisplay) + '</div>');
         }
+        showNoteAndSpans = true;
+      } else if (st.judged === 'wrong') {
+        parts.push('<div class="gj-pk-fb is-bad">✗ 判断有误，该表述其实正确无误。</div>');
         showNoteAndSpans = true;
       } else if (isCorr && st.edit) {
         parts.push('<div class="gj-pk-fb is-bad">✗ 该句本身正确无误，无需修改！</div>');
         showNoteAndSpans = true;
+      } else if (isCalmEditReview) {
+        parts.push('<div class="gj-pk-user-recap">你的修改：「' + esc(st.edit.orig || '') + '」→「' + esc(st.edit.replace || '') + '」</div>');
+        if (rightDisplay) {
+          parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(rightDisplay) + '</div>');
+        }
+        showNoteAndSpans = true;
       } else if (isRevealed) {
         if (isCorr) {
           parts.push('<div class="gj-pk-fb is-ok">✓ 该句表述正确，无陷阱。</div>');
-        } else {
-          if (st.edit) {
-            parts.push('<div class="gj-pk-user-recap">你的修改：「' + esc(st.edit.orig || '') + '」→「' + esc(st.edit.replace || '') + '」</div>');
-          }
-          var rightDisplay = item.right || (Array.isArray(item.corrections) && item.corrections[0]) || '';
-          if (rightDisplay) {
-            parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(rightDisplay) + '</div>');
-          }
+        } else if (rightDisplay) {
+          parts.push('<div class="gj-pk-right">✓ 正确表述：' + esc(rightDisplay) + '</div>');
         }
         showNoteAndSpans = true;
       } else if (st.userJudge === 'ok') {
         parts.push('<div class="gj-pk-fb is-bad">✗ 该表述有坑！请拖选句中错误词并输入修改，或点查看纠错</div>');
-      } else if (st.edit) {
-        parts.push('<div class="gj-pk-fb is-bad">未命中标准改法，可核对纠错或点击“算我对”</div>');
       }
 
       if (showNoteAndSpans) {
         if (item.note) {
-          parts.push('<div class="gj-pk-note">简析：' + esc(item.note) + '</div>');
+          parts.push('<div class="gj-pk-note">解析：' + esc(item.note) + '</div>');
         }
         if (spansHtml) {
           parts.push('<div class="gj-pk-reveal-foot">' + spansHtml + '</div>');
@@ -2007,7 +2268,7 @@
         bodyHtml +=
           '<section class="gj-sub gj-sub-pk">' +
             '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span><span class="gj-sub-hint">正确点「✓ 正确」，有误划选错词输入修改</span></div>' +
+              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span><span class="gj-sub-hint">正确点「✓ 正确」，有误点「✗ 错误」或直接划选错词输入修改</span></div>' +
             '</div>' +
             pkGroupsHtml +
           '</section>';
@@ -3029,7 +3290,24 @@
       return;
     }
 
-    // Paikeng interactions (✓ 正确 / 查看纠错 / 算我对 / 重做)
+    // Paikeng interactions (✗ 错误 / ✓ 正确 / 查看纠错 / 算我对 / 重做)
+    var pkJudgeWrongBtn = e.target.closest('[data-gj-pk-judge-wrong]');
+    if (pkJudgeWrongBtn) {
+      var pkIdWrong = pkJudgeWrongBtn.dataset.gjPkJudgeWrong;
+      var pkMetaWrong = pkMap.get(pkIdWrong);
+      if (!pkMetaWrong) return;
+      closePkPopover();
+      var isCorrWrong = isPkItemCorrect(pkMetaWrong.item);
+      state.pk[pkIdWrong] = {
+        mode: 'graded',
+        status: isCorrWrong ? 'err' : 'ok',
+        judged: 'wrong',
+      };
+      saveState();
+      rerenderPk(pkIdWrong);
+      return;
+    }
+
     var pkJudgeOkBtn = e.target.closest('[data-gj-pk-judge-ok]');
     if (pkJudgeOkBtn) {
       var pkIdOk = pkJudgeOkBtn.dataset.gjPkJudgeOk;

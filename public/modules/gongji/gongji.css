@@ -957,6 +957,7 @@
 .gj-pk-card:last-child { margin-bottom: 0; }
 .gj-pk-card.is-ok { border-color: var(--green-border); background: #FAFFFB; }
 .gj-pk-card.is-bad { border-color: var(--red-border); background: #FFFAFA; }
+.gj-pk-card.is-info { border-color: #DED7CC; background: #FCFBF8; }
 
 .gj-pk-top {
   display: flex;
@@ -1010,6 +1011,11 @@
   background: var(--green-soft);
   border-bottom: 2px solid var(--green-bright);
 }
+.gj-pk-card.is-info .gj-pk-edit-ins.is-user {
+  color: var(--ink);
+  background: #F1ECE3;
+  border-bottom: 2px solid #B5A895;
+}
 .gj-pk-edit-ins.is-err {
   color: var(--red);
   background: var(--red-soft);
@@ -1052,6 +1058,9 @@
 .gj-pk-btn:hover { background: var(--surface-tint); color: var(--ink); border-color: var(--border-strong); }
 .gj-pk-btn.is-primary { background: var(--amber-soft); border-color: var(--amber-border); color: #92400E; }
 .gj-pk-btn.is-primary:hover { background: #FEF3C7; }
+.gj-pk-btn.is-wrong:hover:not(:disabled) { background: var(--red-soft); color: var(--red); border-color: var(--red-border); }
+.gj-pk-btn.is-wrong.chosen-ok { background: var(--green); color: #fff; border-color: var(--green); cursor: default; }
+.gj-pk-btn.is-wrong.chosen-err { background: var(--red); color: #fff; border-color: var(--red); cursor: default; }
 .gj-pk-btn.is-right:hover:not(:disabled) { background: var(--green-soft); color: var(--green); border-color: var(--green-border); }
 .gj-pk-btn.is-right.chosen-ok { background: var(--green); color: #fff; border-color: var(--green); cursor: default; }
 .gj-pk-btn.is-right.chosen-err { background: var(--red); color: #fff; border-color: var(--red); cursor: default; }
@@ -1076,6 +1085,10 @@
 .gj-pk-card.is-bad .gj-pk-reveal {
   background: var(--red-soft);
   border-color: var(--red-border);
+}
+.gj-pk-card.is-info .gj-pk-reveal {
+  background: #F6F3EC;
+  border-color: #E6DFD3;
 }
 .gj-pk-fb {
   font-weight: 700;
