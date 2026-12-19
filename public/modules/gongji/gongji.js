@@ -114,11 +114,9 @@
   var searchQuery = '';
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
-  var activeNote = null;              // { mode, targetKey, slotKey, blockId, anchorScope, anchorStart, quote, hlQuote, editId, color, rect, isEditing }
+  var activeNote = null;              // { mode, targetKey, slotKey, blockId, anchorScope, anchorStart, anchorEnd, quote, hlQuote, hlStart, hlEnd, editId, color, rect, isEditing }
   var expandedNotes = new Set();      // noteId -> expanded long note capsules
   var hotNoteId = null;               // hovered noteId for bidirectional .is-hot sync
-  var noteDelArmed = false;
-  var noteDelConfirmTimer = null;
   var lastNoteColor = DEFAULT_NOTE_COLOR;
   try {
     var savedColor = localStorage.getItem(NOTE_COLOR_KEY);
@@ -574,11 +572,18 @@
           return item && typeof item.q === 'string' && item.q.trim().length > 0;
         }).map(function (item) {
           var c = Number(item.c);
-          return {
+          var cleanHl = {
             q: item.q,
             c: (c === 1 || c === 2) ? c : 0,
             t: typeof item.t === 'number' && isFinite(item.t) ? item.t : 0,
           };
+          var s = typeof item.start === 'number' ? item.start : NaN;
+          var e = typeof item.end === 'number' ? item.end : NaN;
+          if (Number.isInteger(s) && Number.isInteger(e) && s >= 0 && e > s && (e - s) === item.q.length) {
+            cleanHl.start = s;
+            cleanHl.end = e;
+          }
+          return cleanHl;
         });
         if (filtered.length > 0) hlClean[bid] = filtered;
       });
@@ -606,9 +611,19 @@
           var scope = (item.anchorScope === 'para' || item.anchorScope === 'cell' || item.anchorScope === 'table' || item.anchorScope === 'unit')
             ? item.anchorScope
             : '';
+          var noteStart = (typeof item.start === 'number' && Number.isInteger(item.start) && item.start >= 0)
+            ? item.start
+            : -1;
+          var noteEnd = (typeof item.end === 'number' && Number.isInteger(item.end) && noteStart >= 0 && item.end > noteStart)
+            ? item.end
+            : -1;
           var anchorStart = (typeof item.anchorStart === 'number' && Number.isInteger(item.anchorStart) && item.anchorStart >= 0)
             ? item.anchorStart
-            : -1;
+            : noteStart;
+          if (noteStart < 0 && anchorStart >= 0 && anchorText) {
+            noteStart = anchorStart;
+            noteEnd = anchorStart + anchorText.length;
+          }
           var color = normNoteColor(item.color);
           var updatedAt = typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
           var createdAt = (typeof item.createdAt === 'number' && isFinite(item.createdAt) && item.createdAt > 0)
@@ -627,6 +642,10 @@
             updatedAt: updatedAt,
           };
           if (anchorStart >= 0) cleanItem.anchorStart = anchorStart;
+          if (noteStart >= 0 && noteEnd > noteStart) {
+            cleanItem.start = noteStart;
+            cleanItem.end = noteEnd;
+          }
           if (byId.has(nid)) {
             var prevIdx = byId.get(nid);
             if (updatedAt >= (list[prevIdx].updatedAt || 0)) list[prevIdx] = cleanItem;
@@ -725,10 +744,32 @@
       });
     });
 
-    Object.keys(guestSt.hl).forEach(function (bid) {
-      if (!Object.prototype.hasOwnProperty.call(merged.hl, bid) || merged.hl[bid].length === 0) {
-        merged.hl[bid] = guestSt.hl[bid].slice();
+    Object.keys(guestSt.hl).forEach(function (sk) {
+      var gList = guestSt.hl[sk];
+      if (!Array.isArray(gList) || gList.length === 0) return;
+      if (!Object.prototype.hasOwnProperty.call(merged.hl, sk) || merged.hl[sk].length === 0) {
+        merged.hl[sk] = gList.map(function (it) { return Object.assign({}, it); });
         changed = true;
+      } else {
+        var uList = merged.hl[sk].slice();
+        var addedAny = false;
+        for (var i = 0; i < gList.length; i++) {
+          var gh = gList[i];
+          var dup = uList.some(function (uh) {
+            if (Number.isInteger(uh.start) && Number.isInteger(uh.end) && Number.isInteger(gh.start) && Number.isInteger(gh.end)) {
+              return uh.start === gh.start && uh.end === gh.end;
+            }
+            return uh.q === gh.q && !Number.isInteger(uh.start) && !Number.isInteger(gh.start);
+          });
+          if (!dup) {
+            uList.push(Object.assign({}, gh));
+            addedAny = true;
+          }
+        }
+        if (addedAny) {
+          merged.hl[sk] = uList;
+          changed = true;
+        }
       }
     });
 
@@ -1370,22 +1411,66 @@
     return !!(slots && slots.length > 0);
   }
 
-  function buildBlockHighlightSpans(blockId, restoredText) {
+  function buildSlotHighlightSpans(slotKey, blockId) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return [];
+    var plainText = meta.plainText || '';
     var spans = [];
-    var hlList = state.hl[blockId];
+    var hlList = state.hl && state.hl[slotKey];
     if (Array.isArray(hlList)) {
       for (var i = 0; i < hlList.length; i++) {
         var item = hlList[i];
         if (!item || !item.q) continue;
-        var pos = restoredText.indexOf(item.q);
-        if (pos === -1) continue; // silently ignore unfound quotes
-        spans.push({ start: pos, end: pos + item.q.length, c: item.c || 0, hlIdx: i, isFlash: false });
+        var start = -1;
+        var end = -1;
+        if (
+          Number.isInteger(item.start) &&
+          Number.isInteger(item.end) &&
+          item.start >= 0 &&
+          item.end > item.start &&
+          item.end <= plainText.length &&
+          plainText.slice(item.start, item.end) === item.q
+        ) {
+          start = item.start;
+          end = item.end;
+        } else {
+          var pos = plainText.indexOf(item.q);
+          if (pos !== -1) {
+            start = pos;
+            end = pos + item.q.length;
+          }
+        }
+        if (start === -1 || end <= start) continue;
+        spans.push({
+          start: start,
+          end: end,
+          c: item.c || 0,
+          hlKey: slotKey,
+          hlIdx: i,
+          isFlash: false,
+        });
       }
     }
     if (flashTarget && flashTarget.blockId === blockId && flashTarget.quote) {
-      var fPos = restoredText.indexOf(flashTarget.quote);
+      var fPos = plainText.indexOf(flashTarget.quote);
       if (fPos !== -1) {
         spans.push({ start: fPos, end: fPos + flashTarget.quote.length, isFlash: true });
+      } else {
+        var entry = blockMap.get(blockId);
+        if (entry && entry.parsed && entry.parsed.restoredText) {
+          var bPos = entry.parsed.restoredText.indexOf(flashTarget.quote);
+          if (bPos !== -1) {
+            var relS = bPos - (meta.blockOffset || 0);
+            var relE = bPos + flashTarget.quote.length - (meta.blockOffset || 0);
+            if (relE > 0 && relS < plainText.length) {
+              spans.push({
+                start: Math.max(0, relS),
+                end: Math.min(plainText.length, relE),
+                isFlash: true,
+              });
+            }
+          }
+        }
       }
     }
     return spans;
@@ -1456,7 +1541,20 @@
       var color = normNoteColor(n.color);
       var pos = -1;
       if (anchorText) {
-        if (typeof n.anchorStart === 'number' && n.anchorStart >= 0 && plain.slice(n.anchorStart, n.anchorStart + anchorText.length) === anchorText) {
+        if (
+          Number.isInteger(n.start) &&
+          Number.isInteger(n.end) &&
+          n.start >= 0 &&
+          n.end > n.start &&
+          n.end <= plain.length &&
+          plain.slice(n.start, n.end) === anchorText
+        ) {
+          pos = n.start;
+        } else if (
+          Number.isInteger(n.anchorStart) &&
+          n.anchorStart >= 0 &&
+          plain.slice(n.anchorStart, n.anchorStart + anchorText.length) === anchorText
+        ) {
           pos = n.anchorStart;
         } else {
           pos = plain.indexOf(anchorText);
@@ -1513,15 +1611,15 @@
     return html;
   }
 
-  // Safely slice a single text token against highlight, flash & inline note marks without overlapping tags
-  function renderTextTokenWithSpans(token, blockId, spans, anchoredNotes, blockOffset, emittedSet) {
-    var slotStart = token.start - (blockOffset || 0);
-    var slotEnd = token.end - (blockOffset || 0);
+  // Safely slice a single text token against slot-local highlight, flash & inline note marks without overlapping tags
+  function renderTextTokenWithSpans(token, slotKey, spans, anchoredNotes, emittedSet) {
+    var slotStart = token.start;
+    var slotEnd = token.end;
     var relevantSpans = [];
     if (spans && spans.length > 0) {
       for (var i = 0; i < spans.length; i++) {
         var sp = spans[i];
-        if (sp.end > token.start && sp.start < token.end) {
+        if (sp.end > slotStart && sp.start < slotEnd) {
           relevantSpans.push(sp);
         }
       }
@@ -1539,8 +1637,8 @@
 
     var pts = [slotStart, slotEnd];
     for (var j = 0; j < relevantSpans.length; j++) {
-      var s = Math.max(slotStart, relevantSpans[j].start - (blockOffset || 0));
-      var e = Math.min(slotEnd, relevantSpans[j].end - (blockOffset || 0));
+      var s = Math.max(slotStart, relevantSpans[j].start);
+      var e = Math.min(slotEnd, relevantSpans[j].end);
       if (pts.indexOf(s) === -1) pts.push(s);
       if (pts.indexOf(e) === -1) pts.push(e);
     }
@@ -1558,14 +1656,12 @@
       var segE = pts[k + 1];
       if (segE <= segS) continue;
       var slice = token.text.slice(segS - slotStart, segE - slotStart);
-      var absSegS = segS + (blockOffset || 0);
-      var absSegE = segE + (blockOffset || 0);
 
       var flashMatch = null;
       var hlMatch = null;
       for (var r = 0; r < relevantSpans.length; r++) {
         var cand = relevantSpans[r];
-        if (cand.start <= absSegS && cand.end >= absSegE) {
+        if (cand.start <= segS && cand.end >= segE) {
           if (cand.isFlash) flashMatch = cand;
           else hlMatch = cand;
         }
@@ -1589,7 +1685,8 @@
       if (flashMatch) {
         out += '<mark class="gj-span-flash">' + inner + '</mark>';
       } else if (hlMatch) {
-        out += '<mark class="gj-hl gj-hl-c' + hlMatch.c + '" data-gj-rm-hl="' + esc(blockId) + '|' + hlMatch.hlIdx + '" title="点击取消重点高亮">' + inner + '</mark>';
+        var rmKey = hlMatch.hlKey || slotKey;
+        out += '<mark class="gj-hl gj-hl-c' + hlMatch.c + '" data-gj-rm-hl="' + esc(rmKey) + '|' + hlMatch.hlIdx + '" title="点击取消重点高亮">' + inner + '</mark>';
       } else {
         out += inner;
       }
@@ -1648,10 +1745,11 @@
     return '<span class="gj-blank-wrap' + flashCls + '" data-gj-blank-wrap="' + esc(id) + '">' + inner + '</span>';
   }
 
-  function renderSlotNormalHtml(slotKey, blockId, spans) {
+  function renderSlotNormalHtml(slotKey, blockId) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
     var active = getSlotActiveBlanks(slotKey);
+    var spans = buildSlotHighlightSpans(slotKey, blockId);
     var slotNotes = collectSlotNoteEntries(blockId, slotKey);
     var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
     var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
@@ -1664,16 +1762,14 @@
         var gapTok = {
           type: 'text',
           text: meta.plainText.slice(pos, ab.start),
-          start: meta.blockOffset + pos,
-          end: meta.blockOffset + ab.start,
+          start: pos,
+          end: ab.start,
         };
-        html += renderTextTokenWithSpans(gapTok, blockId, spans, anchoredNotes, meta.blockOffset, emittedSet);
+        html += renderTextTokenWithSpans(gapTok, slotKey, spans, anchoredNotes, emittedSet);
       }
       var flashed = false;
-      var absStart = meta.blockOffset + ab.start;
-      var absEnd = meta.blockOffset + ab.end;
       for (var j = 0; j < spans.length; j++) {
-        if (spans[j].isFlash && spans[j].end > absStart && spans[j].start < absEnd) {
+        if (spans[j].isFlash && spans[j].end > ab.start && spans[j].start < ab.end) {
           flashed = true;
           break;
         }
@@ -1686,10 +1782,10 @@
       var tailTok = {
         type: 'text',
         text: meta.plainText.slice(pos),
-        start: meta.blockOffset + pos,
-        end: meta.blockOffset + meta.plainText.length,
+        start: pos,
+        end: meta.plainText.length,
       };
-      html += renderTextTokenWithSpans(tailTok, blockId, spans, anchoredNotes, meta.blockOffset, emittedSet);
+      html += renderTextTokenWithSpans(tailTok, slotKey, spans, anchoredNotes, emittedSet);
     }
     for (var k = 0; k < anchoredNotes.length; k++) {
       if (!emittedSet.has(anchoredNotes[k].id)) {
@@ -1742,7 +1838,7 @@
           start: pos,
           end: ch.start,
         };
-        inner += renderTextTokenWithSpans(editGapTok, meta.blockId, [], anchoredNotes, 0, emittedSet);
+        inner += renderTextTokenWithSpans(editGapTok, slotKey, [], anchoredNotes, emittedSet);
       }
       if (ch.kind === 'orig') {
         inner += '<span class="gj-be-chip is-orig"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
@@ -1764,7 +1860,7 @@
         start: pos,
         end: meta.plainText.length,
       };
-      inner += renderTextTokenWithSpans(editTailTok, meta.blockId, [], anchoredNotes, 0, emittedSet);
+      inner += renderTextTokenWithSpans(editTailTok, slotKey, [], anchoredNotes, emittedSet);
     }
     for (var k = 0; k < anchoredNotes.length; k++) {
       if (!emittedSet.has(anchoredNotes[k].id)) {
@@ -1797,7 +1893,7 @@
     if (block.type === 'para') {
       var paraInner = isEditMode
         ? renderSlotEditHtml(parsed.slotKey)
-        : renderSlotNormalHtml(parsed.slotKey, blockId, buildBlockHighlightSpans(blockId, parsed.restoredText));
+        : renderSlotNormalHtml(parsed.slotKey, blockId);
       return (
         '<div class="gj-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           '<p class="gj-para" data-gj-slot="' + esc(parsed.slotKey) + '">' + paraInner + '</p>' +
@@ -1806,7 +1902,6 @@
     }
 
     if (block.type === 'table') {
-      var tSpans = isEditMode ? [] : buildBlockHighlightSpans(blockId, parsed.restoredText);
       var cols = Array.isArray(block.columns) ? block.columns : [];
       var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
       var thead = cols.length > 0
@@ -1815,7 +1910,7 @@
       var tbody = '<tbody>' + parsed.rows.map(function (row) {
         return '<tr data-row-id="' + esc(row.id || '') + '">' +
           row.cellSlotKeys.map(function (cSlotKey) {
-            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey) : renderSlotNormalHtml(cSlotKey, blockId, tSpans)) + '</td>';
+            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey) : renderSlotNormalHtml(cSlotKey, blockId)) + '</td>';
           }).join('') +
         '</tr>';
       }).join('') + '</tbody>';
@@ -3230,16 +3325,6 @@
   }
 
   // ===== Popovers & Unified Selection Handling =====
-  function resetNoteDelConfirm() {
-    noteDelArmed = false;
-    clearTimeout(noteDelConfirmTimer);
-    noteDelConfirmTimer = null;
-    if (noteDelBtn) {
-      noteDelBtn.textContent = '删除';
-      noteDelBtn.classList.remove('is-confirm');
-    }
-  }
-
   function syncPopoverColorUI(color) {
     var c = normNoteColor(color);
     if (!hlPopover) return;
@@ -3262,7 +3347,6 @@
   }
 
   function closeHlPopover() {
-    resetNoteDelConfirm();
     if (hlPopover) {
       hlPopover.classList.remove('show');
       hlPopover.classList.remove('is-editing');
@@ -3298,7 +3382,6 @@
     if (!hlPopover) return;
     closePkPopover();
     closeMcqPopover();
-    resetNoteDelConfirm();
     var color = normNoteColor(opts.color || lastNoteColor);
     var startEditing = !!opts.startEditing || !!opts.editId || opts.mode === 'unit' || opts.mode === 'edit';
     activeNote = {
@@ -3308,8 +3391,11 @@
       blockId: opts.blockId || null,
       anchorScope: opts.anchorScope || (opts.mode === 'unit' ? 'unit' : 'para'),
       anchorStart: typeof opts.anchorStart === 'number' ? opts.anchorStart : -1,
+      anchorEnd: typeof opts.anchorEnd === 'number' ? opts.anchorEnd : -1,
       quote: opts.quote || '',
       hlQuote: opts.hlQuote || '',
+      hlStart: typeof opts.hlStart === 'number' ? opts.hlStart : -1,
+      hlEnd: typeof opts.hlEnd === 'number' ? opts.hlEnd : -1,
       editId: opts.editId || null,
       editableQuote: !!opts.editableQuote,
       color: color,
@@ -3326,7 +3412,7 @@
       noteQuoteInput.style.display = useEditableQuote ? '' : 'none';
       noteQuoteInput.value = useEditableQuote ? activeNote.quote : '';
     }
-    var showHl = activeNote.mode === 'selection' && !!activeNote.hlQuote && !!activeNote.blockId;
+    var showHl = activeNote.mode === 'selection' && !!activeNote.hlQuote && !!(activeNote.slotKey || activeNote.blockId);
     if (hlPopSwatches) hlPopSwatches.style.display = showHl ? '' : 'none';
     if (hlBarSep) hlBarSep.style.display = showHl ? '' : 'none';
     if (noteDelBtn) {
@@ -3380,9 +3466,13 @@
     var slotKey = activeNote.slotKey || '';
     var anchorScope = activeNote.anchorScope || (unitMap.has(targetKey) ? 'unit' : 'para');
     var anchorStart = typeof activeNote.anchorStart === 'number' ? activeNote.anchorStart : -1;
+    var anchorEnd = typeof activeNote.anchorEnd === 'number' ? activeNote.anchorEnd : -1;
     var anchorText = activeNote.editableQuote && noteQuoteInput
       ? (noteQuoteInput.value.trim() || activeNote.quote || '单元手账笔记').slice(0, 160)
       : (activeNote.quote || '').slice(0, 160);
+    if (anchorStart >= 0 && anchorEnd <= anchorStart && anchorText) {
+      anchorEnd = anchorStart + anchorText.length;
+    }
     var editId = activeNote.editId;
     var color = normNoteColor(activeNote.color);
     setLastNoteColor(color);
@@ -3401,6 +3491,11 @@
         existing.content = content;
         if (slotKey && !existing.slotKey) existing.slotKey = slotKey;
         if (anchorScope && !existing.anchorScope) existing.anchorScope = anchorScope;
+        if (!Number.isInteger(existing.start) && anchorStart >= 0 && anchorEnd > anchorStart) {
+          existing.anchorStart = anchorStart;
+          existing.start = anchorStart;
+          existing.end = anchorEnd;
+        }
         if (!existing.createdAt) existing.createdAt = existing.updatedAt || now;
         existing.updatedAt = now;
       }
@@ -3418,6 +3513,10 @@
         updatedAt: now,
       };
       if (anchorStart >= 0) newItem.anchorStart = anchorStart;
+      if (anchorStart >= 0 && anchorEnd > anchorStart) {
+        newItem.start = anchorStart;
+        newItem.end = anchorEnd;
+      }
       state.notes[targetKey].push(newItem);
     }
 
@@ -3504,7 +3603,8 @@
       slotKey: n.slotKey || (slotMap.has(nk) ? nk : ''),
       blockId: bId,
       anchorScope: n.anchorScope || (unitMap.has(nk) ? 'unit' : 'para'),
-      anchorStart: typeof n.anchorStart === 'number' ? n.anchorStart : -1,
+      anchorStart: typeof n.start === 'number' ? n.start : (typeof n.anchorStart === 'number' ? n.anchorStart : -1),
+      anchorEnd: typeof n.end === 'number' ? n.end : -1,
       quote: n.anchorText || n.quote || '',
       hlQuote: '',
       editId: n.id,
@@ -3897,9 +3997,15 @@
     var rawText = cleanSelStr.replace(/✓/g, '').replace(/\s+/g, ' ').trim();
     if (!rawText) return;
 
-    var slotEl = anchorEl.closest('[data-gj-slot]') || startEl.closest('[data-gj-slot]');
+    var endEl = range.endContainer.nodeType === 1
+      ? range.endContainer
+      : range.endContainer.parentElement;
+    var startSlotEl = startEl.closest('[data-gj-slot]');
+    var endSlotEl = endEl ? endEl.closest('[data-gj-slot]') : null;
+    var slotEl = startSlotEl || anchorEl.closest('[data-gj-slot]');
     var slotKey = slotEl ? (slotEl.dataset.gjSlot || '') : (entry.parsed && entry.parsed.slotKey ? entry.parsed.slotKey : '');
     var anchorScope = entry.block.type === 'table' ? (slotKey ? 'cell' : 'table') : 'para';
+    var crossesSlots = !!(startSlotEl && endSlotEl && startSlotEl !== endSlotEl);
 
     // If selection is on an existing .gj-nm note mark, open directly in edit mode!
     var existingNmEl = anchorEl.closest('.gj-nm[data-gj-note-id]') || startEl.closest('.gj-nm[data-gj-note-id]');
@@ -3911,23 +4017,63 @@
     }
 
     var slotMeta = slotKey ? slotMap.get(slotKey) : null;
-    var anchorStart = -1;
-    if (slotEl && slotMeta && slotEl.contains(range.startContainer)) {
-      var guessStart = getSlotPlainOffset(slotEl, range.startContainer, range.startOffset);
-      if (slotMeta.plainText.slice(guessStart, guessStart + rawText.length) === rawText) {
-        anchorStart = guessStart;
-      } else {
-        var nearIdx = slotMeta.plainText.indexOf(rawText, Math.max(0, guessStart - 4));
-        if (nearIdx !== -1 && nearIdx <= guessStart + 4) anchorStart = nearIdx;
+    var selStart = -1;
+    var selEnd = -1;
+    var matchedSlotQuote = '';
+    if (!crossesSlots && slotEl && slotMeta && slotEl.contains(range.startContainer)) {
+      var plain = slotMeta.plainText || '';
+      var rawStart = getSlotPlainOffset(slotEl, range.startContainer, range.startOffset);
+      var rawEnd = slotEl.contains(range.endContainer)
+        ? getSlotPlainOffset(slotEl, range.endContainer, range.endOffset)
+        : -1;
+      if (rawEnd > rawStart) {
+        var s = Math.max(0, Math.min(plain.length, rawStart));
+        var e = Math.max(s, Math.min(plain.length, rawEnd));
+        while (s < e && /\s/.test(plain[s])) s++;
+        while (e > s && /\s/.test(plain[e - 1])) e--;
+        if (e > s) {
+          var exactSlice = plain.slice(s, e);
+          if (exactSlice === cleanSelStr || exactSlice === rawText) {
+            selStart = s;
+            selEnd = e;
+            matchedSlotQuote = exactSlice;
+          }
+        }
+      }
+      if (selStart === -1) {
+        if (plain.slice(rawStart, rawStart + rawText.length) === rawText) {
+          selStart = rawStart;
+          selEnd = rawStart + rawText.length;
+          matchedSlotQuote = rawText;
+        } else if (plain.slice(rawStart, rawStart + cleanSelStr.length) === cleanSelStr) {
+          selStart = rawStart;
+          selEnd = rawStart + cleanSelStr.length;
+          matchedSlotQuote = cleanSelStr;
+        } else {
+          var nearIdx = plain.indexOf(rawText, Math.max(0, rawStart - 4));
+          if (nearIdx !== -1 && nearIdx <= rawStart + 4) {
+            selStart = nearIdx;
+            selEnd = nearIdx + rawText.length;
+            matchedSlotQuote = rawText;
+          }
+        }
       }
     }
 
-    // Verify if exact text (or trimmed selection) can be matched in restoredText for 3-color highlight
+    // Verify if selected text belongs to this exact slot for 3-color highlight
     var hlQuote = '';
-    if (rawText.length <= 120 && entry.parsed.restoredText.indexOf(rawText) !== -1) {
-      hlQuote = rawText;
-    } else if (cleanSelStr.length <= 120 && entry.parsed.restoredText.indexOf(cleanSelStr) !== -1) {
-      hlQuote = cleanSelStr;
+    var hlStart = -1;
+    var hlEnd = -1;
+    if (!crossesSlots && slotMeta) {
+      if (matchedSlotQuote && matchedSlotQuote.length <= 120 && selStart >= 0 && selEnd > selStart) {
+        hlQuote = matchedSlotQuote;
+        hlStart = selStart;
+        hlEnd = selEnd;
+      } else if (rawText.length <= 120 && slotMeta.plainText.indexOf(rawText) !== -1) {
+        hlQuote = rawText;
+      } else if (cleanSelStr.length <= 120 && slotMeta.plainText.indexOf(cleanSelStr) !== -1) {
+        hlQuote = cleanSelStr;
+      }
     }
 
     var noteQuote = (hlQuote || rawText).slice(0, 120);
@@ -3938,9 +4084,12 @@
       slotKey: slotKey,
       blockId: blockId,
       anchorScope: anchorScope,
-      anchorStart: anchorStart,
+      anchorStart: selStart,
+      anchorEnd: selEnd,
       quote: noteQuote,
       hlQuote: hlQuote,
+      hlStart: hlStart,
+      hlEnd: hlEnd,
       editId: null,
       editableQuote: false,
       color: lastNoteColor,
@@ -3951,16 +4100,45 @@
   }
 
   function applyHighlightColor(colorIdx) {
-    if (!activeNote || !activeNote.blockId || !activeNote.hlQuote) return;
-    var blockId = activeNote.blockId;
+    if (!activeNote || !activeNote.hlQuote) return;
+    var hlKey = activeNote.slotKey || activeNote.blockId;
+    var blockId = activeNote.blockId || (slotMap.has(hlKey) ? slotMap.get(hlKey).blockId : null);
+    if (!hlKey || !blockId) return;
     var quote = activeNote.hlQuote;
-    if (!Array.isArray(state.hl[blockId])) state.hl[blockId] = [];
-    var existing = state.hl[blockId].find(function (it) { return it.q === quote; });
+    var start = activeNote.hlStart;
+    var end = activeNote.hlEnd;
+    var hasExactRange = Number.isInteger(start) && Number.isInteger(end) && start >= 0 && end > start;
+    var slotMeta = slotMap.get(hlKey);
+    var slotPlain = slotMeta ? (slotMeta.plainText || '') : '';
+    if (hasExactRange && slotPlain && slotPlain.slice(start, end) !== quote) {
+      hasExactRange = false;
+    }
+
+    if (!Array.isArray(state.hl[hlKey])) state.hl[hlKey] = [];
+    var existing = state.hl[hlKey].find(function (it) {
+      if (hasExactRange) {
+        if (Number.isInteger(it.start) && Number.isInteger(it.end)) {
+          return it.start === start && it.end === end;
+        }
+        return it.q === quote && slotPlain && slotPlain.indexOf(it.q) === start;
+      }
+      return it.q === quote && !Number.isInteger(it.start);
+    });
     if (existing) {
       existing.c = colorIdx;
       existing.t = Date.now();
+      if (hasExactRange) {
+        existing.q = quote;
+        existing.start = start;
+        existing.end = end;
+      }
     } else {
-      state.hl[blockId].push({ q: quote, c: colorIdx, t: Date.now() });
+      var newItem = { q: quote, c: colorIdx, t: Date.now() };
+      if (hasExactRange) {
+        newItem.start = start;
+        newItem.end = end;
+      }
+      state.hl[hlKey].push(newItem);
     }
     closeHlPopover();
     try { window.getSelection().removeAllRanges(); } catch (e) {}
@@ -4140,14 +4318,6 @@
   if (noteDelBtn) {
     noteDelBtn.addEventListener('click', function () {
       if (!activeNote || !activeNote.editId) return;
-      if (!noteDelArmed) {
-        noteDelArmed = true;
-        noteDelBtn.textContent = '确认删除？';
-        noteDelBtn.classList.add('is-confirm');
-        clearTimeout(noteDelConfirmTimer);
-        noteDelConfirmTimer = setTimeout(resetNoteDelConfirm, 3000);
-        return;
-      }
       deleteActiveJournalNote();
     });
   }
@@ -4530,14 +4700,18 @@
       if (justFinishedDragSelect) return;
       var sel = window.getSelection();
       if (sel && !sel.isCollapsed) return;
-      var parts = rmHl.dataset.gjRmHl.split('|');
-      var bid = parts[0];
+      var rmVal = rmHl.dataset.gjRmHl || '';
+      var pipeIdx = rmVal.lastIndexOf('|');
+      if (pipeIdx === -1) return;
+      var hlKey = rmVal.slice(0, pipeIdx);
+      var idx = parseInt(rmVal.slice(pipeIdx + 1), 10);
+      var hlSlotMeta = slotMap.get(hlKey);
+      var bid = hlSlotMeta ? hlSlotMeta.blockId : hlKey;
       var hlEntry = blockMap.get(bid);
       if (hlEntry && editingBlankUnits.has(hlEntry.unitId)) return;
-      var idx = parseInt(parts[1], 10);
-      if (Array.isArray(state.hl[bid]) && idx >= 0 && idx < state.hl[bid].length) {
-        state.hl[bid].splice(idx, 1);
-        if (state.hl[bid].length === 0) delete state.hl[bid];
+      if (Array.isArray(state.hl[hlKey]) && idx >= 0 && idx < state.hl[hlKey].length) {
+        state.hl[hlKey].splice(idx, 1);
+        if (state.hl[hlKey].length === 0) delete state.hl[hlKey];
         saveState();
         rerenderBlock(bid);
       }
