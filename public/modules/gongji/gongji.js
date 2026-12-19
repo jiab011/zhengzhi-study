@@ -45,6 +45,16 @@
   var contentRoot = document.getElementById('gjContentRoot');
   var searchInput = document.getElementById('gjSearchInput');
   var searchClear = document.getElementById('gjSearchClear');
+  var searchBox = searchInput && searchInput.closest ? searchInput.closest('.gj-search-box') : null;
+  var searchDropdown = document.getElementById('gjSearchDropdown');
+  if (!searchDropdown && document.body) {
+    searchDropdown = document.createElement('div');
+    searchDropdown.id = 'gjSearchDropdown';
+    searchDropdown.className = 'gj-search-dropdown';
+    searchDropdown.setAttribute('role', 'listbox');
+    searchDropdown.setAttribute('aria-label', '全局搜索结果');
+    document.body.appendChild(searchDropdown);
+  }
   var btnReset = document.getElementById('gjBtnReset');
   var authArea = document.getElementById('authArea');
   var authModal = document.getElementById('authModal');
@@ -106,12 +116,31 @@
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
   var editingBlankUnits = new Set();  // unitIds currently in 调挖空 mode
+  var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
   var mcqPeekExp = new Set();         // mcqId -> user clicked "看解析" before answering
   var stmtFlags = new Map();          // `${mcqId}|${idx}` -> 'ok' | 'err'
   var quizFilter = 'all';             // 'all' | 'todo' | 'wrong' | 'multi'
   var showDuplicates = false;
   var searchQuery = '';
+  var allSectionsLoading = false;
+  var allSectionsLoaded = false;
+  var allSectionsPromise = null;
+  var sectionSearchDocs = new Map();  // sectionId -> Array<SearchDoc>
+  var globalUnitMeta = new Map();     // unitId -> { sectionId, sectionTitle, sectionOrder, unitId, unitTitle }
+  var globalBlockMeta = new Map();    // blockId -> { sectionId, sectionTitle, sectionOrder, unitId, unitTitle }
+  var searchCategory = 'all';         // 'all' | 'mcq' | 'knowledge' | 'paikeng'
+  var searchResults = [];
+  var searchFilteredResults = [];
+  var searchActiveIdx = 0;
+  var searchDropdownOpen = false;
+  var searchComposing = false;
+  var searchDebounceTimer = null;
+  var pendingAutoJumpQuery = '';
+  var lastAutoJumpedKey = '';
+  var jumpSeq = 0;
+  var lastJumpFlashEl = null;
+  var jumpFlashTimer = null;
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
   var activeNote = null;              // { mode, targetKey, slotKey, blockId, anchorScope, anchorStart, anchorEnd, quote, hlQuote, hlStart, hlEnd, editId, color, rect, isEditing }
@@ -556,6 +585,7 @@
       hl: {},
       notes: {},
       mcqMarks: {},
+      tipEdits: {},
       ui: { section: 'falv', view: 'unit', unitId: '' },
     };
   }
@@ -686,6 +716,19 @@
         if (nonOverlap.length > 0) mcqMarksClean[mkKey] = nonOverlap;
       });
     }
+    var tipEditsClean = {};
+    if (raw.tipEdits && typeof raw.tipEdits === 'object' && !Array.isArray(raw.tipEdits)) {
+      Object.keys(raw.tipEdits).forEach(function (bid) {
+        if (typeof bid !== 'string' || !bid.trim()) return;
+        var item = raw.tipEdits[bid];
+        if (!item || typeof item !== 'object') return;
+        var title = typeof item.title === 'string' ? item.title.slice(0, 200) : '';
+        var text = typeof item.text === 'string' ? item.text.slice(0, 4000) : '';
+        if (!title.trim() && !text.trim()) return;
+        var updatedAt = typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
+        tipEditsClean[bid] = { title: title, text: text, updatedAt: updatedAt };
+      });
+    }
     return {
       v: 1,
       blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
@@ -694,6 +737,7 @@
       hl: hlClean,
       notes: notesClean,
       mcqMarks: mcqMarksClean,
+      tipEdits: tipEditsClean,
       ui: {
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
@@ -722,7 +766,8 @@
       Object.keys(st.mcqs || {}).length > 0 ||
       Object.keys(st.hl || {}).length > 0 ||
       Object.keys(st.notes || {}).length > 0 ||
-      Object.keys(st.mcqMarks || {}).length > 0
+      Object.keys(st.mcqMarks || {}).length > 0 ||
+      Object.keys(st.tipEdits || {}).length > 0
     );
   }
 
@@ -812,6 +857,16 @@
       if (addedAny) {
         uMarks.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
         merged.mcqMarks[mkKey] = uMarks;
+        changed = true;
+      }
+    });
+
+    Object.keys(guestSt.tipEdits).forEach(function (bid) {
+      var gTip = guestSt.tipEdits[bid];
+      if (!gTip) return;
+      var uTip = merged.tipEdits[bid];
+      if (!uTip || (gTip.updatedAt || 0) > (uTip.updatedAt || 0)) {
+        merged.tipEdits[bid] = Object.assign({}, gTip);
         changed = true;
       }
     });
@@ -1908,7 +1963,7 @@
         ? '<thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead>'
         : '';
       var tbody = '<tbody>' + parsed.rows.map(function (row) {
-        return '<tr data-row-id="' + esc(row.id || '') + '">' +
+        return '<tr data-row-id="' + esc(row.id || '') + '" data-gj-row="' + esc(row.id || '') + '">' +
           row.cellSlotKeys.map(function (cSlotKey) {
             return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey) : renderSlotNormalHtml(cSlotKey, blockId)) + '</td>';
           }).join('') +
@@ -1923,15 +1978,44 @@
       );
     }
 
-    // tip block (no blanks)
+    // tip block (no blanks; supports private per-user inline editing)
     var kind = block.tipKind || '易错点';
+    var tipEdit = state && state.tipEdits ? state.tipEdits[blockId] : null;
+    var hasTipEdit = !!(tipEdit && (typeof tipEdit.title === 'string' || typeof tipEdit.text === 'string'));
+    var tipTitle = hasTipEdit && typeof tipEdit.title === 'string' ? tipEdit.title : (block.title || '');
+    var tipText = hasTipEdit && typeof tipEdit.text === 'string' ? tipEdit.text : (block.text || '');
+    var isTipEditing = !isEditMode && editingTipBlocks.has(blockId);
+
+    if (isTipEditing) {
+      return (
+        '<div class="gj-block gj-tip' + tipKindClass(kind) + ' is-editing" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '">' +
+          '<div class="gj-tip-head">' +
+            '<span class="gj-tip-kind">' + esc(kind) + '</span>' +
+            '<span class="gj-tip-edit-badge">仅保存在个人账号，不共享</span>' +
+          '</div>' +
+          '<div class="gj-tip-editor" data-gj-tip-editor="' + esc(blockId) + '">' +
+            '<input class="gj-tip-title-input" type="text" maxlength="200" data-gj-tip-title-input="' + esc(blockId) + '" value="' + esc(tipTitle) + '" placeholder="卡片标题（可选）..." autocomplete="off" />' +
+            '<textarea class="gj-tip-text-input" rows="4" maxlength="4000" data-gj-tip-text-input="' + esc(blockId) + '" placeholder="写下你的专属记忆要点、口诀或易错提醒...">' + esc(tipText) + '</textarea>' +
+            '<div class="gj-tip-editor-foot">' +
+              (hasTipEdit ? '<button class="gj-tip-btn is-restore" type="button" data-gj-tip-restore="' + esc(blockId) + '">恢复原版</button>' : '<span></span>') +
+              '<div class="gj-tip-editor-right">' +
+                '<button class="gj-tip-btn" type="button" data-gj-tip-cancel="' + esc(blockId) + '">取消</button>' +
+                '<button class="gj-tip-btn is-save" type="button" data-gj-tip-save="' + esc(blockId) + '">保存 (Ctrl+Enter)</button>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+        '</div>'
+      );
+    }
+
     return (
-      '<div class="gj-block gj-tip' + tipKindClass(kind) + flashCls + '" data-block-id="' + esc(blockId) + '">' +
+      '<div class="gj-block gj-tip' + tipKindClass(kind) + (hasTipEdit ? ' is-customized' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '">' +
         '<div class="gj-tip-head">' +
           '<span class="gj-tip-kind">' + esc(kind) + '</span>' +
-          (block.title ? '<span class="gj-tip-title">' + esc(block.title) + '</span>' : '') +
+          (tipTitle ? '<span class="gj-tip-title">' + esc(tipTitle) + '</span>' : '') +
+          (!isEditMode ? '<button class="gj-tip-edit-btn" type="button" data-gj-tip-edit="' + esc(blockId) + '" title="编辑个人卡片">编辑</button>' : '') +
         '</div>' +
-        '<div class="gj-tip-text">' + esc(block.text || '') + '</div>' +
+        '<div class="gj-tip-text">' + esc(tipText) + '</div>' +
       '</div>'
     );
   }
@@ -2363,7 +2447,7 @@
     }
 
     return (
-      '<div class="' + cardCls + '" data-gj-pk-card="' + esc(pkId) + '">' +
+      '<div class="' + cardCls + '" data-gj-pk-card="' + esc(pkId) + '" data-gj-pk-id="' + esc(pkId) + '">' +
         '<div class="gj-pk-top">' +
           '<div class="gj-pk-wrong-wrap">' +
             '<span class="gj-pk-num">' + esc(meta.num) + '.</span>' +
@@ -2654,7 +2738,7 @@
 
     var stemMarkKey = q.id + ':stem';
     return (
-      '<article class="' + cardCls + '" data-gj-mcq-card="' + esc(q.id) + '">' +
+      '<article class="' + cardCls + '" data-gj-mcq-card="' + esc(q.id) + '" data-gj-mcq="' + esc(q.id) + '">' +
         '<div class="gj-mcq-meta">' +
           '<span class="gj-mcq-type' + (isMulti ? ' is-multi' : '') + '">' + esc(isMulti ? '多选' : '单选') + '</span>' +
           '<span class="gj-mcq-id">' + esc(formatMcqDisplayNum(q.id)) + '</span>' +
@@ -2821,61 +2905,1200 @@
       '<div class="gj-sec-actions">' + actionsHtml + '</div>';
   }
 
-  function matchesSearchText(haystack, needle) {
-    if (!needle) return true;
-    return String(haystack || '').toLowerCase().indexOf(needle) !== -1;
+  // ===== Global Cross-7-Section Search Engine & Spotlight Jump =====
+  var SEARCH_PUNCT_RE = /[\s\u3000.,;:!?'"`~@#$%^&*()\-_=+\[\]{}\\|/<>，。、；：！？“”‘’（）【】《》〈〉「」『』〔〕—–·…～￥]/g;
+  var SEARCH_PUNCT_CHAR_RE = /^[\s\u3000.,;:!?'"`~@#$%^&*()\-_=+\[\]{}\\|/<>，。、；：！？“”‘’（）【】《》〈〉「」『』〔〕—–·…～￥]$/;
+  var SEARCH_PARTICLE_RE = /[的之了在是与和及中里省]/g;
+  var SEARCH_PARTICLE_CHAR_RE = /^[的之了在是与和及中里省]$/;
+  var SEARCH_MAX_DISPLAY = 50;
+
+  function stripBlanksSyntax(raw) {
+    return String(raw == null ? '' : raw).replace(/\{\{([^{}]+)\}\}/g, '$1');
   }
 
-  function unitMatchesSearch(u, needle) {
-    if (!needle) return true;
-    if (matchesSearchText(u.title, needle)) return true;
-    var uNotes = state.notes && state.notes[u.id];
-    if (Array.isArray(uNotes)) {
-      for (var un = 0; un < uNotes.length; un++) {
-        if (matchesSearchText(uNotes[un].anchorText || uNotes[un].quote, needle) || matchesSearchText(uNotes[un].text || uNotes[un].content, needle)) return true;
+  function normBasicRaw(s) {
+    return toHalfWidth(String(s == null ? '' : s)).toLowerCase();
+  }
+
+  function normBasic(s) {
+    return normBasicRaw(s).trim();
+  }
+
+  function normCompact(s) {
+    return normBasicRaw(s).replace(SEARCH_PUNCT_RE, '');
+  }
+
+  function normLoose(s) {
+    return normCompact(s).replace(SEARCH_PARTICLE_RE, '');
+  }
+
+  function parseMcqNum(id) {
+    var m = /(\d+)$/.exec(String(id || ''));
+    return m ? parseInt(m[1], 10) : null;
+  }
+
+  function parseQueryMcqNum(qBasic) {
+    var m = /^(?:t|题|第)?0*(\d{1,3})(?:题)?$/.exec(qBasic);
+    if (!m) return null;
+    var n = parseInt(m[1], 10);
+    return n > 0 ? n : null;
+  }
+
+  function makeSearchField(kind, text, weight, label) {
+    var clean = String(text == null ? '' : text);
+    if (!clean.trim()) return null;
+    return {
+      kind: kind,
+      label: label || '',
+      text: clean,
+      weight: weight,
+      nb: normBasicRaw(clean),
+      nc: normCompact(clean),
+      nl: normLoose(clean),
+    };
+  }
+
+  function getSectionMetaInfo(secId) {
+    if (!manifest || !Array.isArray(manifest.sections)) {
+      return { id: secId, title: secId, order: 99 };
+    }
+    for (var i = 0; i < manifest.sections.length; i++) {
+      if (manifest.sections[i].id === secId) {
+        return { id: secId, title: manifest.sections[i].title || secId, order: i };
       }
     }
-    var blocks = Array.isArray(u.blocks) ? u.blocks : [];
-    for (var i = 0; i < blocks.length; i++) {
-      var b = blocks[i];
-      if (matchesSearchText(b.title, needle) || matchesSearchText(b.text, needle) || matchesSearchText(b.caption, needle)) return true;
-      var entry = blockMap.get(b.id);
-      if (entry && matchesSearchText(entry.parsed.restoredText, needle)) return true;
-      var bNotes = state.notes && state.notes[b.id];
-      if (Array.isArray(bNotes)) {
-        for (var bn = 0; bn < bNotes.length; bn++) {
-          if (matchesSearchText(bNotes[bn].anchorText || bNotes[bn].quote, needle) || matchesSearchText(bNotes[bn].text || bNotes[bn].content, needle)) return true;
+    return { id: secId, title: secId, order: 99 };
+  }
+
+  function ensureSectionSearchDocs(secId, secData) {
+    if (!secData || typeof secData !== 'object') return [];
+    if (sectionSearchDocs.has(secId)) return sectionSearchDocs.get(secId);
+
+    var secMeta = getSectionMetaInfo(secId);
+    var docs = [];
+    var docSeq = 0;
+    var units = Array.isArray(secData.units) ? secData.units : [];
+    var mcqs = Array.isArray(secData.mcqs) ? secData.mcqs : [];
+    var localUnitTitleMap = new Map();
+
+    for (var ui = 0; ui < units.length; ui++) {
+      var u = units[ui];
+      if (!u || !u.id || u.deprecated) continue;
+      var uTitle = String(u.title || '');
+      localUnitTitleMap.set(u.id, uTitle);
+      globalUnitMeta.set(u.id, {
+        sectionId: secId,
+        sectionTitle: secMeta.title,
+        sectionOrder: secMeta.order,
+        unitId: u.id,
+        unitTitle: uTitle,
+      });
+
+      // Unit title doc
+      var uFields = [];
+      var uf = makeSearchField('unitTitle', uTitle, 600, '');
+      if (uf) uFields.push(uf);
+      if (uFields.length > 0) {
+        docs.push({
+          key: 'unit:' + u.id,
+          category: 'knowledge',
+          targetType: 'unit',
+          typeBadge: '单元',
+          typeClass: 'is-knowledge',
+          sectionId: secId,
+          sectionTitle: secMeta.title,
+          sectionOrder: secMeta.order,
+          docOrder: docSeq++,
+          unitId: u.id,
+          unitTitle: uTitle,
+          fields: uFields,
+        });
+      }
+
+      // Knowledge blocks (para / table / tip)
+      var blocks = Array.isArray(u.blocks) ? u.blocks : [];
+      for (var bi = 0; bi < blocks.length; bi++) {
+        var b = blocks[bi];
+        if (!b || !b.id) continue;
+        globalBlockMeta.set(b.id, {
+          sectionId: secId,
+          sectionTitle: secMeta.title,
+          sectionOrder: secMeta.order,
+          unitId: u.id,
+          unitTitle: uTitle,
+        });
+
+        if (b.type === 'para') {
+          var pText = stripBlanksSyntax(b.text);
+          var pf = makeSearchField('para', pText, 450, '');
+          if (pf) {
+            docs.push({
+              key: 'block:' + b.id,
+              category: 'knowledge',
+              targetType: 'block',
+              typeBadge: '知识点',
+              typeClass: 'is-knowledge',
+              sectionId: secId,
+              sectionTitle: secMeta.title,
+              sectionOrder: secMeta.order,
+              docOrder: docSeq++,
+              unitId: u.id,
+              unitTitle: uTitle,
+              blockId: b.id,
+              fields: [pf],
+            });
+          }
+        } else if (b.type === 'tip') {
+          var tipFields = [];
+          var tHead = (b.tipKind ? b.tipKind + ' · ' : '') + (b.title || '');
+          var tf1 = makeSearchField('tipTitle', tHead, 600, '');
+          var tf2 = makeSearchField('tipText', b.text || '', 450, '');
+          if (tf1) tipFields.push(tf1);
+          if (tf2) tipFields.push(tf2);
+          if (tipFields.length > 0) {
+            docs.push({
+              key: 'block:' + b.id,
+              category: 'knowledge',
+              targetType: 'block',
+              typeBadge: b.tipKind || '知识点',
+              typeClass: 'is-knowledge',
+              isTipBlock: true,
+              tipKind: b.tipKind || '',
+              sectionId: secId,
+              sectionTitle: secMeta.title,
+              sectionOrder: secMeta.order,
+              docOrder: docSeq++,
+              unitId: u.id,
+              unitTitle: uTitle,
+              blockId: b.id,
+              fields: tipFields,
+            });
+          }
+        } else if (b.type === 'table') {
+          var cols = Array.isArray(b.columns) ? b.columns : [];
+          var capFields = [];
+          if (b.caption) {
+            var cf = makeSearchField('tableCaption', b.caption, 600, '表格：');
+            if (cf) capFields.push(cf);
+          }
+          if (cols.length > 0) {
+            var colsf = makeSearchField('tableCols', cols.join(' / '), 450, '表头：');
+            if (colsf) capFields.push(colsf);
+          }
+          if (capFields.length > 0) {
+            docs.push({
+              key: 'block:' + b.id,
+              category: 'knowledge',
+              targetType: 'block',
+              typeBadge: '知识点 · 表格',
+              typeClass: 'is-knowledge',
+              sectionId: secId,
+              sectionTitle: secMeta.title,
+              sectionOrder: secMeta.order,
+              docOrder: docSeq++,
+              unitId: u.id,
+              unitTitle: uTitle,
+              blockId: b.id,
+              fields: capFields,
+            });
+          }
+
+          var rows = Array.isArray(b.rows) ? b.rows : [];
+          for (var ri = 0; ri < rows.length; ri++) {
+            var row = rows[ri];
+            if (!row || !row.id) continue;
+            var cells = Array.isArray(row.cells) ? row.cells : [];
+            var rowFields = [];
+            var cleanCells = [];
+            for (var ci = 0; ci < cells.length; ci++) {
+              var cText = stripBlanksSyntax(cells[ci]);
+              cleanCells.push(cText);
+              var cLabel = ci === 0 ? '' : (cols[ci] ? cols[ci] + '：' : '');
+              var rcf = makeSearchField(ci === 0 ? 'rowTitle' : 'rowCell', cText, ci === 0 ? 600 : 450, cLabel);
+              if (rcf) rowFields.push(rcf);
+            }
+            if (cleanCells.length > 1) {
+              var combinedRow = makeSearchField('rowAll', cleanCells.join(' · '), 420, '');
+              if (combinedRow) rowFields.push(combinedRow);
+            }
+            if (rowFields.length > 0) {
+              docs.push({
+                key: 'row:' + row.id,
+                category: 'knowledge',
+                targetType: 'row',
+                typeBadge: '知识点 · 表格',
+                typeClass: 'is-knowledge',
+                sectionId: secId,
+                sectionTitle: secMeta.title,
+                sectionOrder: secMeta.order,
+                docOrder: docSeq++,
+                unitId: u.id,
+                unitTitle: uTitle,
+                blockId: b.id,
+                rowId: row.id,
+                fields: rowFields,
+              });
+            }
+          }
+        }
+      }
+
+      // Paikeng items
+      var groups = Array.isArray(u.paikengGroups) ? u.paikengGroups : [];
+      for (var gi = 0; gi < groups.length; gi++) {
+        var g = groups[gi];
+        if (!g) continue;
+        var items = Array.isArray(g.items) ? g.items : [];
+        var seqNum = 0;
+        for (var pi = 0; pi < items.length; pi++) {
+          var item = items[pi];
+          if (!item || !item.id || item.deprecated) continue;
+          seqNum++;
+          var pFields = [];
+          var pkTextStr = getPkText(item);
+          var pkf1 = makeSearchField('pkText', pkTextStr, 450, '');
+          if (pkf1) pFields.push(pkf1);
+          if (!item.isCorrect && item.right) {
+            var pkf2 = makeSearchField('pkRight', item.right, 430, '正确：');
+            if (pkf2) pFields.push(pkf2);
+          }
+          if (item.note) {
+            var pkf3 = makeSearchField('pkNote', item.note, 200, '简析：');
+            if (pkf3) pFields.push(pkf3);
+          }
+          if (pFields.length > 0) {
+            docs.push({
+              key: 'pk:' + item.id,
+              category: 'paikeng',
+              targetType: 'paikeng',
+              typeBadge: '排坑 #' + (typeof item.num === 'number' && item.num > 0 ? item.num : seqNum),
+              typeClass: 'is-paikeng',
+              sectionId: secId,
+              sectionTitle: secMeta.title,
+              sectionOrder: secMeta.order,
+              docOrder: docSeq++,
+              unitId: u.id,
+              unitTitle: uTitle,
+              pkId: item.id,
+              fields: pFields,
+            });
+          }
         }
       }
     }
-    var groups = Array.isArray(u.paikengGroups) ? u.paikengGroups : [];
-    for (var g = 0; g < groups.length; g++) {
-      var items = Array.isArray(groups[g].items) ? groups[g].items : [];
-      for (var it = 0; it < items.length; it++) {
-        if (matchesSearchText(getPkText(items[it]), needle) || matchesSearchText(items[it].right, needle) || matchesSearchText(items[it].note, needle)) return true;
+
+    // MCQs (never index q.sourceNotes!)
+    for (var mi = 0; mi < mcqs.length; mi++) {
+      var q = mcqs[mi];
+      if (!q || !q.id || q.deprecated) continue;
+      var qFields = [];
+      var sf = makeSearchField('stem', q.stem || '', 600, '');
+      if (sf) qFields.push(sf);
+      if (Array.isArray(q.statements)) {
+        for (var si = 0; si < q.statements.length; si++) {
+          var stf = makeSearchField('stmt', q.statements[si], 450, '');
+          if (stf) qFields.push(stf);
+        }
       }
+      var opts = getMcqOptionsList(q);
+      for (var oi = 0; oi < opts.length; oi++) {
+        var of = makeSearchField('opt', opts[oi].text, 380, opts[oi].key + '. ');
+        if (of) qFields.push(of);
+      }
+      if (q.explanation) {
+        var expPlain = parseExplanationBold(q.explanation).plainText;
+        var ef = makeSearchField('exp', expPlain, 200, '解析：');
+        if (ef) qFields.push(ef);
+      }
+      var dispNum = formatMcqDisplayNum(q.id);
+      docs.push({
+        key: 'mcq:' + q.id,
+        category: 'mcq',
+        targetType: 'mcq',
+        typeBadge: '选择题 ' + dispNum,
+        typeClass: 'is-mcq',
+        sectionId: secId,
+        sectionTitle: secMeta.title,
+        sectionOrder: secMeta.order,
+        docOrder: docSeq++,
+        unitId: q.unitId || null,
+        unitTitle: q.unitId ? (localUnitTitleMap.get(q.unitId) || '') : '本板块拓展 / 通用题组',
+        mcqId: q.id,
+        mcqNum: parseMcqNum(q.id),
+        displayNum: dispNum,
+        dupOf: q.dupOf || null,
+        stemPreview: String(q.stem || ''),
+        fields: qFields,
+      });
     }
-    var mids = Array.isArray(u.mcqIds) ? u.mcqIds : [];
-    for (var m = 0; m < mids.length; m++) {
-      var q = mcqMap.get(mids[m]);
-      if (q && mcqMatchesSearch(q, needle)) return true;
-    }
-    return false;
+
+    sectionSearchDocs.set(secId, docs);
+    return docs;
   }
 
-  function mcqMatchesSearch(q, needle) {
-    if (!needle) return true;
-    if (matchesSearchText(q.stem, needle) || matchesSearchText(q.explanation, needle) || matchesSearchText(parseExplanationBold(q.explanation || '').plainText, needle) || matchesSearchText(q.id, needle)) return true;
-    if (Array.isArray(q.statements)) {
-      for (var i = 0; i < q.statements.length; i++) {
-        if (matchesSearchText(q.statements[i], needle)) return true;
+  function ensureAllSectionsLoaded() {
+    if (!manifest || !Array.isArray(manifest.sections) || manifest.sections.length === 0) {
+      return Promise.resolve();
+    }
+    var missing = [];
+    for (var i = 0; i < manifest.sections.length; i++) {
+      var sec = manifest.sections[i];
+      if (sectionCache.has(sec.id)) {
+        ensureSectionSearchDocs(sec.id, sectionCache.get(sec.id));
+      } else {
+        missing.push(sec);
       }
     }
-    var opts = getMcqOptionsList(q);
-    for (var j = 0; j < opts.length; j++) {
-      if (matchesSearchText(opts[j].text, needle)) return true;
+    if (missing.length === 0) {
+      allSectionsLoaded = true;
+      allSectionsLoading = false;
+      return Promise.resolve();
     }
-    return false;
+    if (allSectionsPromise) return allSectionsPromise;
+
+    allSectionsLoading = true;
+    if (searchDropdownOpen && searchQuery.trim()) {
+      renderSearchDropdown();
+    }
+
+    var p = Promise.all(missing.map(function (sec) {
+      var url = '/data/gongji/' + encodeURIComponent(sec.file);
+      return fetch(url, { credentials: 'same-origin' })
+        .then(function (resp) {
+          if (!resp.ok) return null;
+          return resp.json();
+        })
+        .then(function (data) {
+          if (data && typeof data === 'object') {
+            sectionCache.set(sec.id, data);
+            ensureSectionSearchDocs(sec.id, data);
+          }
+        })
+        .catch(function () { return null; });
+    })).then(function () {
+      allSectionsLoading = false;
+      allSectionsLoaded = manifest.sections.every(function (s) { return sectionCache.has(s.id); });
+      if (!allSectionsLoaded) allSectionsPromise = null;
+
+      var curTrim = searchQuery.trim();
+      if (curTrim) {
+        runGlobalSearch(curTrim);
+        if (searchDropdownOpen) renderSearchDropdown();
+        if (pendingAutoJumpQuery && pendingAutoJumpQuery === curTrim && !searchComposing) {
+          pendingAutoJumpQuery = '';
+          triggerAutoJumpIfReady(curTrim);
+        }
+      }
+    });
+
+    allSectionsPromise = p;
+    return p;
+  }
+
+  function buildQuerySpec(rawQuery) {
+    var raw = String(rawQuery == null ? '' : rawQuery).trim();
+    var basic = normBasic(raw);
+    var compact = normCompact(raw);
+    var looseRaw = normLoose(raw);
+    var loose = looseRaw.length > 0 ? looseRaw : '';
+    var mcqNum = parseQueryMcqNum(basic);
+    var rawTokens = basic.split(/\s+/).filter(Boolean);
+    var tokens = [];
+    for (var i = 0; i < rawTokens.length; i++) {
+      var tc = normCompact(rawTokens[i]);
+      if (!tc) continue;
+      var tl = normLoose(rawTokens[i]);
+      tokens.push({ raw: rawTokens[i], compact: tc, loose: tl });
+    }
+    var seed = '';
+    var seedMode = 'loose';
+    if (loose.length >= 4 && /[\u4e00-\u9fff]/.test(loose)) {
+      seed = loose;
+      seedMode = 'loose';
+    } else if (compact.length >= 4 && /[\u4e00-\u9fff]/.test(compact)) {
+      seed = compact;
+      seedMode = 'compact';
+    }
+    var bigrams = [];
+    if (seed.length >= 4) {
+      for (var j = 0; j < seed.length - 1; j++) {
+        bigrams.push(seed.slice(j, j + 2));
+      }
+    }
+    return {
+      raw: raw,
+      basic: basic,
+      compact: compact,
+      loose: loose,
+      mcqNum: mcqNum,
+      tokens: tokens,
+      seed: seed,
+      seedMode: seedMode,
+      bigrams: bigrams,
+    };
+  }
+
+  function matchOrderedBigrams(hay, bigrams, seedLen) {
+    var m = bigrams.length;
+    if (m < 3 || !hay || hay.length < 4) return null;
+    var maxSpan = Math.max(seedLen * 3, seedLen + 18);
+    var minRequired = Math.ceil(m * 0.8);
+
+    // Collect up to 6 candidate start anchors from the first two bigrams
+    var starts = [];
+    for (var probe = 0; probe < 2 && starts.length < 6; probe++) {
+      var from = 0;
+      while (starts.length < 6) {
+        var found = hay.indexOf(bigrams[probe], from);
+        if (found === -1) break;
+        starts.push({ startPos: found, firstBigramIdx: probe });
+        from = found + 1;
+      }
+    }
+    if (starts.length === 0) return null;
+
+    var best = null;
+    for (var s = 0; s < starts.length; s++) {
+      var anchor = starts[s];
+      var cursor = anchor.startPos;
+      var firstPos = -1;
+      var lastPos = -1;
+      var matched = [];
+      for (var i = anchor.firstBigramIdx; i < m; i++) {
+        var pos = hay.indexOf(bigrams[i], cursor);
+        if (pos === -1) continue;
+        if (firstPos !== -1 && (pos - firstPos) > maxSpan) continue;
+        if (firstPos === -1) firstPos = pos;
+        lastPos = pos + 2;
+        matched.push(pos);
+        cursor = pos + 1;
+      }
+      if (matched.length >= minRequired) {
+        var span = lastPos - firstPos;
+        if (!best || matched.length > best.matched.length || (matched.length === best.matched.length && span < best.span)) {
+          best = { matched: matched, firstPos: firstPos, lastPos: lastPos, span: span, ratio: matched.length / m };
+        }
+      }
+    }
+    return best;
+  }
+
+  function matchField(field, qSpec) {
+    // Tier 1a: normBasic direct match
+    if (qSpec.basic && field.nb.indexOf(qSpec.basic) !== -1) {
+      var exactBasic = field.nb.trim() === qSpec.basic ? 140 : 0;
+      return {
+        tier: 1,
+        mode: 'basic',
+        score: 3000 + field.weight + 80 + exactBasic,
+        field: field,
+      };
+    }
+    // Tier 1b: normCompact direct match
+    if (qSpec.compact && field.nc.indexOf(qSpec.compact) !== -1) {
+      var exactCompact = field.nc === qSpec.compact ? 140 : 0;
+      return {
+        tier: 1,
+        mode: 'compact',
+        score: 3000 + field.weight + exactCompact,
+        field: field,
+      };
+    }
+    // Tier 2: normLoose (particle-stripped) match
+    if (qSpec.loose && field.nl.indexOf(qSpec.loose) !== -1) {
+      var exactLoose = field.nl === qSpec.loose ? 100 : 0;
+      return {
+        tier: 2,
+        mode: 'loose',
+        score: 2200 + field.weight + exactLoose,
+        field: field,
+      };
+    }
+    // Tier 3a: Multi-token whitespace query (all tokens hit)
+    if (qSpec.tokens.length >= 2) {
+      var minPos = Infinity;
+      var maxPos = -1;
+      var prevPos = -1;
+      var ordered = true;
+      for (var ti = 0; ti < qSpec.tokens.length; ti++) {
+        var tok = qSpec.tokens[ti];
+        var p = field.nc.indexOf(tok.compact);
+        var pLen = tok.compact.length;
+        if (p === -1 && tok.loose) {
+          p = field.nl.indexOf(tok.loose);
+          pLen = tok.loose.length;
+        }
+        if (p === -1) return null;
+        if (p < minPos) minPos = p;
+        if (p + pLen > maxPos) maxPos = p + pLen;
+        if (p < prevPos) ordered = false;
+        prevPos = p;
+      }
+      var tSpan = Math.max(0, maxPos - minPos);
+      var tCompactBonus = Math.max(0, 160 - Math.min(160, tSpan * 2));
+      var tOrderBonus = ordered ? 80 : 0;
+      return {
+        tier: 3,
+        mode: 'tokens',
+        score: 1500 + field.weight + tCompactBonus + tOrderBonus,
+        field: field,
+      };
+    }
+    // Tier 3b: Continuous Chinese >= 4 chars ordered 2-gram >= 80% + compact span
+    if (qSpec.bigrams.length >= 3) {
+      var hay = qSpec.seedMode === 'loose' ? field.nl : field.nc;
+      var bgRes = matchOrderedBigrams(hay, qSpec.bigrams, qSpec.seed.length);
+      if (bgRes) {
+        var ratioBonus = Math.round(bgRes.ratio * 120);
+        var bgCompactBonus = Math.max(0, 100 - Math.min(100, Math.max(0, bgRes.span - qSpec.seed.length) * 4));
+        return {
+          tier: 3,
+          mode: 'bigrams',
+          score: 1100 + field.weight + ratioBonus + bgCompactBonus,
+          field: field,
+          bgRes: bgRes,
+        };
+      }
+    }
+    return null;
+  }
+
+  function mergeHighlightRanges(ranges) {
+    if (!ranges || ranges.length === 0) return [];
+    ranges.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
+    var out = [ranges[0].slice()];
+    for (var i = 1; i < ranges.length; i++) {
+      var cur = ranges[i];
+      var last = out[out.length - 1];
+      if (cur[0] <= last[1]) {
+        if (cur[1] > last[1]) last[1] = cur[1];
+      } else {
+        out.push(cur.slice());
+      }
+    }
+    return out;
+  }
+
+  function buildCharMaps(orig) {
+    var nbChars = [];
+    var nbMap = [];
+    var ncChars = [];
+    var ncMap = [];
+    var nlChars = [];
+    var nlMap = [];
+    for (var i = 0; i < orig.length; i++) {
+      var ch = toHalfWidth(orig.charAt(i)).toLowerCase();
+      nbChars.push(ch);
+      nbMap.push(i);
+      if (!SEARCH_PUNCT_CHAR_RE.test(ch)) {
+        ncChars.push(ch);
+        ncMap.push(i);
+        if (!SEARCH_PARTICLE_CHAR_RE.test(ch)) {
+          nlChars.push(ch);
+          nlMap.push(i);
+        }
+      }
+    }
+    return {
+      nbStr: nbChars.join(''),
+      nbMap: nbMap,
+      ncStr: ncChars.join(''),
+      ncMap: ncMap,
+      nlStr: nlChars.join(''),
+      nlMap: nlMap,
+    };
+  }
+
+  function buildSnippetHtml(hit, qSpec) {
+    if (hit.matchMode === 'mcqNum') {
+      var preview = hit.stemPreview || '';
+      var cut = preview.length > 76 ? (preview.slice(0, 76) + '…') : preview;
+      return '<mark class="gj-search-mark">' + esc(hit.displayNum) + '</mark> ' + esc(cut);
+    }
+
+    var field = hit.matchedField;
+    if (!field || !field.text) return '';
+    var orig = field.text;
+    var maps = buildCharMaps(orig);
+    var ranges = [];
+    var idx, i, sIdx, eIdx;
+
+    if (hit.matchMode === 'basic') {
+      idx = maps.nbStr.indexOf(qSpec.basic);
+      if (idx !== -1) {
+        sIdx = maps.nbMap[idx];
+        eIdx = maps.nbMap[Math.min(maps.nbMap.length - 1, idx + qSpec.basic.length - 1)] + 1;
+        ranges.push([sIdx, eIdx]);
+      }
+    } else if (hit.matchMode === 'compact') {
+      idx = maps.ncStr.indexOf(qSpec.compact);
+      if (idx !== -1) {
+        sIdx = maps.ncMap[idx];
+        eIdx = maps.ncMap[Math.min(maps.ncMap.length - 1, idx + qSpec.compact.length - 1)] + 1;
+        ranges.push([sIdx, eIdx]);
+      }
+    } else if (hit.matchMode === 'loose') {
+      idx = maps.nlStr.indexOf(qSpec.loose);
+      if (idx !== -1 && qSpec.loose.length > 0) {
+        var matchedOrig = new Set();
+        var firstOrig = maps.nlMap[idx];
+        var lastOrig = maps.nlMap[Math.min(maps.nlMap.length - 1, idx + qSpec.loose.length - 1)];
+        for (i = idx; i < idx + qSpec.loose.length && i < maps.nlMap.length; i++) {
+          matchedOrig.add(maps.nlMap[i]);
+        }
+        // Also highlight query particles (e.g. '省' in '河北省气候类型') inside the matched window
+        for (var k = firstOrig; k <= lastOrig; k++) {
+          if (matchedOrig.has(k)) continue;
+          var ck = normCompact(orig.charAt(k));
+          if (ck && qSpec.compact.indexOf(ck) !== -1) {
+            matchedOrig.add(k);
+          }
+        }
+        matchedOrig.forEach(function (pos) { ranges.push([pos, pos + 1]); });
+      }
+    } else if (hit.matchMode === 'tokens') {
+      for (i = 0; i < qSpec.tokens.length; i++) {
+        var tok = qSpec.tokens[i];
+        idx = maps.ncStr.indexOf(tok.compact);
+        if (idx !== -1 && tok.compact.length > 0) {
+          sIdx = maps.ncMap[idx];
+          eIdx = maps.ncMap[Math.min(maps.ncMap.length - 1, idx + tok.compact.length - 1)] + 1;
+          ranges.push([sIdx, eIdx]);
+        } else if (tok.loose) {
+          idx = maps.nlStr.indexOf(tok.loose);
+          if (idx !== -1) {
+            for (var j = idx; j < idx + tok.loose.length && j < maps.nlMap.length; j++) {
+              ranges.push([maps.nlMap[j], maps.nlMap[j] + 1]);
+            }
+          }
+        }
+      }
+    } else if (hit.matchMode === 'bigrams' && hit.bgRes && Array.isArray(hit.bgRes.matched)) {
+      var useMap = qSpec.seedMode === 'loose' ? maps.nlMap : maps.ncMap;
+      for (i = 0; i < hit.bgRes.matched.length; i++) {
+        var bp = hit.bgRes.matched[i];
+        if (bp < useMap.length) ranges.push([useMap[bp], useMap[bp] + 1]);
+        if (bp + 1 < useMap.length) ranges.push([useMap[bp + 1], useMap[bp + 1] + 1]);
+      }
+    }
+
+    ranges = mergeHighlightRanges(ranges);
+    var prefixHtml = field.label ? '<span class="gj-sd-field-label">' + esc(field.label) + '</span>' : '';
+    if (ranges.length === 0) {
+      var fallback = orig.length > 84 ? (orig.slice(0, 84) + '…') : orig;
+      return prefixHtml + esc(fallback);
+    }
+
+    var firstStart = ranges[0][0];
+    var firstEnd = ranges[0][1];
+    var winStart = Math.max(0, firstStart - 22);
+    var winEnd = Math.min(orig.length, Math.max(winStart + 84, firstEnd + 32));
+    if (winEnd - winStart < 84 && winStart > 0) {
+      winStart = Math.max(0, winEnd - 84);
+    }
+
+    var out = prefixHtml + (winStart > 0 ? '…' : '');
+    var cursor = winStart;
+    for (i = 0; i < ranges.length; i++) {
+      var rs = Math.max(winStart, ranges[i][0]);
+      var re = Math.min(winEnd, ranges[i][1]);
+      if (re <= cursor || rs >= winEnd) continue;
+      if (rs > cursor) out += esc(orig.slice(cursor, rs));
+      out += '<mark class="gj-search-mark">' + esc(orig.slice(rs, re)) + '</mark>';
+      cursor = re;
+    }
+    if (cursor < winEnd) out += esc(orig.slice(cursor, winEnd));
+    if (winEnd < orig.length) out += '…';
+    return out;
+  }
+
+  function evaluateDocMatch(doc, qSpec) {
+    // 1. Exact MCQ ID or display number match (highest priority)
+    if (doc.targetType === 'mcq') {
+      if (
+        (qSpec.mcqNum !== null && doc.mcqNum === qSpec.mcqNum) ||
+        (qSpec.basic && qSpec.basic === String(doc.mcqId || '').toLowerCase())
+      ) {
+        return {
+          score: 10000 - (doc.dupOf ? 30 : 0),
+          matchMode: 'mcqNum',
+          matchKind: 'num',
+          matchedField: doc.fields[0] || null,
+          bgRes: null,
+        };
+      }
+    }
+
+    var fieldsToSearch = doc.fields;
+    if (doc.isTipBlock && doc.blockId && state && state.tipEdits && state.tipEdits[doc.blockId]) {
+      var uTipEdit = state.tipEdits[doc.blockId];
+      var liveTipFields = [];
+      var liveHead = (doc.tipKind ? doc.tipKind + ' · ' : '') + (uTipEdit.title || '');
+      var ltf1 = makeSearchField('tipTitle', liveHead, 600, '');
+      var ltf2 = makeSearchField('tipText', uTipEdit.text || '', 450, '');
+      if (ltf1) liveTipFields.push(ltf1);
+      if (ltf2) liveTipFields.push(ltf2);
+      if (liveTipFields.length > 0) fieldsToSearch = liveTipFields;
+    }
+
+    var best = null;
+    for (var i = 0; i < fieldsToSearch.length; i++) {
+      var res = matchField(fieldsToSearch[i], qSpec);
+      if (res && (!best || res.score > best.score)) {
+        best = res;
+      }
+    }
+    if (!best) return null;
+    return {
+      score: best.score - (doc.dupOf ? 30 : 0),
+      matchMode: best.mode,
+      matchKind: best.field.kind,
+      matchedField: best.field,
+      bgRes: best.bgRes || null,
+    };
+  }
+
+  function collectUserNoteHits(qSpec) {
+    var out = [];
+    if (!state || !state.notes || typeof state.notes !== 'object') return out;
+    var keys = Object.keys(state.notes);
+    for (var i = 0; i < keys.length; i++) {
+      var targetKey = keys[i];
+      var list = state.notes[targetKey];
+      if (!Array.isArray(list) || list.length === 0) continue;
+      var meta = globalBlockMeta.get(targetKey) || globalUnitMeta.get(targetKey);
+      if (!meta) continue;
+      var isBlock = globalBlockMeta.has(targetKey);
+      for (var j = 0; j < list.length; j++) {
+        var n = list[j];
+        if (!n) continue;
+        var nFields = [];
+        var qTxt = n.anchorText || n.quote || '';
+        var cTxt = n.text || n.content || '';
+        var nf1 = makeSearchField('noteTitle', qTxt, 440, '笔记「引文」：');
+        var nf2 = makeSearchField('noteText', cTxt, 380, '手账：');
+        if (nf1) nFields.push(nf1);
+        if (nf2) nFields.push(nf2);
+        var best = null;
+        for (var f = 0; f < nFields.length; f++) {
+          var res = matchField(nFields[f], qSpec);
+          if (res && (!best || res.score > best.score)) best = res;
+        }
+        if (best) {
+          out.push({
+            key: 'note:' + targetKey + ':' + (n.id || j),
+            category: 'knowledge',
+            targetType: isBlock ? 'block' : 'unit',
+            typeBadge: '手账笔记',
+            typeClass: 'is-note',
+            sectionId: meta.sectionId,
+            sectionTitle: meta.sectionTitle,
+            sectionOrder: meta.sectionOrder,
+            docOrder: 90000 + j,
+            unitId: meta.unitId,
+            unitTitle: meta.unitTitle,
+            blockId: isBlock ? targetKey : null,
+            score: best.score,
+            matchMode: best.mode,
+            matchKind: best.field.kind,
+            matchedField: best.field,
+            bgRes: best.bgRes || null,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  function runGlobalSearch(rawQuery) {
+    var qSpec = buildQuerySpec(rawQuery);
+    if (!qSpec.raw) {
+      searchResults = [];
+      searchFilteredResults = [];
+      searchActiveIdx = 0;
+      return [];
+    }
+
+    var hits = [];
+    var sectionsOrder = (manifest && Array.isArray(manifest.sections)) ? manifest.sections : [];
+    for (var s = 0; s < sectionsOrder.length; s++) {
+      var secId = sectionsOrder[s].id;
+      if (!sectionCache.has(secId)) continue;
+      var docs = ensureSectionSearchDocs(secId, sectionCache.get(secId));
+      for (var d = 0; d < docs.length; d++) {
+        var doc = docs[d];
+        var m = evaluateDocMatch(doc, qSpec);
+        if (!m) continue;
+        hits.push({
+          key: doc.key,
+          category: doc.category,
+          targetType: doc.targetType,
+          typeBadge: doc.typeBadge,
+          typeClass: doc.typeClass,
+          sectionId: doc.sectionId,
+          sectionTitle: doc.sectionTitle,
+          sectionOrder: doc.sectionOrder,
+          docOrder: doc.docOrder,
+          unitId: doc.unitId,
+          unitTitle: doc.unitTitle,
+          blockId: doc.blockId || null,
+          rowId: doc.rowId || null,
+          pkId: doc.pkId || null,
+          mcqId: doc.mcqId || null,
+          displayNum: doc.displayNum || '',
+          stemPreview: doc.stemPreview || '',
+          score: m.score,
+          matchMode: m.matchMode,
+          matchKind: m.matchKind,
+          matchedField: m.matchedField,
+          bgRes: m.bgRes,
+        });
+      }
+    }
+
+    var noteHits = collectUserNoteHits(qSpec);
+    for (var ni = 0; ni < noteHits.length; ni++) hits.push(noteHits[ni]);
+
+    hits.sort(function (a, b) {
+      if (b.score !== a.score) return b.score - a.score;
+      if (a.sectionOrder !== b.sectionOrder) return a.sectionOrder - b.sectionOrder;
+      return a.docOrder - b.docOrder;
+    });
+
+    // Pre-build snippet HTML for top displayed candidates (plus any category-specific top hits)
+    var snippetBuilt = 0;
+    for (var hi = 0; hi < hits.length; hi++) {
+      if (snippetBuilt < 120) {
+        hits[hi].snippetHtml = buildSnippetHtml(hits[hi], qSpec);
+        snippetBuilt++;
+      } else {
+        hits[hi]._qSpec = qSpec;
+      }
+    }
+
+    searchResults = hits;
+    applySearchCategoryFilter();
+    return hits;
+  }
+
+  function applySearchCategoryFilter() {
+    if (searchCategory === 'all') {
+      searchFilteredResults = searchResults.slice();
+    } else {
+      searchFilteredResults = searchResults.filter(function (h) {
+        return h.category === searchCategory;
+      });
+    }
+    if (searchActiveIdx >= searchFilteredResults.length) {
+      searchActiveIdx = 0;
+    }
+  }
+
+  function positionSearchDropdown() {
+    if (!searchDropdown || !searchInput) return;
+    var rect = searchInput.getBoundingClientRect ? searchInput.getBoundingClientRect() : { bottom: 52, right: 480 };
+    var topPx = Math.max(8, Math.round((rect.bottom || 52) + 6));
+    searchDropdown.style.top = topPx + 'px';
+    var vw = window.innerWidth || 1024;
+    if (vw <= 720) {
+      searchDropdown.style.left = '12px';
+      searchDropdown.style.right = '12px';
+      searchDropdown.style.width = 'auto';
+    } else {
+      var rightPx = Math.max(12, Math.round(vw - (rect.right || vw - 16)));
+      searchDropdown.style.left = 'auto';
+      searchDropdown.style.right = rightPx + 'px';
+      searchDropdown.style.width = '';
+    }
+  }
+
+  function openSearchDropdown() {
+    if (!searchDropdown) return;
+    searchDropdownOpen = true;
+    positionSearchDropdown();
+    searchDropdown.classList.add('show');
+    renderSearchDropdown();
+  }
+
+  function closeSearchDropdown() {
+    searchDropdownOpen = false;
+    if (searchDropdown) {
+      searchDropdown.classList.remove('show');
+    }
+  }
+
+  function renderSearchDropdown() {
+    if (!searchDropdown) return;
+    var trimmed = searchQuery.trim();
+    if (!trimmed) {
+      closeSearchDropdown();
+      return;
+    }
+
+    var counts = { all: searchResults.length, mcq: 0, knowledge: 0, paikeng: 0 };
+    for (var i = 0; i < searchResults.length; i++) {
+      var cat = searchResults[i].category;
+      if (cat === 'mcq') counts.mcq++;
+      else if (cat === 'paikeng') counts.paikeng++;
+      else counts.knowledge++;
+    }
+
+    var cats = [
+      { key: 'all', label: '全部', n: counts.all },
+      { key: 'mcq', label: '选择题', n: counts.mcq },
+      { key: 'knowledge', label: '知识点', n: counts.knowledge },
+      { key: 'paikeng', label: '排坑', n: counts.paikeng },
+    ];
+
+    var catsHtml = cats.map(function (c) {
+      var act = searchCategory === c.key ? ' active' : '';
+      return (
+        '<button type="button" class="gj-sd-cat' + act + '" data-gj-scat="' + c.key + '">' +
+          '<span>' + c.label + '</span>' +
+          '<span class="gj-sd-cat-n">' + c.n + '</span>' +
+        '</button>'
+      );
+    }).join('');
+
+    var loadingBadge = allSectionsLoading
+      ? '<span class="gj-sd-loading">正在加载全部 7 板块检索…</span>'
+      : '';
+
+    var listHtml = '';
+    if (allSectionsLoading && searchFilteredResults.length === 0) {
+      listHtml =
+        '<div class="gj-sd-empty">' +
+          '<div>正在加载全部 7 板块检索…</div>' +
+          '<div class="gj-sd-empty-sub">首次检索会并发缓存全部板块，后续毫秒级响应</div>' +
+        '</div>';
+    } else if (searchFilteredResults.length === 0) {
+      listHtml =
+        '<div class="gj-sd-empty">' +
+          '<div>未找到与「' + esc(trimmed) + '」相关的内容</div>' +
+          '<div class="gj-sd-empty-sub">可尝试缩短关键词、输入题号（如 T050）或切换上方分类</div>' +
+        '</div>';
+    } else {
+      var limit = Math.min(SEARCH_MAX_DISPLAY, searchFilteredResults.length);
+      var rowsHtml = [];
+      for (var r = 0; r < limit; r++) {
+        var hit = searchFilteredResults[r];
+        if (!hit.snippetHtml && hit._qSpec) {
+          hit.snippetHtml = buildSnippetHtml(hit, hit._qSpec);
+        }
+        var isAct = r === searchActiveIdx;
+        rowsHtml.push(
+          '<button type="button" class="gj-sd-item' + (isAct ? ' is-active' : '') + '" role="option" aria-selected="' + (isAct ? 'true' : 'false') + '" data-gj-sidx="' + r + '">' +
+            '<div class="gj-sd-meta">' +
+              '<span class="gj-sd-sec">' + esc(hit.sectionTitle) + '</span>' +
+              '<span class="gj-sd-type ' + esc(hit.typeClass) + '">' + esc(hit.typeBadge) + '</span>' +
+              (hit.unitTitle ? '<span class="gj-sd-unit">' + esc(hit.unitTitle) + '</span>' : '') +
+            '</div>' +
+            '<div class="gj-sd-snippet">' + (hit.snippetHtml || '') + '</div>' +
+          '</button>'
+        );
+      }
+      listHtml = rowsHtml.join('');
+      if (searchFilteredResults.length > limit) {
+        listHtml += '<div class="gj-sd-more">已显示前 ' + limit + ' 条最相关结果（共 ' + searchFilteredResults.length + ' 条）</div>';
+      }
+    }
+
+    searchDropdown.innerHTML =
+      '<div class="gj-sd-head">' +
+        '<div class="gj-sd-summary">' +
+          '<span>共找到 <b>' + counts.all + '</b> 条</span>' +
+          loadingBadge +
+        '</div>' +
+        '<div class="gj-sd-cats">' + catsHtml + '</div>' +
+      '</div>' +
+      '<div class="gj-sd-list" id="gjSearchList">' + listHtml + '</div>' +
+      '<div class="gj-sd-foot"><span>↑↓ 切换 · Enter 直达 · Esc 关闭</span><span>跨 7 板块全局检索</span></div>';
+  }
+
+  function updateSearchActiveItemUI() {
+    if (!searchDropdown) return;
+    var items = searchDropdown.querySelectorAll('.gj-sd-item');
+    for (var i = 0; i < items.length; i++) {
+      var active = i === searchActiveIdx;
+      items[i].classList.toggle('is-active', active);
+      items[i].setAttribute('aria-selected', active ? 'true' : 'false');
+      if (active && typeof items[i].scrollIntoView === 'function') {
+        items[i].scrollIntoView({ block: 'nearest' });
+      }
+    }
+  }
+
+  function applyJumpFlash(targetEl) {
+    clearTimeout(jumpFlashTimer);
+    if (lastJumpFlashEl && lastJumpFlashEl !== targetEl) {
+      lastJumpFlashEl.classList.remove('gj-jump-flash');
+    }
+    if (!targetEl) {
+      lastJumpFlashEl = null;
+      return;
+    }
+    targetEl.classList.remove('gj-jump-flash');
+    try { void targetEl.offsetWidth; } catch (e) {}
+    targetEl.classList.add('gj-jump-flash');
+    lastJumpFlashEl = targetEl;
+    if (typeof targetEl.scrollIntoView === 'function') {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+    jumpFlashTimer = setTimeout(function () {
+      if (targetEl) targetEl.classList.remove('gj-jump-flash');
+      if (lastJumpFlashEl === targetEl) lastJumpFlashEl = null;
+    }, 1800);
+  }
+
+  async function jumpToSearchResult(hit) {
+    if (!hit || !hit.sectionId) return false;
+    var myJump = ++jumpSeq;
+    closeAllPopovers();
+
+    var desiredView = hit.targetType === 'mcq' ? activeView : 'unit';
+    var viewChanged = desiredView !== activeView;
+    if (viewChanged) {
+      activeView = desiredView;
+      state.ui.view = activeView;
+      saveState(true);
+    }
+
+    var sectionSwitched = hit.sectionId !== activeSectionId || !activeSectionData;
+    if (sectionSwitched) {
+      await selectSection(hit.sectionId, false, { skipInitialRender: true });
+      if (myJump !== jumpSeq) return false;
+      if (activeSectionId !== hit.sectionId || !activeSectionData) return false;
+    }
+
+    var needRender = sectionSwitched || viewChanged;
+
+    if (hit.targetType === 'mcq') {
+      var q = mcqMap.get(hit.mcqId);
+      if (q && hit.matchKind === 'exp' && !state.mcqs[q.id] && !mcqPeekExp.has(q.id)) {
+        mcqPeekExp.add(q.id);
+        needRender = true;
+      }
+      if (activeView === 'quiz') {
+        if (q && q.dupOf && !showDuplicates) {
+          showDuplicates = true;
+          needRender = true;
+        }
+        if (q && quizFilter !== 'all') {
+          var qSt = state.mcqs[q.id];
+          var hiddenByFilter =
+            (quizFilter === 'todo' && !!qSt) ||
+            (quizFilter === 'wrong' && !(qSt && !qSt.ok)) ||
+            (quizFilter === 'multi' && q.qType !== '多选');
+          if (hiddenByFilter) {
+            quizFilter = 'all';
+            needRender = true;
+          }
+        }
+      } else {
+        var mcqUnitId = (hit.unitId && unitMap.has(hit.unitId)) ? hit.unitId : '__orphan__';
+        if (!openUnits.has(mcqUnitId)) {
+          openUnits.add(mcqUnitId);
+          if (mcqUnitId !== '__orphan__') {
+            state.ui.unitId = mcqUnitId;
+            saveState(true);
+          }
+          needRender = true;
+        }
+      }
+    } else {
+      if (hit.unitId && unitMap.has(hit.unitId)) {
+        if (!openUnits.has(hit.unitId)) {
+          openUnits.add(hit.unitId);
+          state.ui.unitId = hit.unitId;
+          saveState(true);
+          needRender = true;
+        }
+        if (editingBlankUnits.has(hit.unitId)) {
+          editingBlankUnits.delete(hit.unitId);
+          if (overridesDirty) saveBlankOverrides(true);
+          needRender = true;
+        }
+      }
+    }
+
+    if (needRender) {
+      renderMain();
+    }
+
+    var targetEl = null;
+    if (hit.targetType === 'mcq') {
+      targetEl = contentRoot.querySelector('[data-gj-mcq="' + cssEsc(hit.mcqId) + '"]');
+    } else if (hit.targetType === 'row') {
+      targetEl = contentRoot.querySelector('tr[data-gj-row="' + cssEsc(hit.rowId) + '"]');
+      if (!targetEl && hit.blockId) {
+        targetEl = contentRoot.querySelector('[data-gj-block="' + cssEsc(hit.blockId) + '"]');
+      }
+    } else if (hit.targetType === 'block') {
+      targetEl = contentRoot.querySelector('[data-gj-block="' + cssEsc(hit.blockId) + '"]');
+    } else if (hit.targetType === 'paikeng') {
+      targetEl = contentRoot.querySelector('[data-gj-pk-id="' + cssEsc(hit.pkId) + '"]');
+    } else if (hit.targetType === 'unit') {
+      targetEl = contentRoot.querySelector('[data-gj-unit="' + cssEsc(hit.unitId) + '"]');
+    }
+
+    if (!targetEl && !needRender) {
+      renderMain();
+      if (hit.targetType === 'mcq') targetEl = contentRoot.querySelector('[data-gj-mcq="' + cssEsc(hit.mcqId) + '"]');
+      else if (hit.targetType === 'row') targetEl = contentRoot.querySelector('tr[data-gj-row="' + cssEsc(hit.rowId) + '"]');
+      else if (hit.targetType === 'block') targetEl = contentRoot.querySelector('[data-gj-block="' + cssEsc(hit.blockId) + '"]');
+      else if (hit.targetType === 'paikeng') targetEl = contentRoot.querySelector('[data-gj-pk-id="' + cssEsc(hit.pkId) + '"]');
+      else if (hit.targetType === 'unit') targetEl = contentRoot.querySelector('[data-gj-unit="' + cssEsc(hit.unitId) + '"]');
+    }
+
+    applyJumpFlash(targetEl);
+    return !!targetEl;
+  }
+
+  function triggerAutoJumpIfReady(trimmed) {
+    if (!trimmed || searchComposing || searchQuery.trim() !== trimmed) return;
+    if (allSectionsLoading && !allSectionsLoaded) {
+      pendingAutoJumpQuery = trimmed;
+      return;
+    }
+    if (searchResults.length === 0) return;
+    var topHit = searchResults[0];
+    var autoKey = trimmed + '|' + topHit.key;
+    if (autoKey === lastAutoJumpedKey) return;
+    lastAutoJumpedKey = autoKey;
+    jumpToSearchResult(topHit);
+    if (searchResults.length === 1) {
+      closeSearchDropdown();
+    }
+  }
+
+  function handleGlobalSearchInput() {
+    searchQuery = searchInput ? searchInput.value : '';
+    if (searchClear) searchClear.classList.toggle('show', searchQuery.length > 0);
+    if (searchComposing) return;
+
+    var trimmed = searchQuery.trim();
+    clearTimeout(searchDebounceTimer);
+    pendingAutoJumpQuery = '';
+
+    if (!trimmed) {
+      searchResults = [];
+      searchFilteredResults = [];
+      searchActiveIdx = 0;
+      searchCategory = 'all';
+      lastAutoJumpedKey = '';
+      closeSearchDropdown();
+      return;
+    }
+
+    searchCategory = 'all';
+    searchActiveIdx = 0;
+    ensureAllSectionsLoaded();
+    runGlobalSearch(trimmed);
+    openSearchDropdown();
+
+    searchDebounceTimer = setTimeout(function () {
+      triggerAutoJumpIfReady(trimmed);
+    }, 340);
   }
 
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
@@ -2926,7 +4149,7 @@
     return (
       '<section class="gj-sub gj-sub-xh" data-gj-unit-xh="' + esc(u.id) + '">' +
         '<div class="gj-sub-head">' +
-          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span><span class="gj-sub-hint">' + (isEditing ? '正在调整本单元挖空' : '划选正文可标重点或记手账笔记') + '</span></div>' +
+          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span></div>' +
           (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
         '</div>' +
         renderUnitXhRibbonHtml(u.id) +
@@ -2974,7 +4197,7 @@
         bodyHtml +=
           '<section class="gj-sub gj-sub-pk">' +
             '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span><span class="gj-sub-hint">正确点「✓ 正确」，有误点「✗ 错误」或直接划选错词输入修改</span></div>' +
+              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span></div>' +
             '</div>' +
             pkGroupsHtml +
           '</section>';
@@ -2994,7 +4217,7 @@
     }
 
     return (
-      '<section class="gj-unit-card' + (isOpen ? ' is-open' : '') + (isEditing ? ' is-editing-blanks gj-mode-blank' : '') + '" data-gj-unit-card="' + esc(u.id) + '">' +
+      '<section class="gj-unit-card' + (isOpen ? ' is-open' : '') + (isEditing ? ' is-editing-blanks gj-mode-blank' : '') + '" data-gj-unit-card="' + esc(u.id) + '" data-gj-unit="' + esc(u.id) + '">' +
         '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + esc(u.id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">' +
           '<div class="gj-unit-head-left">' +
             '<h2 class="gj-unit-title">' + esc(u.title || '') + '</h2>' +
@@ -3010,32 +4233,30 @@
   }
 
   function renderUnitView() {
-    var needle = searchQuery.trim().toLowerCase();
     var units = [];
     unitMap.forEach(function (u) { units.push(u); });
 
-    var filteredUnits = units.filter(function (u) { return unitMatchesSearch(u, needle); });
-    var orphans = getOrphanMcqs().filter(function (q) { return mcqMatchesSearch(q, needle); });
+    var orphans = getOrphanMcqs();
 
-    if (filteredUnits.length === 0 && orphans.length === 0) {
+    if (units.length === 0 && orphans.length === 0) {
       contentRoot.innerHTML =
         '<div class="gj-state-card">' +
-          '<div class="gj-state-title">' + (needle ? '没有找到匹配内容' : '本板块暂无学习单元') + '</div>' +
-          '<div class="gj-state-desc">' + (needle ? '请尝试换个关键词，或清除搜索框。' : '当前板块尚未收录单元数据。') + '</div>' +
+          '<div class="gj-state-title">本板块暂无学习单元</div>' +
+          '<div class="gj-state-desc">当前板块尚未收录单元数据。</div>' +
         '</div>';
       return;
     }
 
-    var html = filteredUnits.map(function (u) {
+    var html = units.map(function (u) {
       return renderUnitCardHtml(u);
     }).join('');
 
     if (orphans.length > 0) {
       var orphanId = '__orphan__';
-      var isOrphanOpen = openUnits.has(orphanId) || filteredUnits.length === 0;
+      var isOrphanOpen = openUnits.has(orphanId) || units.length === 0;
       var orphanDone = orphans.filter(function (q) { return state.mcqs[q.id] && state.mcqs[q.id].ok; }).length;
       html +=
-        '<section class="gj-unit-card' + (isOrphanOpen ? ' is-open' : '') + '" data-gj-unit-card="' + orphanId + '">' +
+        '<section class="gj-unit-card' + (isOrphanOpen ? ' is-open' : '') + '" data-gj-unit-card="' + orphanId + '" data-gj-unit="' + orphanId + '">' +
           '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + orphanId + '" aria-expanded="' + (isOrphanOpen ? 'true' : 'false') + '">' +
             '<div class="gj-unit-head-left">' +
               '<h2 class="gj-unit-title">本板块拓展 / 通用题组</h2>' +
@@ -3060,7 +4281,6 @@
   }
 
   function renderQuizView() {
-    var needle = searchQuery.trim().toLowerCase();
     var allList = [];
     mcqMap.forEach(function (q) { allList.push(q); });
     allList.sort(function (a, b) { return String(a.id).localeCompare(String(b.id)); });
@@ -3070,7 +4290,7 @@
 
     var baseList = allList.filter(function (q) {
       if (!showDuplicates && q.dupOf) return false;
-      return mcqMatchesSearch(q, needle);
+      return true;
     });
 
     var counts = { all: baseList.length, todo: 0, wrong: 0, multi: 0 };
@@ -3184,11 +4404,9 @@
   }
 
   function updateQuizFilterCounts() {
-    var needle = searchQuery.trim().toLowerCase();
     var counts = { all: 0, todo: 0, wrong: 0, multi: 0 };
     mcqMap.forEach(function (q) {
       if (!showDuplicates && q.dupOf) return;
-      if (!mcqMatchesSearch(q, needle)) return;
       counts.all++;
       var st = state.mcqs[q.id];
       if (!st) counts.todo++;
@@ -3261,7 +4479,7 @@
       '</div>';
   }
 
-  async function selectSection(sectionId, forceReload) {
+  async function selectSection(sectionId, forceReload, opts) {
     if (!manifest || !Array.isArray(manifest.sections)) return;
     var secMeta = manifest.sections.find(function (s) { return s.id === sectionId; }) || manifest.sections[0];
     if (!secMeta) return;
@@ -3271,6 +4489,7 @@
     saveState(true); // UI navigation saved locally without hammering cloud PUT
     renderTabs();
     closeAllPopovers();
+    editingTipBlocks.clear();
     if (editingBlankUnits.size > 0) {
       editingBlankUnits.clear();
       if (overridesDirty) saveBlankOverrides(true);
@@ -3278,7 +4497,7 @@
 
     var mySeq = ++loadSeq;
     if (!forceReload && sectionCache.has(secMeta.id)) {
-      activateLoadedSection(sectionCache.get(secMeta.id));
+      activateLoadedSection(sectionCache.get(secMeta.id), opts);
       return;
     }
 
@@ -3303,25 +4522,29 @@
         return;
       }
       sectionCache.set(secMeta.id, data);
-      activateLoadedSection(data);
+      ensureSectionSearchDocs(secMeta.id, data);
+      activateLoadedSection(data, opts);
     } catch (err) {
       if (mySeq !== loadSeq) return;
       showSectionError(secMeta, '网络连接失败，请稍后重试。');
     }
   }
 
-  function activateLoadedSection(data) {
+  function activateLoadedSection(data, opts) {
     activeSectionData = data;
     indexSectionData(data);
     openUnits.clear();
     editingBlankUnits.clear();
+    editingTipBlocks.clear();
     if (state.ui.unitId && unitMap.has(state.ui.unitId)) {
       openUnits.add(state.ui.unitId);
     } else {
       var firstUnit = unitMap.keys().next();
       if (!firstUnit.done) openUnits.add(firstUnit.value);
     }
-    renderMain();
+    if (!(opts && opts.skipInitialRender)) {
+      renderMain();
+    }
   }
 
   // ===== Popovers & Unified Selection Handling =====
@@ -4203,6 +5426,7 @@
       state.ui.view = v;
       saveState(true);
       closeAllPopovers();
+      editingTipBlocks.clear();
       if (editingBlankUnits.size > 0) {
         editingBlankUnits.clear();
         if (overridesDirty) saveBlankOverrides(true);
@@ -4221,6 +5445,7 @@
       }
       if (e.target.closest('#gjCollapseAllUnits')) {
         openUnits.clear();
+        editingTipBlocks.clear();
         if (editingBlankUnits.size > 0) {
           editingBlankUnits.clear();
           if (overridesDirty) saveBlankOverrides(true);
@@ -4238,25 +5463,129 @@
     });
   }
 
-  // Search box
+  // Global Search Box & Spotlight Dropdown
   if (searchInput) {
-    searchInput.addEventListener('input', function () {
-      searchQuery = searchInput.value;
-      if (searchClear) searchClear.classList.toggle('show', searchQuery.length > 0);
-      renderMain();
+    searchInput.addEventListener('focus', function () {
+      ensureAllSectionsLoaded();
+      var trimmed = searchInput.value.trim();
+      if (trimmed) {
+        searchQuery = searchInput.value;
+        if (searchClear) searchClear.classList.toggle('show', searchQuery.length > 0);
+        runGlobalSearch(trimmed);
+        openSearchDropdown();
+      }
+    });
+    searchInput.addEventListener('compositionstart', function () {
+      searchComposing = true;
+    });
+    searchInput.addEventListener('compositionend', function () {
+      searchComposing = false;
+      handleGlobalSearchInput();
+    });
+    searchInput.addEventListener('input', handleGlobalSearchInput);
+    searchInput.addEventListener('keydown', function (e) {
+      if (searchComposing) return;
+      var trimmed = searchInput.value.trim();
+      if (e.key === 'ArrowDown') {
+        if (!trimmed) return;
+        e.preventDefault();
+        if (!searchDropdownOpen) {
+          runGlobalSearch(trimmed);
+          openSearchDropdown();
+          return;
+        }
+        var lenDown = Math.min(SEARCH_MAX_DISPLAY, searchFilteredResults.length);
+        if (lenDown > 0) {
+          searchActiveIdx = (searchActiveIdx + 1) % lenDown;
+          updateSearchActiveItemUI();
+        }
+      } else if (e.key === 'ArrowUp') {
+        if (!trimmed || !searchDropdownOpen) return;
+        e.preventDefault();
+        var lenUp = Math.min(SEARCH_MAX_DISPLAY, searchFilteredResults.length);
+        if (lenUp > 0) {
+          searchActiveIdx = (searchActiveIdx - 1 + lenUp) % lenUp;
+          updateSearchActiveItemUI();
+        }
+      } else if (e.key === 'Enter') {
+        if (!trimmed) return;
+        e.preventDefault();
+        clearTimeout(searchDebounceTimer);
+        pendingAutoJumpQuery = '';
+        ensureAllSectionsLoaded().then(function () {
+          if (searchInput.value.trim() !== trimmed) return;
+          runGlobalSearch(trimmed);
+          var chosen = searchFilteredResults[searchActiveIdx] || searchFilteredResults[0] || searchResults[0];
+          if (chosen) {
+            lastAutoJumpedKey = trimmed + '|' + chosen.key;
+            closeSearchDropdown();
+            jumpToSearchResult(chosen);
+          } else {
+            openSearchDropdown();
+          }
+        });
+      } else if (e.key === 'Escape') {
+        if (searchDropdownOpen) {
+          e.preventDefault();
+          closeSearchDropdown();
+        }
+      }
     });
   }
   if (searchClear) {
     searchClear.addEventListener('click', function () {
+      clearTimeout(searchDebounceTimer);
+      pendingAutoJumpQuery = '';
       searchQuery = '';
+      searchCategory = 'all';
+      searchResults = [];
+      searchFilteredResults = [];
+      searchActiveIdx = 0;
+      lastAutoJumpedKey = '';
       if (searchInput) {
         searchInput.value = '';
         searchInput.focus();
       }
       searchClear.classList.remove('show');
-      renderMain();
+      closeSearchDropdown();
     });
   }
+  if (searchDropdown) {
+    searchDropdown.addEventListener('mousedown', function (e) {
+      e.stopPropagation();
+      if (e.target && e.target.closest && e.target.closest('button')) {
+        e.preventDefault();
+      }
+    });
+    searchDropdown.addEventListener('click', function (e) {
+      var catBtn = e.target && e.target.closest ? e.target.closest('[data-gj-scat]') : null;
+      if (catBtn) {
+        var nextCat = catBtn.dataset.gjScat;
+        if (nextCat && nextCat !== searchCategory) {
+          searchCategory = nextCat;
+          searchActiveIdx = 0;
+          applySearchCategoryFilter();
+          renderSearchDropdown();
+        }
+        return;
+      }
+      var itemBtn = e.target && e.target.closest ? e.target.closest('[data-gj-sidx]') : null;
+      if (itemBtn) {
+        var idx = Number(itemBtn.dataset.gjSidx);
+        var hit = searchFilteredResults[idx];
+        if (hit) {
+          clearTimeout(searchDebounceTimer);
+          pendingAutoJumpQuery = '';
+          lastAutoJumpedKey = searchQuery.trim() + '|' + hit.key;
+          closeSearchDropdown();
+          jumpToSearchResult(hit);
+        }
+      }
+    });
+  }
+  window.addEventListener('resize', function () {
+    if (searchDropdownOpen) positionSearchDropdown();
+  });
 
   // Reset progress
   if (btnReset) {
@@ -4265,11 +5594,13 @@
       var preservedHl = state.hl || {};
       var preservedNotes = state.notes || {};
       var preservedMcqMarks = state.mcqMarks || {};
+      var preservedTipEdits = state.tipEdits || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
       state = emptyState();
       state.hl = preservedHl;
       state.notes = preservedNotes;
       state.mcqMarks = preservedMcqMarks;
+      state.tipEdits = preservedTipEdits;
       state.ui = preservedUi;
       multiDrafts.clear();
       mcqPeekExp.clear();
@@ -4388,6 +5719,12 @@
   }
 
   document.addEventListener('mousedown', function (e) {
+    if (searchDropdownOpen && searchDropdown) {
+      var inSearchBox = searchBox ? searchBox.contains(e.target) : (e.target === searchInput || e.target === searchClear);
+      if (!searchDropdown.contains(e.target) && !inSearchBox) {
+        closeSearchDropdown();
+      }
+    }
     if (hlPopover && hlPopover.classList.contains('show')) {
       if (!hlPopover.contains(e.target)) closeHlPopover();
     }
@@ -4400,6 +5737,7 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
+      closeSearchDropdown();
       closeAllPopovers();
     }
   });
@@ -4441,7 +5779,7 @@
   contentRoot.addEventListener('compositionend', function () { isComposing = false; });
 
   document.addEventListener('mouseup', function (e) {
-    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-search-dropdown')) return;
     handleContentSelection();
   });
   contentRoot.addEventListener('touchend', function (e) {
@@ -4460,7 +5798,77 @@
     saveState(true);
   });
 
+  function saveTipEdit(blockId) {
+    var entry = blockMap.get(blockId);
+    if (!entry || !entry.block || entry.block.type !== 'tip') return;
+    var editorEl = contentRoot.querySelector('[data-gj-tip-editor="' + cssEsc(blockId) + '"]');
+    if (!editorEl) return;
+    var titleInp = editorEl.querySelector('[data-gj-tip-title-input]');
+    var textInp = editorEl.querySelector('[data-gj-tip-text-input]');
+    var newTitle = titleInp ? String(titleInp.value || '').trim().slice(0, 200) : '';
+    var newText = textInp ? String(textInp.value || '').slice(0, 4000) : '';
+    if (!newTitle && !newText.trim()) {
+      showToast('卡片内容不能为空');
+      if (textInp) textInp.focus();
+      return;
+    }
+    var origTitle = String(entry.block.title || '').trim();
+    var origText = String(entry.block.text || '');
+    if (!state.tipEdits || typeof state.tipEdits !== 'object') state.tipEdits = {};
+    if (newTitle === origTitle && newText === origText) {
+      delete state.tipEdits[blockId];
+    } else {
+      state.tipEdits[blockId] = {
+        title: newTitle,
+        text: newText,
+        updatedAt: Date.now(),
+      };
+    }
+    editingTipBlocks.delete(blockId);
+    saveState();
+    rerenderBlock(blockId);
+    if (searchQuery.trim()) {
+      runGlobalSearch(searchQuery.trim());
+      if (searchDropdownOpen) renderSearchDropdown();
+    }
+    showToast('已保存个人卡片');
+  }
+
+  function cancelTipEdit(blockId) {
+    editingTipBlocks.delete(blockId);
+    rerenderBlock(blockId);
+  }
+
+  function restoreTipEdit(blockId) {
+    if (state.tipEdits && Object.prototype.hasOwnProperty.call(state.tipEdits, blockId)) {
+      delete state.tipEdits[blockId];
+    }
+    editingTipBlocks.delete(blockId);
+    saveState();
+    rerenderBlock(blockId);
+    if (searchQuery.trim()) {
+      runGlobalSearch(searchQuery.trim());
+      if (searchDropdownOpen) renderSearchDropdown();
+    }
+    showToast('已恢复讲义原版内容');
+  }
+
   contentRoot.addEventListener('keydown', function (e) {
+    var tipEditorEl = e.target && e.target.closest ? e.target.closest('[data-gj-tip-editor]') : null;
+    if (tipEditorEl) {
+      var tipBid = tipEditorEl.dataset.gjTipEditor;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        saveTipEdit(tipBid);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        cancelTipEdit(tipBid);
+        return;
+      }
+      return;
+    }
     var optKeyEl = e.target.closest('[data-gj-mcq-opt]');
     if (optKeyEl && (e.key === 'Enter' || e.key === ' ')) {
       e.preventDefault();
@@ -4503,6 +5911,35 @@
     var retryBtn = e.target.closest('[data-gj-retry-section]');
     if (retryBtn) {
       selectSection(retryBtn.dataset.gjRetrySection, true);
+      return;
+    }
+
+    // Private Tip Card inline editing controls
+    var tipEditBtn = e.target.closest('[data-gj-tip-edit]');
+    if (tipEditBtn) {
+      var tipBid = tipEditBtn.dataset.gjTipEdit;
+      if (tipBid && blockMap.has(tipBid)) {
+        closeAllPopovers();
+        editingTipBlocks.add(tipBid);
+        rerenderBlock(tipBid);
+        var ta = contentRoot.querySelector('[data-gj-tip-text-input="' + cssEsc(tipBid) + '"]');
+        if (ta && typeof ta.focus === 'function') ta.focus();
+      }
+      return;
+    }
+    var tipSaveBtn = e.target.closest('[data-gj-tip-save]');
+    if (tipSaveBtn) {
+      saveTipEdit(tipSaveBtn.dataset.gjTipSave);
+      return;
+    }
+    var tipCancelBtn = e.target.closest('[data-gj-tip-cancel]');
+    if (tipCancelBtn) {
+      cancelTipEdit(tipCancelBtn.dataset.gjTipCancel);
+      return;
+    }
+    var tipRestoreBtn = e.target.closest('[data-gj-tip-restore]');
+    if (tipRestoreBtn) {
+      restoreTipEdit(tipRestoreBtn.dataset.gjTipRestore);
       return;
     }
 
@@ -5070,6 +6507,7 @@
     mcqPeekExp.clear();
     stmtFlags.clear();
     editingBlankUnits.clear();
+    editingTipBlocks.clear();
     closeAllPopovers();
     syncDirty = false;
     clearTimeout(syncTimer);
