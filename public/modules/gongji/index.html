@@ -54,7 +54,6 @@
   </div>
 </nav>
 
-<div class="gj-layout">
 <main class="gj-main" id="gjMain">
   <div class="gj-section-bar" id="gjSectionBar" style="display:none;"></div>
   <div id="gjContentRoot">
@@ -66,25 +65,41 @@
     </div>
   </div>
 </main>
-<aside class="gj-notes-rail" id="gjNotesRail" aria-label="本板块手账笔记栏"></aside>
-</div>
 
-<!-- Floating Highlight & Expansion Note Popover for 消化清单 -->
-<div class="gj-hl-popover gj-note-theme" id="gjHlPopover" role="dialog" aria-label="手账笔记与标重点">
-  <div class="gj-hl-pop-head">
-    <span class="gj-hl-pop-quote" id="gjHlPopQuote"></span>
-    <input class="gj-note-quote-input" id="gjNoteQuoteInput" type="text" maxlength="80" placeholder="笔记标题 / 引文（可选）..." autocomplete="off" aria-label="笔记引文" style="display:none;" />
-    <button class="mini-btn" id="gjHlPopClose" type="button">Esc</button>
+<!-- Floating Highlight & Inline Note Popover -->
+<div class="gj-hl-popover" id="gjHlPopover" role="dialog" aria-label="手账笔记与标重点" data-c="clay">
+  <div class="gj-hl-bar" id="gjHlBar">
+    <div class="gj-hl-group" id="gjHlPopSwatches">
+      <span class="gj-hl-bar-label">重点</span>
+      <button class="gj-hl-dot is-c0" type="button" data-gj-hl-color="0" title="鹅黄"></button>
+      <button class="gj-hl-dot is-c1" type="button" data-gj-hl-color="1" title="樱粉"></button>
+      <button class="gj-hl-dot is-c2" type="button" data-gj-hl-color="2" title="浅青"></button>
+    </div>
+    <span class="gj-hl-sep" id="gjHlBarSep" aria-hidden="true"></span>
+    <div class="gj-note-trigger-group">
+      <button class="gj-note-open-btn" id="gjNoteOpenBtn" type="button">✎ 记笔记</button>
+      <div class="gj-note-dots" id="gjNoteBarDots" role="group" aria-label="选择手账色">
+        <button class="gj-c-dot is-clay active" type="button" data-gj-note-color="clay" title="红陶"></button>
+        <button class="gj-c-dot is-ink" type="button" data-gj-note-color="ink" title="墨蓝"></button>
+        <button class="gj-c-dot is-moss" type="button" data-gj-note-color="moss" title="苔绿"></button>
+        <button class="gj-c-dot is-wis" type="button" data-gj-note-color="wis" title="灰紫"></button>
+      </div>
+    </div>
   </div>
-  <div class="gj-hl-pop-actions" id="gjHlPopSwatches">
-    <span class="gj-hl-pop-label">标重点：</span>
-    <button class="gj-hl-swatch is-c0" type="button" data-gj-hl-color="0" title="鹅黄荧光笔">鹅黄</button>
-    <button class="gj-hl-swatch is-c1" type="button" data-gj-hl-color="1" title="樱粉荧光笔">樱粉</button>
-    <button class="gj-hl-swatch is-c2" type="button" data-gj-hl-color="2" title="浅青荧光笔">浅青</button>
-  </div>
-  <textarea class="gj-note-textarea" id="gjNoteInput" placeholder="写下拓展笔记、口诀或听课心得…" aria-label="输入手账笔记内容"></textarea>
-  <div class="gj-note-pop-foot">
-    <button class="gj-note-save-btn" id="gjNoteSaveBtn" type="button">保存笔记 (Ctrl+Enter)</button>
+  <div class="gj-note-editor" id="gjNoteEditor">
+    <div class="gj-hl-pop-head">
+      <span class="gj-hl-pop-quote" id="gjHlPopQuote"></span>
+      <input class="gj-note-quote-input" id="gjNoteQuoteInput" type="text" maxlength="80" placeholder="笔记标题 / 引文（可选）..." autocomplete="off" style="display:none;" />
+      <div class="gj-note-dots" id="gjNoteEditorDots" role="group" aria-label="切换手账色"></div>
+    </div>
+    <textarea class="gj-note-textarea" id="gjNoteInput" rows="3" placeholder="写下拓展笔记、口诀或听课心得…"></textarea>
+    <div class="gj-note-pop-foot">
+      <button class="gj-note-del-btn" id="gjNoteDelBtn" type="button" style="display:none;">删除</button>
+      <div class="gj-note-pop-foot-right">
+        <button class="gj-note-cancel-btn" id="gjHlPopClose" type="button">取消</button>
+        <button class="gj-note-save-btn" id="gjNoteSaveBtn" type="button">保存</button>
+      </div>
+    </div>
   </div>
 </div>
 
