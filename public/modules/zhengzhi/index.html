@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>政治理论 · 互动学习手账（消化清单 + 排坑手册 + 讲义选择题）</title>
+<title>小黑政治理论 · 互动学习手账（消化清单 + 排坑手册 + 讲义选择题）</title>
 <link rel="stylesheet" href="/assets/css/tokens.css" data-file-href="../../assets/css/tokens.css" />
 <link rel="stylesheet" href="/assets/css/shell.css" data-file-href="../../assets/css/shell.css" />
 <link rel="stylesheet" href="/modules/zhengzhi/zhengzhi.css" data-file-href="zhengzhi.css" />
@@ -28,7 +28,7 @@
     <button class="btn-icon" id="btnToggleToc" title="展开/收起左侧目录">☰</button>
     <div class="brand">
       <span class="brand-mark">政</span>
-      <span>政治理论互动学习</span>
+      <span>小黑政治理论</span>
     </div>
     <div class="topbar-stats">
       <span class="stat-pill">挖空 <span class="ok" id="statBlankOk">0</span>/<b id="statBlankTotal">836</b></span>
@@ -161,6 +161,8 @@
     var scripts = isFile
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
+    var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
+    scripts.unshift(core + 'shell-timer.js', core + 'shell-draw.js');
     scripts.forEach(function (src) {
       var s = document.createElement('script');
       s.src = src;

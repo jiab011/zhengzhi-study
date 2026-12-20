@@ -64,6 +64,12 @@ db.exec(`
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
   );
 
+  CREATE TABLE IF NOT EXISTS user_prefs (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    prefs_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS module_states (
     user_id INTEGER NOT NULL,
     module_id TEXT NOT NULL,
@@ -114,6 +120,12 @@ const stmtUpsertState = db.prepare(`
   VALUES (?, ?, ?)
   ON CONFLICT(user_id) DO UPDATE SET state_json = excluded.state_json, updated_at = excluded.updated_at
 `);
+
+const stmtPrefs = db.prepare('SELECT prefs_json, updated_at FROM user_prefs WHERE user_id = ?');
+const stmtSavePrefs = db.prepare(
+  'INSERT INTO user_prefs (user_id, prefs_json, updated_at) VALUES (?, ?, ?) ' +
+  'ON CONFLICT(user_id) DO UPDATE SET prefs_json = excluded.prefs_json, updated_at = excluded.updated_at'
+);
 
 const stmtModule = db.prepare('SELECT state_json, updated_at FROM module_states WHERE user_id = ? AND module_id = ?');
 const stmtBackfill = db.prepare(
@@ -527,6 +539,12 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 404, { error: 'Not found' });
     }
 
+    // There is no site icon yet. Avoid a spurious 404 on browsers' automatic request.
+    if (pathname === '/favicon.ico' && (req.method === 'GET' || req.method === 'HEAD')) {
+      res.writeHead(204);
+      return res.end();
+    }
+
     // Health check
     if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/healthz') {
       if (req.method === 'HEAD') {
@@ -539,6 +557,27 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && pathname === '/api/modules') {
       const user = getAuthUser(req);
       return sendJson(res, 200, { modules: modules.filter(m => canAccessModule(user, m.id)) });
+    }
+
+    if (pathname === '/api/prefs' && ['GET', 'PUT'].includes(req.method)) {
+      const user = getAuthUser(req);
+      if (!user) return sendJson(res, 401, { error: '请先登录' });
+      if (req.method === 'GET') {
+        const row = stmtPrefs.get(user.id);
+        return sendJson(res, 200, {
+          prefs: row ? JSON.parse(row.prefs_json) : {},
+          updatedAt: row ? Number(row.updated_at) : 0,
+        });
+      }
+      const body = await readJsonBody(req, 2048);
+      const order = body?.prefs?.homeOrder;
+      if (!Array.isArray(order)) return sendJson(res, 400, { error: '排序必须为数组' });
+      // Order is a preference only. Unknown or temporarily unavailable modules keep their place.
+      const valid = order.filter(id => typeof id === 'string' && /^[a-z0-9_-]{1,32}$/.test(id));
+      const prefs = { homeOrder: [...new Set(valid)].slice(0, 32) };
+      const updatedAt = Date.now();
+      stmtSavePrefs.run(user.id, JSON.stringify(prefs), String(updatedAt));
+      return sendJson(res, 200, { ok: true, prefs, updatedAt });
     }
 
     // GET /api/me

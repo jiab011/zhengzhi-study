@@ -912,7 +912,8 @@
       const mk = state.mcqMarks[m.id] || {};
       const flags = mk.flags || {};
       const spans = mk.spans || {};
-      const cardCls = st ? (st.ok ? ' mcq-ok' : ' mcq-err') : '';
+      const resolved = st && (st.ok || st.fixed === true);
+      const cardCls = st ? (resolved ? ' mcq-ok' : ' mcq-err') : '';
       const isLocked = !!st;
       const eliminatedOpts = isLocked ? new Set() : getEliminatedOptions(m, flags);
 
@@ -960,8 +961,8 @@
       if (st || hasAnyMarks || mk.showExp) {
         footHtml = '<div class="mcq-foot">' +
           (st
-            ? (st.ok
-                ? '<span class="mcq-res-ok">✓ 回答正确（答案：' + m.answer + '）</span>'
+            ? (st.fixed === true ? '<span class="mcq-res-ok">✓ 已在错题本订正（答案：' + m.answer + '）</span>'
+                : st.ok ? '<span class="mcq-res-ok">✓ 回答正确（答案：' + m.answer + '）</span>'
                 : '<span class="mcq-res-err">✗ 你选了 ' + st.pick + '<span class="ans">正确答案：' + m.answer + '</span></span>')
             : '<span></span>') +
           '<div class="mcq-foot-right">' +
@@ -1295,7 +1296,7 @@
         });
       });
       for (const m of u.mcqs) {
-        if (state.mcqs[m.id]?.ok) mOk++;
+        if (state.mcqs[m.id]?.ok || state.mcqs[m.id]?.fixed === true) mOk++;
       }
 
       const dotEl = document.getElementById('toc-dot-' + unitId);
@@ -1323,7 +1324,7 @@
         if (state.pk[k]?.mode === 'graded' && state.pk[k]?.status === 'ok') pkOk++;
       }
       for (const id of mcqMap.keys()) {
-        if (state.mcqs[id]?.ok) mOk++;
+        if (state.mcqs[id]?.ok || state.mcqs[id]?.fixed === true) mOk++;
       }
       document.getElementById('statBlankOk').textContent = bOk;
       document.getElementById('statBlankTotal').textContent = blankMap.size;

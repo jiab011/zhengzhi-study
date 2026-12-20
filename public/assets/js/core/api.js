@@ -100,7 +100,17 @@
     });
   }
 
+  function getPrefs() {
+    return requestJson('/api/prefs');
+  }
+
+  function putPrefs(prefs) {
+    return requestJson('/api/prefs', { method: 'PUT', body: { prefs: prefs } });
+  }
+
   global.ZZApi = {
+    getPrefs: getPrefs,
+    putPrefs: putPrefs,
     putUserGrants: putUserGrants,
     isOnline: isOnline,
     requestJson: requestJson,

@@ -1,0 +1,44 @@
+.ct-main { max-width: 964px; margin: auto; padding: 20px 22px 72px; }
+.qz-stat-pill, .ct-source, #pager { color: var(--ink-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.qz-stat-pill { white-space: nowrap; }
+.ct-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.ct-row button, .ct-row select, .qz-search-input {
+  color: var(--ink-muted);
+  font: 500 13px/1.5 var(--font-sans);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 7px 11px;
+  cursor: pointer;
+}
+.qz-search-input { width: clamp(140px, 17vw, 240px); cursor: text; }
+.ct-row button:hover:not(:disabled) { border-color: var(--border-strong); color: var(--ink); }
+.ct-row button[aria-pressed="true"] { color: var(--crimson); background: var(--crimson-soft); border-color: var(--crimson-border); }
+#sources button { font-weight: 600; }
+#sources button[aria-pressed="true"] { color: var(--surface); background: var(--ink); border-color: var(--ink); }
+#sources b { font-variant-numeric: tabular-nums; font-size: 12px; margin-left: 2px; }
+#categories { margin: 12px 0; }
+#categories button { border-radius: 20px; padding: 4px 12px; }
+.ct-tools { padding: 12px 0; border-block: 1px solid var(--border); font-size: 13px; gap: 12px; }
+.ct-tools label { cursor: pointer; }
+.ct-main input { accent-color: var(--crimson); vertical-align: middle; }
+.ct-modes { margin-left: auto; }
+#reviewPage { scroll-margin-top: calc(var(--topbar-h) + 14px); }
+.ct-source { margin: 18px 0 6px; font-weight: 600; }
+.ct-empty { margin-top: 24px; padding: 42px 15px; text-align: center; background: var(--surface-soft); border: 1px dashed var(--border-strong); border-radius: 12px; }
+.ct-empty a, #notice { color: var(--crimson); }
+.ct-feedback { font-size: 14px; }
+#pager { justify-content: center; margin-top: 22px; gap: 16px; }
+#pager button:disabled { opacity: .5; cursor: default; }
+@media (max-width: 1099px) {
+  .qz-stat-pill { display: none; }
+}
+@media (max-width: 719px) {
+  .ct-main { padding: 12px 12px 52px; }
+  #sources { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 5px; }
+  #sources button { flex-shrink: 0; }
+  .ct-modes { margin: 0; }
+  .ct-tools { gap: 8px; }
+  .qz-search-box { flex: 1; min-width: 90px; }
+  .qz-search-input { width: 100%; }
+}

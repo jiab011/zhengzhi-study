@@ -211,7 +211,7 @@ assert.deepEqual(json(data + 'manifest.json'), expected);
 const meta = json(mod + 'module.json');
 assert.equal(meta.id, 'gongji');
 assert.equal(meta.route, '/gongji');
-assert.equal(meta.title, '公共基础知识');
+assert.equal(meta.title, '公基串讲讲义');
 text(meta.subtitle, meta.id);
 text(meta.icon, meta.id);
 assert.equal(meta.order, 20);

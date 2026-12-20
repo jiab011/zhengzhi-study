@@ -41,11 +41,7 @@
   // ===== DOM References =====
   var tabsEl = document.getElementById('gjSectionTabs');
   var globalEditBtn = document.getElementById('gjGlobalEditBtn');
-  var drawToggleBtn = document.getElementById('gjDrawToggleBtn');
-  var drawToolbarEl = document.getElementById('gjDrawToolbar');
-  var drawUndoBtn = document.getElementById('gjDrawUndoBtn');
-  var drawClearUnitBtn = document.getElementById('gjDrawClearUnitBtn');
-  var drawDoneBtn = document.getElementById('gjDrawDoneBtn');
+  var draw = window.ZZShell.draw;
   var viewSwitchEl = document.getElementById('gjViewSwitch');
   var sectionBarEl = document.getElementById('gjSectionBar');
   var contentRoot = document.getElementById('gjContentRoot');
@@ -122,29 +118,7 @@
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
   var globalEditMode = false;         // global 调挖空 & 文字编辑 toggle
-  var drawMode = false;               // global 画笔涂鸦 & 橡皮擦 toggle
-  var drawTool = 'pen';               // 'pen' | 'eraser'
-  var drawColorId = 'red';            // 'red' | 'blue' | 'green' | 'amber'
-  var drawWidthId = 'medium';         // 'thin' | 'medium' | 'thick'
   var lastDrawnUnitId = '';
-  var drawUndoStack = [];             // [{ type, unitId, ... }]
-  var drawClearConfirmArmed = false;
-  var drawClearConfirmTimer = null;
-  var drawSession = null;
-  var drawResizeObserver = null;
-  var drawObservedBodies = new Set();
-  var SVG_NS = 'http://www.w3.org/2000/svg';
-  var DRAW_COLORS = {
-    red:   { id: 'red',   label: '朱砂红',   color: '#C24D3C', alpha: 1,    highlighter: false },
-    blue:  { id: 'blue',  label: '墨蓝',     color: '#2563EB', alpha: 1,    highlighter: false },
-    green: { id: 'green', label: '翡翠绿',   color: '#15803D', alpha: 1,    highlighter: false },
-    amber: { id: 'amber', label: '暖金荧光', color: '#F59E0B', alpha: 0.36, highlighter: true  },
-  };
-  var DRAW_WIDTHS = {
-    thin:   { normal: 2,   highlighter: 8  },
-    medium: { normal: 3.5, highlighter: 12 },
-    thick:  { normal: 6,   highlighter: 18 },
-  };
   var editingTextSlots = new Set();   // slotKeys currently in inline text edit mode
   var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
@@ -776,41 +750,7 @@
     if (raw.drawings && typeof raw.drawings === 'object' && !Array.isArray(raw.drawings)) {
       Object.keys(raw.drawings).forEach(function (uid) {
         if (typeof uid !== 'string' || !uid.trim() || uid.length > 120) return;
-        var arr = raw.drawings[uid];
-        if (!Array.isArray(arr)) return;
-        var seenIds = new Set();
-        var cleanList = [];
-        for (var di = 0; di < arr.length && cleanList.length < 400; di++) {
-          var stItem = arr[di];
-          if (!stItem || typeof stItem !== 'object' || !Array.isArray(stItem.pts) || stItem.pts.length === 0) continue;
-          var sid = (typeof stItem.id === 'string' && stItem.id.trim()) ? stItem.id.trim().slice(0, 80) : ('gj-d-' + di);
-          if (seenIds.has(sid)) continue;
-          var ptsClean = [];
-          for (var pi = 0; pi < stItem.pts.length && ptsClean.length < 600; pi++) {
-            var pt = stItem.pts[pi];
-            if (!Array.isArray(pt) || pt.length < 2) continue;
-            var px = Number(pt[0]);
-            var py = Number(pt[1]);
-            if (!isFinite(px) || !isFinite(py)) continue;
-            px = Math.round(Math.max(0, Math.min(1, px)) * 10000) / 10000;
-            py = Math.round(Math.max(0, Math.min(1, py)) * 10000) / 10000;
-            ptsClean.push([px, py]);
-          }
-          if (ptsClean.length === 0) continue;
-          var colorStr = (typeof stItem.color === 'string' && /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s]+\))$/.test(stItem.color.trim()))
-            ? stItem.color.trim()
-            : '#C24D3C';
-          var wNum = Number(stItem.width);
-          if (!isFinite(wNum)) wNum = 3.5;
-          wNum = Math.round(Math.max(1, Math.min(32, wNum)) * 10) / 10;
-          var aNum = Number(stItem.alpha);
-          if (!isFinite(aNum)) aNum = 1;
-          aNum = Math.round(Math.max(0.05, Math.min(1, aNum)) * 100) / 100;
-          seenIds.add(sid);
-          var cleanStroke = { id: sid, color: colorStr, width: wNum, alpha: aNum, pts: ptsClean };
-          if (typeof stItem.t === 'number' && isFinite(stItem.t) && stItem.t > 0) cleanStroke.t = stItem.t;
-          cleanList.push(cleanStroke);
-        }
+        var cleanList = draw.sanitizeStrokes(raw.drawings[uid]);
         if (cleanList.length > 0) drawingsClean[uid] = cleanList;
       });
     }
@@ -3142,7 +3082,7 @@
     var draftSet = multiDrafts.get(q.id) || new Set();
 
     var cardCls = 'gj-mcq-card';
-    if (st) cardCls += st.ok ? ' is-ok' : ' is-err';
+    if (st) cardCls += isMcqResolved(st) ? ' is-ok' : ' is-err';
 
     var options = getMcqOptionsList(q);
     var maxOptLen = 0;
@@ -3219,8 +3159,9 @@
     var hasMarks = mcqHasAnyMarks(q.id);
     var resultHtml = '<span></span>';
     if (st) {
-      resultHtml = st.ok
-        ? '<span class="gj-mcq-res-ok">✓ 回答正确（答案：' + esc(expected) + '）</span>'
+      resultHtml = st.fixed === true
+        ? '<span class="gj-mcq-res-ok">✓ 已在错题本订正（答案：' + esc(expected) + '）</span>'
+        : st.ok ? '<span class="gj-mcq-res-ok">✓ 回答正确（答案：' + esc(expected) + '）</span>'
         : '<span class="gj-mcq-res-err">✗ 你选了 ' + esc(picked || '无') + '<span class="gj-ans">正确答案：' + esc(expected) + '</span></span>';
     }
 
@@ -3331,7 +3272,7 @@
       if (!mcqMap.has(mid)) return;
       mcqsTotal++;
       var st = state.mcqs[mid];
-      if (st && st.ok) mcqsDone++;
+      if (isMcqResolved(st)) mcqsDone++;
     });
 
     return {
@@ -3397,7 +3338,7 @@
     });
     var mcqDone = 0, mcqTotal = mcqMap.size;
     mcqMap.forEach(function (q) {
-      if (state.mcqs[q.id] && state.mcqs[q.id].ok) mcqDone++;
+      if (isMcqResolved(state.mcqs[q.id])) mcqDone++;
     });
 
     var actionsHtml = activeView === 'unit'
@@ -4603,7 +4544,7 @@
           var qSt = state.mcqs[q.id];
           var hiddenByFilter =
             (quizFilter === 'todo' && !!qSt) ||
-            (quizFilter === 'wrong' && !(qSt && !qSt.ok)) ||
+            (quizFilter === 'wrong' && !(qSt && !isMcqResolved(qSt))) ||
             (quizFilter === 'multi' && q.qType !== '多选');
           if (hiddenByFilter) {
             quizFilter = 'all';
@@ -4733,7 +4674,7 @@
 
     if (target) {
       closeAllPopovers();
-      if (drawMode) setDrawMode(false, { silent: true });
+      if (draw.isOn()) draw.setOn(false);
       if (activeView === 'quiz') {
         activeView = 'unit';
         state.ui.view = 'unit';
@@ -4760,228 +4701,12 @@
     }
   }
 
-  // ===== Per-Unit Freehand Drawing Brush & Eraser Engine =====
-  function round4(n) {
-    return Math.round(n * 10000) / 10000;
-  }
-
-  function r1(n) {
-    return Math.round(n * 10) / 10;
-  }
-
-  function clamp01(n) {
-    return n < 0 ? 0 : (n > 1 ? 1 : n);
-  }
-
-  function getActiveDrawStyle() {
-    var preset = DRAW_COLORS[drawColorId] || DRAW_COLORS.red;
-    var wPreset = DRAW_WIDTHS[drawWidthId] || DRAW_WIDTHS.medium;
-    return {
-      color: preset.color,
-      width: preset.highlighter ? wPreset.highlighter : wPreset.normal,
-      alpha: preset.alpha,
-      highlighter: !!preset.highlighter,
-    };
-  }
-
-  function pointToSegDistSq(px, py, ax, ay, bx, by) {
-    var dx = bx - ax;
-    var dy = by - ay;
-    var lenSq = dx * dx + dy * dy;
-    if (lenSq <= 1e-6) {
-      var ex = px - ax;
-      var ey = py - ay;
-      return ex * ex + ey * ey;
-    }
-    var t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
-    if (t < 0) t = 0;
-    else if (t > 1) t = 1;
-    var projX = ax + t * dx;
-    var projY = ay + t * dy;
-    var ddx = px - projX;
-    var ddy = py - projY;
-    return ddx * ddx + ddy * ddy;
-  }
-
-  function segmentsIntersect(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y) {
-    function orient(px, py, qx, qy, rx, ry) {
-      return (qx - px) * (ry - py) - (qy - py) * (rx - px);
-    }
-    var o1 = orient(a1x, a1y, a2x, a2y, b1x, b1y);
-    var o2 = orient(a1x, a1y, a2x, a2y, b2x, b2y);
-    var o3 = orient(b1x, b1y, b2x, b2y, a1x, a1y);
-    var o4 = orient(b1x, b1y, b2x, b2y, a2x, a2y);
-    return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
-  }
-
-  function segToSegDistSq(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y) {
-    if (segmentsIntersect(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y)) return 0;
-    var d1 = pointToSegDistSq(a1x, a1y, b1x, b1y, b2x, b2y);
-    var d2 = pointToSegDistSq(a2x, a2y, b1x, b1y, b2x, b2y);
-    var d3 = pointToSegDistSq(b1x, b1y, a1x, a1y, a2x, a2y);
-    var d4 = pointToSegDistSq(b2x, b2y, a1x, a1y, a2x, a2y);
-    return Math.min(d1, d2, d3, d4);
-  }
-
-  function simplifyPointsPx(pts, epsilon) {
-    if (!Array.isArray(pts) || pts.length <= 2) return pts ? pts.slice() : [];
-    var epsSq = epsilon * epsilon;
-    function rdp(list, startIdx, endIdx, out) {
-      var maxDistSq = -1;
-      var maxIdx = -1;
-      var ax = list[startIdx][0];
-      var ay = list[startIdx][1];
-      var bx = list[endIdx][0];
-      var by = list[endIdx][1];
-      for (var i = startIdx + 1; i < endIdx; i++) {
-        var dSq = pointToSegDistSq(list[i][0], list[i][1], ax, ay, bx, by);
-        if (dSq > maxDistSq) {
-          maxDistSq = dSq;
-          maxIdx = i;
-        }
-      }
-      if (maxDistSq > epsSq && maxIdx !== -1) {
-        rdp(list, startIdx, maxIdx, out);
-        rdp(list, maxIdx, endIdx, out);
-      } else {
-        out.push(list[endIdx]);
-      }
-    }
-    var simplified = [pts[0]];
-    rdp(pts, 0, pts.length - 1, simplified);
-    if (simplified.length > 500) {
-      var resampled = [];
-      var step = (simplified.length - 1) / 499;
-      for (var k = 0; k < 499; k++) resampled.push(simplified[Math.round(k * step)]);
-      resampled.push(simplified[simplified.length - 1]);
-      return resampled;
-    }
-    return simplified;
-  }
-
-  function buildSmoothSvgPath(normPts, w, h) {
-    if (!Array.isArray(normPts) || normPts.length === 0) return '';
-    var len = normPts.length;
-    var p0x = normPts[0][0] * w;
-    var p0y = normPts[0][1] * h;
-    if (len === 1) {
-      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(p0x + 0.1) + ' ' + r1(p0y);
-    }
-    if (len === 2) {
-      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(normPts[1][0] * w) + ' ' + r1(normPts[1][1] * h);
-    }
-    var parts = ['M' + r1(p0x) + ' ' + r1(p0y)];
-    for (var i = 1; i < len - 1; i++) {
-      var cx = normPts[i][0] * w;
-      var cy = normPts[i][1] * h;
-      var nx = normPts[i + 1][0] * w;
-      var ny = normPts[i + 1][1] * h;
-      var mx = (cx + nx) * 0.5;
-      var my = (cy + ny) * 0.5;
-      parts.push('Q' + r1(cx) + ' ' + r1(cy) + ' ' + r1(mx) + ' ' + r1(my));
-    }
-    var last = normPts[len - 1];
-    parts.push('L' + r1(last[0] * w) + ' ' + r1(last[1] * h));
-    return parts.join(' ');
-  }
-
-  function strokeHitsEraser(stroke, ax, ay, bx, by, w, h) {
-    if (!stroke || !Array.isArray(stroke.pts) || stroke.pts.length === 0) return false;
-    var hitRadius = Math.max(12, (Number(stroke.width) || 3.5) * 0.5 + 8);
-    var rSq = hitRadius * hitRadius;
-    var pts = stroke.pts;
-    if (pts.length === 1) {
-      return pointToSegDistSq(pts[0][0] * w, pts[0][1] * h, ax, ay, bx, by) <= rSq;
-    }
-    for (var i = 0; i < pts.length - 1; i++) {
-      var p0x = pts[i][0] * w;
-      var p0y = pts[i][1] * h;
-      var p1x = pts[i + 1][0] * w;
-      var p1y = pts[i + 1][1] * h;
-      if (segToSegDistSq(p0x, p0y, p1x, p1y, ax, ay, bx, by) <= rSq) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  function getLayerDimensions(svgEl) {
-    var rect = svgEl && svgEl.getBoundingClientRect ? svgEl.getBoundingClientRect() : null;
-    var parent = svgEl ? svgEl.parentElement : null;
-    var w = (rect && rect.width > 0) ? rect.width : (parent && parent.clientWidth > 0 ? parent.clientWidth : 800);
-    var h = (rect && rect.height > 0) ? rect.height : (parent && parent.clientHeight > 0 ? parent.clientHeight : 600);
-    return { w: Math.max(1, w), h: Math.max(1, h), left: rect ? rect.left : 0, top: rect ? rect.top : 0 };
-  }
-
-  function createStrokePathEl(stroke, w, h) {
-    var path = document.createElementNS(SVG_NS, 'path');
-    var alpha = typeof stroke.alpha === 'number' ? stroke.alpha : 1;
-    path.setAttribute('class', 'gj-draw-path' + (alpha < 0.99 ? ' is-hl-stroke' : ''));
-    path.setAttribute('data-gj-stroke-id', stroke.id);
-    path.setAttribute('d', buildSmoothSvgPath(stroke.pts, w, h));
-    path.setAttribute('stroke', stroke.color || '#C24D3C');
-    path.setAttribute('stroke-width', String(stroke.width || 3.5));
-    path.setAttribute('stroke-opacity', String(alpha));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    return path;
-  }
-
-  function renderUnitDrawLayer(unitId, svgEl) {
-    var targetSvg = svgEl || (contentRoot ? contentRoot.querySelector('.gj-draw-layer[data-gj-draw-unit="' + cssEsc(unitId) + '"]') : null);
-    if (!targetSvg) return;
-    var dims = getLayerDimensions(targetSvg);
-    targetSvg.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
-    while (targetSvg.firstChild) targetSvg.removeChild(targetSvg.firstChild);
-    var strokes = (state && state.drawings && Array.isArray(state.drawings[unitId])) ? state.drawings[unitId] : [];
-    for (var i = 0; i < strokes.length; i++) {
-      targetSvg.appendChild(createStrokePathEl(strokes[i], dims.w, dims.h));
-    }
-  }
-
-  function ensureDrawResizeObserver() {
-    if (drawResizeObserver || typeof ResizeObserver === 'undefined') return drawResizeObserver;
-    drawResizeObserver = new ResizeObserver(function (entries) {
-      for (var i = 0; i < entries.length; i++) {
-        var bodyEl = entries[i].target;
-        var svgEl = bodyEl ? bodyEl.querySelector('.gj-draw-layer[data-gj-draw-unit]') : null;
-        if (svgEl && svgEl.dataset && svgEl.dataset.gjDrawUnit) {
-          if (drawSession && drawSession.svgEl === svgEl) continue;
-          renderUnitDrawLayer(svgEl.dataset.gjDrawUnit, svgEl);
-        }
-      }
-    });
-    return drawResizeObserver;
-  }
-
-  function syncAllDrawLayers() {
-    if (drawResizeObserver) {
-      drawObservedBodies.forEach(function (el) {
-        try { drawResizeObserver.unobserve(el); } catch (e) {}
-      });
-      drawObservedBodies.clear();
-    }
-    if (!contentRoot) return;
-    var layers = contentRoot.querySelectorAll('.gj-draw-layer[data-gj-draw-unit]');
-    var obs = layers.length > 0 ? ensureDrawResizeObserver() : null;
-    for (var i = 0; i < layers.length; i++) {
-      var svgEl = layers[i];
-      var uid = svgEl.dataset.gjDrawUnit;
-      if (!uid) continue;
-      renderUnitDrawLayer(uid, svgEl);
-      if (obs && svgEl.parentElement) {
-        try {
-          obs.observe(svgEl.parentElement);
-          drawObservedBodies.add(svgEl.parentElement);
-        } catch (e) {}
-      }
-    }
-    updateDrawToolbarUI();
-  }
-
   function hasUnitDrawings(uid) {
     return !!(uid && state && state.drawings && Array.isArray(state.drawings[uid]) && state.drawings[uid].length > 0);
+  }
+
+  function isMcqResolved(m) {
+    return !!m && (m.ok || m.fixed === true);
   }
 
   function resolveTargetDrawUnitId() {
@@ -4989,12 +4714,12 @@
       return lastDrawnUnitId;
     }
     if (contentRoot) {
-      var layers = contentRoot.querySelectorAll('.gj-draw-layer[data-gj-draw-unit]');
+      var layers = contentRoot.querySelectorAll('.gj-unit-card.is-open .gj-unit-body');
       var bestUid = '';
       var bestDist = Infinity;
       var midY = (window.innerHeight || 800) * 0.4;
       for (var i = 0; i < layers.length; i++) {
-        var uid = layers[i].dataset.gjDrawUnit;
+        var uid = layers[i].dataset.gjUnitBody;
         if (!uid || !hasUnitDrawings(uid)) continue;
         var rect = layers[i].getBoundingClientRect ? layers[i].getBoundingClientRect() : null;
         var dist = rect ? Math.abs((rect.top + rect.bottom) * 0.5 - midY) : i;
@@ -5010,368 +4735,41 @@
     return firstOpen.done ? '' : firstOpen.value;
   }
 
-  function disarmDrawClearConfirm() {
-    drawClearConfirmArmed = false;
-    clearTimeout(drawClearConfirmTimer);
-    drawClearConfirmTimer = null;
-    if (drawClearUnitBtn) {
-      drawClearUnitBtn.classList.remove('is-confirming');
-      drawClearUnitBtn.textContent = '清空本单元';
-    }
-  }
-
-  function pushDrawUndo(action) {
-    drawUndoStack.push(action);
-    if (drawUndoStack.length > 80) drawUndoStack.shift();
-  }
-
-  function updateDrawToolbarUI() {
-    if (drawToggleBtn) {
-      drawToggleBtn.classList.toggle('is-active', drawMode);
-      drawToggleBtn.setAttribute('aria-pressed', drawMode ? 'true' : 'false');
-      drawToggleBtn.title = drawMode
-        ? '退出画笔模式，恢复正常阅读与填词'
-        : '开启画笔涂鸦与橡皮擦，在讲义上圈画重点';
-    }
-    if (drawToolbarEl) {
-      drawToolbarEl.hidden = !drawMode;
-    }
-    if (document.body) {
-      document.body.classList.toggle('gj-draw-active', drawMode);
-      document.body.classList.toggle('gj-draw-tool-pen', drawMode && drawTool === 'pen');
-      document.body.classList.toggle('gj-draw-tool-eraser', drawMode && drawTool === 'eraser');
-    }
-    if (drawToolbarEl) {
-      var toolBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-tool]');
-      for (var i = 0; i < toolBtns.length; i++) {
-        var tActive = toolBtns[i].dataset.gjDrawTool === drawTool;
-        toolBtns[i].classList.toggle('is-active', tActive);
-        toolBtns[i].setAttribute('aria-pressed', tActive ? 'true' : 'false');
-      }
-      var colorBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-color]');
-      for (var j = 0; j < colorBtns.length; j++) {
-        var cActive = colorBtns[j].dataset.gjDrawColor === drawColorId;
-        colorBtns[j].classList.toggle('is-active', cActive);
-        colorBtns[j].setAttribute('aria-pressed', cActive ? 'true' : 'false');
-      }
-      var widthBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-width]');
-      for (var k = 0; k < widthBtns.length; k++) {
-        var wActive = widthBtns[k].dataset.gjDrawWidth === drawWidthId;
-        widthBtns[k].classList.toggle('is-active', wActive);
-        widthBtns[k].setAttribute('aria-pressed', wActive ? 'true' : 'false');
-      }
-    }
-    var targetUid = resolveTargetDrawUnitId();
-    var targetHasStrokes = hasUnitDrawings(targetUid);
-    if (drawUndoBtn) {
-      drawUndoBtn.disabled = drawUndoStack.length === 0 && !targetHasStrokes;
-    }
-    if (drawClearUnitBtn) {
-      drawClearUnitBtn.disabled = !targetHasStrokes;
-      if (!targetHasStrokes && drawClearConfirmArmed) disarmDrawClearConfirm();
-    }
-  }
-
-  function cancelActiveDrawSession() {
-    if (!drawSession) return;
-    var s = drawSession;
-    drawSession = null;
-    if (s.svgEl) {
-      s.svgEl.removeEventListener('pointermove', onDrawPointerMove);
-      s.svgEl.removeEventListener('pointerup', onDrawPointerUp);
-      s.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
-      if (s.pointerId != null && s.svgEl.releasePointerCapture) {
-        try { s.svgEl.releasePointerCapture(s.pointerId); } catch (e) {}
-      }
-    }
-    if (s.pathEl && s.pathEl.parentNode) s.pathEl.parentNode.removeChild(s.pathEl);
-  }
-
-  function setDrawMode(nextOn, opts) {
-    var target = !!nextOn;
-    var silent = !!(opts && opts.silent);
-    var switchedFromQuiz = false;
-    var exitedGlobalEdit = false;
-
-    if (target) {
-      closeSearchDropdown();
-      closeAllPopovers();
-      if (globalEditMode) {
-        setGlobalEditMode(false, { silent: true });
-        exitedGlobalEdit = true;
-      }
-      if (activeView === 'quiz') {
-        activeView = 'unit';
-        state.ui.view = 'unit';
-        saveState(true);
-        switchedFromQuiz = true;
-      }
-      drawMode = true;
-    } else {
-      cancelActiveDrawSession();
-      disarmDrawClearConfirm();
-      drawMode = false;
-    }
-
-    updateDrawToolbarUI();
-    if (!silent) {
-      if (switchedFromQuiz) {
-        renderMain();
-      } else if (exitedGlobalEdit && activeSectionData && activeView === 'unit') {
-        renderUnitView();
-        updateSectionBar();
-        updateGlobalStats();
-      } else if (target) {
-        syncAllDrawLayers();
-      }
-    }
-  }
-
-  function eraseAtSegment(sess, ax, ay, bx, by) {
-    var uid = sess.unitId;
-    var list = (state.drawings && Array.isArray(state.drawings[uid])) ? state.drawings[uid] : null;
-    if (!list || list.length === 0) return;
-    for (var i = list.length - 1; i >= 0; i--) {
-      if (strokeHitsEraser(list[i], ax, ay, bx, by, sess.w, sess.h)) {
-        var removed = list.splice(i, 1)[0];
-        sess.erasedEntries.push({ index: i, stroke: removed });
-        var pEl = sess.svgEl.querySelector('[data-gj-stroke-id="' + cssEsc(removed.id) + '"]');
-        if (pEl && pEl.parentNode) pEl.parentNode.removeChild(pEl);
-      }
-    }
-  }
-
-  function getLocalDrawCoords(e, sess) {
-    var rect = sess.svgEl && sess.svgEl.getBoundingClientRect ? sess.svgEl.getBoundingClientRect() : null;
-    var left = rect ? rect.left : sess.left;
-    var top = rect ? rect.top : sess.top;
-    var px = Math.max(0, Math.min(sess.w, (e.clientX || 0) - left));
-    var py = Math.max(0, Math.min(sess.h, (e.clientY || 0) - top));
-    return [px, py];
-  }
-
-  function onDrawPointerDown(e) {
-    if (!drawMode) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    var svgEl = e.target && e.target.closest ? e.target.closest('.gj-draw-layer[data-gj-draw-unit]') : null;
-    if (!svgEl) return;
-    var unitId = svgEl.dataset.gjDrawUnit;
-    if (!unitId) return;
-
-    e.preventDefault();
-    disarmDrawClearConfirm();
-    cancelActiveDrawSession();
-
-    var dims = getLayerDimensions(svgEl);
-    svgEl.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
-    var px = Math.max(0, Math.min(dims.w, (e.clientX || 0) - dims.left));
-    var py = Math.max(0, Math.min(dims.h, (e.clientY || 0) - dims.top));
-    var pointerId = typeof e.pointerId === 'number' ? e.pointerId : null;
-
-    if (pointerId != null && svgEl.setPointerCapture) {
-      try { svgEl.setPointerCapture(pointerId); } catch (err) {}
-    }
-
-    if (drawTool === 'eraser') {
-      drawSession = {
-        mode: 'eraser',
-        pointerId: pointerId,
-        unitId: unitId,
-        svgEl: svgEl,
-        w: dims.w,
-        h: dims.h,
-        left: dims.left,
-        top: dims.top,
-        lastPx: [px, py],
-        erasedEntries: [],
-      };
-      eraseAtSegment(drawSession, px, py, px, py);
-    } else {
-      var style = getActiveDrawStyle();
-      var nx = round4(clamp01(px / dims.w));
-      var ny = round4(clamp01(py / dims.h));
-      var stroke = {
-        id: 'gj-d-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-        color: style.color,
-        width: style.width,
-        alpha: style.alpha,
-        pts: [[nx, ny]],
-        t: Date.now(),
-      };
-      var pathEl = createStrokePathEl(stroke, dims.w, dims.h);
-      svgEl.appendChild(pathEl);
-      drawSession = {
-        mode: 'pen',
-        pointerId: pointerId,
-        unitId: unitId,
-        svgEl: svgEl,
-        w: dims.w,
-        h: dims.h,
-        left: dims.left,
-        top: dims.top,
-        stroke: stroke,
-        rawPxPts: [[px, py]],
-        pathEl: pathEl,
-      };
-    }
-
-    svgEl.addEventListener('pointermove', onDrawPointerMove);
-    svgEl.addEventListener('pointerup', onDrawPointerUp);
-    svgEl.addEventListener('pointercancel', onDrawPointerUp);
-  }
-
-  function onDrawPointerMove(e) {
-    if (!drawSession) return;
-    if (e.currentTarget === window && drawSession.svgEl && e.target && drawSession.svgEl.contains(e.target)) return;
-    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
-    e.preventDefault();
-    var pt = getLocalDrawCoords(e, drawSession);
-    var px = pt[0];
-    var py = pt[1];
-
-    if (drawSession.mode === 'eraser') {
-      eraseAtSegment(drawSession, drawSession.lastPx[0], drawSession.lastPx[1], px, py);
-      drawSession.lastPx = [px, py];
-      return;
-    }
-
-    var rawPts = drawSession.rawPxPts;
-    var prev = rawPts[rawPts.length - 1];
-    var dx = px - prev[0];
-    var dy = py - prev[1];
-    if (dx * dx + dy * dy < 3.24) return; // < 1.8px jitter filter
-    rawPts.push([px, py]);
-    drawSession.stroke.pts.push([
-      round4(clamp01(px / drawSession.w)),
-      round4(clamp01(py / drawSession.h)),
-    ]);
-    if (drawSession.pathEl) {
-      drawSession.pathEl.setAttribute('d', buildSmoothSvgPath(drawSession.stroke.pts, drawSession.w, drawSession.h));
-    }
-  }
-
-  function onDrawPointerUp(e) {
-    if (!drawSession) return;
-    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
-    var sess = drawSession;
-    drawSession = null;
-
-    if (sess.svgEl) {
-      sess.svgEl.removeEventListener('pointermove', onDrawPointerMove);
-      sess.svgEl.removeEventListener('pointerup', onDrawPointerUp);
-      sess.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
-      if (sess.pointerId != null && sess.svgEl.releasePointerCapture) {
-        try { sess.svgEl.releasePointerCapture(sess.pointerId); } catch (err) {}
-      }
-    }
-
-    if (sess.mode === 'eraser') {
-      if (sess.erasedEntries.length > 0) {
-        if (state.drawings && Array.isArray(state.drawings[sess.unitId]) && state.drawings[sess.unitId].length === 0) {
-          delete state.drawings[sess.unitId];
-        }
-        pushDrawUndo({ type: 'erase', unitId: sess.unitId, entries: sess.erasedEntries });
-        lastDrawnUnitId = sess.unitId;
-        saveState();
-        updateDrawToolbarUI();
-      }
-      return;
-    }
-
-    var simplifiedPx = simplifyPointsPx(sess.rawPxPts, 1.5);
-    var normPts = simplifiedPx.map(function (p) {
-      return [round4(clamp01(p[0] / sess.w)), round4(clamp01(p[1] / sess.h))];
-    });
-    if (normPts.length === 0) {
-      if (sess.pathEl && sess.pathEl.parentNode) sess.pathEl.parentNode.removeChild(sess.pathEl);
-      return;
-    }
-    sess.stroke.pts = normPts;
-    if (!state.drawings || typeof state.drawings !== 'object') state.drawings = {};
-    if (!Array.isArray(state.drawings[sess.unitId])) state.drawings[sess.unitId] = [];
-    if (state.drawings[sess.unitId].length >= 400) {
-      state.drawings[sess.unitId].shift();
-    }
-    state.drawings[sess.unitId].push(sess.stroke);
-    pushDrawUndo({ type: 'add', unitId: sess.unitId, stroke: sess.stroke });
-    lastDrawnUnitId = sess.unitId;
-    renderUnitDrawLayer(sess.unitId, sess.svgEl);
-    saveState();
-    updateDrawToolbarUI();
-  }
-
-  function undoDrawAction() {
-    disarmDrawClearConfirm();
-    if (!state.drawings || typeof state.drawings !== 'object') state.drawings = {};
-
-    if (drawUndoStack.length > 0) {
-      var act = drawUndoStack.pop();
-      var uid = act.unitId;
-      if (act.type === 'add') {
-        var listA = Array.isArray(state.drawings[uid]) ? state.drawings[uid] : [];
-        var idx = -1;
-        for (var i = listA.length - 1; i >= 0; i--) {
-          if (listA[i].id === act.stroke.id) { idx = i; break; }
-        }
-        if (idx !== -1) listA.splice(idx, 1);
-        if (listA.length === 0) delete state.drawings[uid];
-        else state.drawings[uid] = listA;
-      } else if (act.type === 'erase') {
-        var listE = Array.isArray(state.drawings[uid]) ? state.drawings[uid].slice() : [];
-        var entries = (act.entries || []).slice().sort(function (a, b) { return a.index - b.index; });
-        for (var j = 0; j < entries.length; j++) {
-          var insIdx = Math.max(0, Math.min(listE.length, entries[j].index));
-          listE.splice(insIdx, 0, entries[j].stroke);
-        }
-        if (listE.length > 0) state.drawings[uid] = listE;
-      } else if (act.type === 'clear') {
-        if (Array.isArray(act.strokes) && act.strokes.length > 0) {
-          state.drawings[uid] = act.strokes.slice();
-        }
-      }
-      renderUnitDrawLayer(uid);
+  var drawHost = {
+    id: 'gongji',
+    anchor: function () {
+      return contentRoot.querySelector('[data-gj-unit-body="' + cssEsc(resolveTargetDrawUnitId()) + '"]');
+    },
+    anchors: function () {
+      return Array.from(contentRoot.querySelectorAll('.gj-unit-card.is-open .gj-unit-body'), function (el) {
+        return [el.dataset.gjUnitBody, el];
+      });
+    },
+    key: resolveTargetDrawUnitId,
+    load: function (uid) { return state.drawings[uid] || []; },
+    save: function (uid, strokes) {
+      state.drawings[uid] = strokes;
+      lastDrawnUnitId = uid;
       saveState();
-      updateDrawToolbarUI();
-      return;
-    }
-
-    var fallbackUid = resolveTargetDrawUnitId();
-    if (fallbackUid && hasUnitDrawings(fallbackUid)) {
-      state.drawings[fallbackUid].pop();
-      if (state.drawings[fallbackUid].length === 0) delete state.drawings[fallbackUid];
-      renderUnitDrawLayer(fallbackUid);
+    },
+    clear: function (uid) {
+      delete state.drawings[uid];
       saveState();
-      updateDrawToolbarUI();
+    },
+  };
+  draw.registerHost(drawHost);
+  document.addEventListener('zz:draw-mode', function (e) {
+    if (e.detail.hostId !== 'gongji' || !e.detail.on) return;
+    closeSearchDropdown();
+    closeAllPopovers();
+    if (globalEditMode) setGlobalEditMode(false);
+    if (activeView === 'quiz') {
+      activeView = 'unit';
+      state.ui.view = 'unit';
+      saveState(true);
+      renderMain();
     }
-  }
-
-  function clearCurrentUnitDrawings() {
-    var uid = resolveTargetDrawUnitId();
-    if (!uid || !hasUnitDrawings(uid)) {
-      disarmDrawClearConfirm();
-      showToast('当前单元暂无涂鸦');
-      return;
-    }
-    if (!drawClearConfirmArmed) {
-      drawClearConfirmArmed = true;
-      if (drawClearUnitBtn) {
-        drawClearUnitBtn.classList.add('is-confirming');
-        drawClearUnitBtn.textContent = '确认清空？';
-      }
-      clearTimeout(drawClearConfirmTimer);
-      drawClearConfirmTimer = setTimeout(disarmDrawClearConfirm, 4000);
-      showToast('再次点击确认清空本单元涂鸦（Ctrl+Z 可撤销）', 2600);
-      return;
-    }
-    disarmDrawClearConfirm();
-    var oldStrokes = state.drawings[uid].slice();
-    delete state.drawings[uid];
-    pushDrawUndo({ type: 'clear', unitId: uid, strokes: oldStrokes });
-    renderUnitDrawLayer(uid);
-    saveState();
-    updateDrawToolbarUI();
-    showToast('已清空本单元涂鸦（Ctrl+Z 可撤销）');
-  }
+  });
 
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
     if (globalEditMode) {
@@ -5494,7 +4892,6 @@
           '</div>' +
         '</button>' +
         '<div class="gj-unit-body" data-gj-unit-body="' + esc(u.id) + '">' + bodyHtml +
-          (isOpen ? '<svg class="gj-draw-layer" data-gj-draw-unit="' + esc(u.id) + '" aria-hidden="true"></svg>' : '') +
         '</div>' +
       '</section>'
     );
@@ -5529,7 +4926,7 @@
     if (orphans.length > 0) {
       var orphanId = '__orphan__';
       var isOrphanOpen = openUnits.has(orphanId) || units.length === 0;
-      var orphanDone = orphans.filter(function (q) { return state.mcqs[q.id] && state.mcqs[q.id].ok; }).length;
+      var orphanDone = orphans.filter(function (q) { return isMcqResolved(state.mcqs[q.id]); }).length;
       html +=
         '<section class="gj-unit-card' + (isOrphanOpen ? ' is-open' : '') + '" data-gj-unit-card="' + orphanId + '" data-gj-unit="' + orphanId + '">' +
           '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + orphanId + '" aria-expanded="' + (isOrphanOpen ? 'true' : 'false') + '">' +
@@ -5546,15 +4943,14 @@
               ? '<section class="gj-sub gj-sub-mcq">' +
                   '<div class="gj-sub-head"><div class="gj-sub-title"><span class="gj-sub-dot"></span><span>讲义未单独分节的专项真题（' + orphans.length + ' 题）</span></div></div>' +
                   orphans.map(renderMcqCardHtml).join('') +
-                '</section>' +
-                '<svg class="gj-draw-layer" data-gj-draw-unit="' + orphanId + '" aria-hidden="true"></svg>'
+                '</section>'
               : '') +
           '</div>' +
         '</section>';
     }
 
     contentRoot.innerHTML = html;
-    syncAllDrawLayers();
+    draw.refresh();
   }
 
   function renderQuizView() {
@@ -5574,14 +4970,14 @@
     baseList.forEach(function (q) {
       var st = state.mcqs[q.id];
       if (!st) counts.todo++;
-      else if (!st.ok) counts.wrong++;
+      else if (!isMcqResolved(st)) counts.wrong++;
       if (q.qType === '多选') counts.multi++;
     });
 
     var visible = baseList.filter(function (q) {
       var st = state.mcqs[q.id];
       if (quizFilter === 'todo') return !st;
-      if (quizFilter === 'wrong') return !!(st && !st.ok);
+      if (quizFilter === 'wrong') return !!st && !isMcqResolved(st);
       if (quizFilter === 'multi') return q.qType === '多选';
       return true;
     });
@@ -5604,6 +5000,8 @@
       : '<div class="gj-state-card"><div class="gj-state-title">当前筛选条件下没有题目</div><div class="gj-state-desc">切换上方筛选项或清除搜索条件即可查看其他题目。</div></div>';
 
     contentRoot.innerHTML = filterBar + cardsHtml;
+    if (draw.isOn()) draw.setOn(false);
+    else draw.refresh();
   }
 
   function renderMain() {
@@ -5687,7 +5085,7 @@
       counts.all++;
       var st = state.mcqs[q.id];
       if (!st) counts.todo++;
-      else if (!st.ok) counts.wrong++;
+      else if (!isMcqResolved(st)) counts.wrong++;
       if (q.qType === '多选') counts.multi++;
     });
     ['all', 'todo', 'wrong', 'multi'].forEach(function (k) {
@@ -5714,7 +5112,7 @@
     if (!slot) return;
     if (unitId === '__orphan__') {
       var orphans = getOrphanMcqs();
-      var orphanDone = orphans.filter(function (q) { return state.mcqs[q.id] && state.mcqs[q.id].ok; }).length;
+      var orphanDone = orphans.filter(function (q) { return isMcqResolved(state.mcqs[q.id]); }).length;
       slot.innerHTML = '<span class="gj-mini-pill' + (orphanDone >= orphans.length ? ' is-done' : '') + '">选择 ' + orphanDone + '/' + orphans.length + '</span>';
       return;
     }
@@ -6457,7 +5855,7 @@
   }
 
   function handleContentSelection() {
-    if (drawMode) return;
+    if (draw.isOn()) return;
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     var selectedStr = sel.toString().trim();
@@ -6715,62 +6113,6 @@
     });
   }
 
-  if (drawToggleBtn) {
-    drawToggleBtn.addEventListener('click', function () {
-      setDrawMode(!drawMode);
-    });
-  }
-
-  if (drawToolbarEl) {
-    drawToolbarEl.addEventListener('click', function (e) {
-      var toolBtn = e.target.closest('[data-gj-draw-tool]');
-      if (toolBtn) {
-        var nextTool = toolBtn.dataset.gjDrawTool === 'eraser' ? 'eraser' : 'pen';
-        drawTool = nextTool;
-        disarmDrawClearConfirm();
-        updateDrawToolbarUI();
-        return;
-      }
-      var colorBtn = e.target.closest('[data-gj-draw-color]');
-      if (colorBtn) {
-        var cid = colorBtn.dataset.gjDrawColor;
-        if (cid && DRAW_COLORS[cid]) {
-          drawColorId = cid;
-          if (drawTool === 'eraser') drawTool = 'pen';
-          disarmDrawClearConfirm();
-          updateDrawToolbarUI();
-        }
-        return;
-      }
-      var widthBtn = e.target.closest('[data-gj-draw-width]');
-      if (widthBtn) {
-        var wid = widthBtn.dataset.gjDrawWidth;
-        if (wid && DRAW_WIDTHS[wid]) {
-          drawWidthId = wid;
-          if (drawTool === 'eraser') drawTool = 'pen';
-          disarmDrawClearConfirm();
-          updateDrawToolbarUI();
-        }
-        return;
-      }
-    });
-  }
-  if (drawUndoBtn) {
-    drawUndoBtn.addEventListener('click', function () { undoDrawAction(); });
-  }
-  if (drawClearUnitBtn) {
-    drawClearUnitBtn.addEventListener('click', function () { clearCurrentUnitDrawings(); });
-  }
-  if (drawDoneBtn) {
-    drawDoneBtn.addEventListener('click', function () { setDrawMode(false); });
-  }
-  if (contentRoot) {
-    contentRoot.addEventListener('pointerdown', onDrawPointerDown);
-  }
-  window.addEventListener('pointermove', onDrawPointerMove);
-  window.addEventListener('pointerup', onDrawPointerUp);
-  window.addEventListener('pointercancel', onDrawPointerUp);
-
   if (viewSwitchEl) {
     viewSwitchEl.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-gj-view]');
@@ -6789,8 +6131,8 @@
         editingTipBlocks.clear();
         if (overridesDirty) saveBlankOverrides(true);
       }
-      if (v === 'quiz' && drawMode) {
-        setDrawMode(false, { silent: true });
+      if (v === 'quiz' && draw.isOn()) {
+        draw.setOn(false);
       }
       renderMain();
     });
@@ -6944,7 +6286,7 @@
   }
   window.addEventListener('resize', function () {
     if (searchDropdownOpen) positionSearchDropdown();
-    if (activeView === 'unit') syncAllDrawLayers();
+    if (activeView === 'unit') draw.refresh();
   });
 
   // Reset progress
@@ -7100,15 +6442,6 @@
     }
   });
   document.addEventListener('keydown', function (e) {
-    if (drawMode && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
-      var ae = document.activeElement;
-      var tag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
-      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(ae && ae.isContentEditable)) {
-        e.preventDefault();
-        undoDrawAction();
-        return;
-      }
-    }
     if (e.key === 'Escape') {
       var hadPopup = searchDropdownOpen ||
         (hlPopover && hlPopover.classList.contains('show')) ||
@@ -7116,8 +6449,8 @@
         (mcqPopover && mcqPopover.classList.contains('show'));
       closeSearchDropdown();
       closeAllPopovers();
-      if (!hadPopup && drawMode) {
-        setDrawMode(false);
+      if (!hadPopup && draw.isOn()) {
+        draw.setOn(false);
       }
     }
   });
@@ -8000,10 +7333,9 @@
     multiDrafts.clear();
     mcqPeekExp.clear();
     stmtFlags.clear();
-    drawUndoStack = [];
+    draw.registerHost(drawHost);
     lastDrawnUnitId = '';
     setGlobalEditMode(false, { silent: true });
-    setDrawMode(false, { silent: true });
     closeAllPopovers();
     syncDirty = false;
     clearTimeout(syncTimer);
@@ -8137,7 +7469,6 @@
       renderTabs();
       updateViewButtons();
       updateGlobalEditButtonUI();
-      updateDrawToolbarUI();
       await selectSection(initialSec, false);
     } catch (err) {
       contentRoot.innerHTML =

@@ -1,0 +1,13 @@
+{
+  "id": "cuoti",
+  "route": "/cuoti",
+  "title": "错题本",
+  "subtitle": "全站错题聚合 · 二次错题重点攻克",
+  "icon": "错",
+  "badge": "错",
+  "order": 60,
+  "visibility": "public",
+  "enabled": true,
+  "entry": "index.html",
+  "card": { "type": "quiz" }
+}

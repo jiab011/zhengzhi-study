@@ -106,7 +106,7 @@
       </div>
       <div class="mix-list"></div>
       <div class="mix-pools">
-        <label><input type="checkbox" name="zhengzhi"> 纳入「政治理论」模块 ${politics} 道选择题</label>
+        <label><input type="checkbox" name="zhengzhi"> 纳入「小黑政治理论」模块 ${politics} 道选择题</label>
         ${pool ? '<label><input type="checkbox" name="xingce"> 纳入「北宋行测文理」题库</label>' : ''}
         <label><input type="checkbox" name="prefer" checked> 优先抽未做/未掌握题</label>
       </div>

@@ -462,7 +462,7 @@
   var ZOOM_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<circle cx="7" cy="7" r="4.5" /><path d="M10.4 10.4L14 14M5.2 7h3.6M7 5.2v3.6" /></svg>';
 
-  function imagesHtml(images, cls) {
+  function imagesHtml(images, cls, figures) {
     var list = Array.isArray(images) ? images : [];
     var imgCls = cls || 'qz-img';
     var figCls = 'qz-fig qz-fig-img' + (imgCls.indexOf('qz-img-sm') >= 0 ? ' qz-fig-sm' : '');
@@ -472,13 +472,15 @@
       if (!im) return;
       var ar = im.w > 0 && im.h > 0 ? Math.round((im.w / im.h) * 10000) / 10000 : 0;
       var label = im.alt ? (im.alt + '，点击放大查看') : '图片，点击放大查看';
-      out += '<figure class="' + figCls + '" data-qz-zoom data-qz-zoom-src="' + esc(im.src) + '" data-qz-zoom-alt="' + esc(im.alt) + '"' +
+      var figure = '<figure class="' + figCls + '" data-qz-zoom data-qz-zoom-src="' + esc(im.src) + '" data-qz-zoom-alt="' + esc(im.alt) + '"' +
         ' tabindex="0" role="button" aria-label="' + esc(label) + '"' +
         (ar > 0 ? ' style="--qz-ar:' + ar + '"' : '') + '>' +
         '<img class="' + esc(imgCls) + '" loading="lazy" decoding="async" src="' + esc(im.src) + '" alt="' + esc(im.alt) + '"' +
         (im.w > 0 ? ' width="' + im.w + '"' : '') + (im.h > 0 ? ' height="' + im.h + '"' : '') + '>' +
         '<figcaption class="qz-fig-hint"><span class="qz-fig-hint-in">点击放大</span><span class="qz-fig-hint-out">点击任意处关闭</span></figcaption>' +
         '</figure>';
+      if (figures) figures.push(figure);
+      else out += figure;
     });
     return out ? '<div class="qz-imgs">' + out + '</div>' : '';
   }
@@ -561,12 +563,6 @@
       '</div>';
   }
 
-  /** 长材料（文字较多 / 含表格 / 图表 / 图片）才值得 sticky。 */
-  function isLongMaterial(m) {
-    if (!isObj(m)) return false;
-    return (typeof m.text === 'string' && m.text.length > 220) || !!m.table || !!m.svg || (Array.isArray(m.images) && m.images.length > 0);
-  }
-
   function materialHtml(m, opts, env) {
     if (!isObj(m)) return '';
     var o = opts || {};
@@ -576,8 +572,12 @@
       body += '<div class="qz-mat-text"' + slotAttrs(id, 'mat') + '>' + rich(m.text, rangesOf(env, id, 'mat')) + '</div>';
     }
     if (isObj(m.table)) body += tableHtml(m.table, id, rangesOf(env, id, 'tbl'));
-    if (m.svg) body += figureHtml(m.svg);
-    body += imagesHtml(m.images);
+    var figures = [];
+    if (m.svg) figures.push(figureHtml(m.svg));
+    imagesHtml(m.images, null, figures);
+    body += figures.length > 1
+      ? '<div class="qz-figs-grid">' + figures.join('') + '</div>'
+      : figures.join('');
     if (!body) return '';
     if (env) {
       env.slots[id + '|mat'] = function () { return rich(m.text, rangesOf(env, id, 'mat')); };
@@ -589,7 +589,7 @@
       }
     }
     var count = o.count > 1 ? '<span class="qz-mat-count">本材料共 ' + o.count + ' 问</span>' : '';
-    return '<section class="qz-mat' + (o.sticky && isLongMaterial(m) ? ' is-sticky' : '') + '" data-qz-mat="' + esc(id) + '">' +
+    return '<section class="qz-mat" data-qz-mat="' + esc(id) + '">' +
       '<header class="qz-mat-head">' +
       '<span class="qz-mat-tag">材料</span>' +
       (str(m.title) ? '<h4 class="qz-mat-title">' + esc(m.title) + '</h4>' : '') +
@@ -1133,12 +1133,46 @@
     var report = null;
     var timeLimitMs = typeof cfg.timeLimitMs === 'number' && cfg.timeLimitMs > 0 ? cfg.timeLimitMs : DEFAULT_TIME_LIMIT_MS;
     var elapsedMs = 0;
-    var runningSince = 0;
+    var runningSince = null;
     var paused = false;
     var countUp = false;
     var endedAt = 0;
     var finalDurMs = 0;
     var timer = null;
+    var shellTimer = mode === 'exam' && global.ZZShell?.timer;
+    var examAdapter = {
+      get: function () {
+        return { elapsedMs: currentElapsedMs(), limitMs: timeLimitMs, countUp: countUp, paused: paused,
+          submitted: submitted, running: !paused && !submitted, allowDurationAdjust: cfg.allowDurationAdjust };
+      },
+      togglePause: togglePause,
+      setCountUp: function (up) {
+        if (submitted) return;
+        countUp = !!up;
+        durMenuOpen = false;
+        draft();
+        refreshBar();
+      },
+      setMinutes: setDurationMinutes,
+      expire: submit
+    };
+    var materialObserver = mode === 'exam' && global.ResizeObserver
+      ? new global.ResizeObserver(function (entries) {
+          entries.forEach(function (entry) { measureMaterial(entry.target); });
+        }) : null;
+
+    function measureMaterial(mat) {
+      mat.classList.toggle('is-sticky', mat.scrollHeight <= global.innerHeight * 0.38);
+    }
+
+    function measureMaterials() {
+      if (mode !== 'exam' || !root.querySelectorAll) return;
+      root.querySelectorAll('.qz-mat').forEach(function (mat) {
+        measureMaterial(mat);
+        if (materialObserver) materialObserver.observe(mat);
+      });
+    }
+    if (mode === 'exam') global.addEventListener?.('resize', measureMaterials);
     // 练习模式默认回显历史作答（「重做本题」可清掉）；错题本重做与调配卷从空白开始
     var startUnanswered = cfg.startUnanswered === true || !!cfg.inWrongBook;
 
@@ -1201,7 +1235,7 @@
       groupQuestions(list, getMat).forEach(function (g) {
         // 每个材料组独立成块：sticky 材料只在组内吸顶，被下一组的材料自然顶走
         html += '<section class="qz-group">';
-        if (g.material) html += materialHtml(g.material, { count: g.questions.length, sticky: true }, env);
+        if (g.material) html += materialHtml(g.material, { count: g.questions.length }, env);
         g.questions.forEach(function (q) { html += questionHtml(q, viewOf(q), env); });
         html += '</section>';
       });
@@ -1271,7 +1305,7 @@
 
     function currentElapsedMs() {
       if (submitted) return finalDurMs;
-      return elapsedMs + (!paused && runningSince ? Math.max(0, now() - runningSince) : 0);
+      return elapsedMs + (!paused && runningSince !== null ? Math.max(0, now() - runningSince) : 0);
     }
 
     function remainingMs() {
@@ -1322,7 +1356,7 @@
       );
 
       var mins = durationMinutes();
-      var durCtrlHtml = (!submitted && !countUp && cfg.allowDurationAdjust !== false) ? (
+      var durCtrlHtml = (!shellTimer && !submitted && !countUp && cfg.allowDurationAdjust !== false) ? (
         '<div class="qz-dur-ctrl">' +
         '<label class="qz-dur-input-wrap" title="可自定义倒计时分钟数（1-180分钟）">' +
         '<input type="number" class="qz-dur-input" data-qz-dur-input min="1" max="180" step="1" value="' + mins + '" aria-label="倒计时分钟数">' +
@@ -1339,7 +1373,7 @@
         '</div>'
       ) : '';
 
-      var timerHtml = '<div class="qz-timer-cluster">' +
+      var timerHtml = shellTimer ? '' : '<div class="qz-timer-cluster">' +
         '<div class="qz-exam-timer' + (!submitted && !countUp && remainingMs() < 5 * 60 * 1000 ? ' is-low' : '') + (paused ? ' is-paused' : '') + '" data-qz-timer role="timer" aria-label="' + (countUp ? '已用时间' : '剩余时间') + '">' + clockText() + '</div>' +
         (submitted ? '' : (
           '<button type="button" class="qz-mini-pill' + (paused ? ' is-on' : '') + '" data-qz-act="pause" aria-pressed="' + (paused ? 'true' : 'false') + '">' + (paused ? '继续' : '暂停') + '</button>' +
@@ -1389,7 +1423,9 @@
       } else {
         html = '<div class="qz-list">' + listHtml() + '</div>';
       }
+      materialObserver?.disconnect();
       root.innerHTML = html;
+      measureMaterials();
     }
 
     function findCard(qid) {
@@ -1526,7 +1562,7 @@
 
     function startTimer() {
       stopTimer();
-      if (mode !== 'exam' || paused || submitted || typeof global.setInterval !== 'function') return;
+      if (shellTimer || mode !== 'exam' || paused || submitted || typeof global.setInterval !== 'function') return;
       timer = global.setInterval(tick, 1000);
     }
 
@@ -1542,7 +1578,7 @@
         startTimer();
       } else {
         elapsedMs = currentElapsedMs();
-        runningSince = 0;
+        runningSince = null;
         paused = true;
         stopTimer();
       }
@@ -1558,7 +1594,7 @@
       timeLimitMs = m * 60 * 1000;
       if (currentElapsedMs() >= timeLimitMs) {
         elapsedMs = 0;
-        runningSince = paused ? 0 : now();
+        runningSince = paused ? null : now();
       }
       countUp = false;
       durMenuOpen = false;
@@ -1619,7 +1655,7 @@
         }
         countUp = !!prior.countUp;
         paused = !!prior.paused;
-        runningSince = paused ? 0 : now();
+        runningSince = paused ? null : now();
         questions.forEach(function (q) {
           if (prior.picks && hasOwn(prior.picks, q.id) && /^[A-D]$/.test(prior.picks[q.id])) picks[q.id] = prior.picks[q.id];
           if (prior.flags && prior.flags[q.id] === true) flags[q.id] = true;
@@ -1629,7 +1665,8 @@
       endedAt = 0;
       finalDurMs = 0;
       if (mode === 'practice') prefill();   // 模考必须从空白开始，绝不回填历史作答（会泄题）
-      startTimer();
+      if (shellTimer) shellTimer.bindExam(examAdapter, { title: cfg.title });
+      else startTimer();
     }
 
     function jumpTo(qid) {
@@ -1660,20 +1697,17 @@
           if (answered[qid]) { answered[qid].tip = null; refreshCard(qid); }
           return;
         case 'clock':
-          countUp = !countUp;
-          durMenuOpen = false;
-          draft();
-          refreshBar();
+          examAdapter.setCountUp(!countUp);
           return;
         case 'pause':
-          togglePause();
+          examAdapter.togglePause();
           return;
         case 'dur-toggle':
           durMenuOpen = !durMenuOpen;
           refreshBar();
           return;
         case 'dur-preset':
-          setDurationMinutes(el.getAttribute('data-qz-mins'));
+          examAdapter.setMinutes(el.getAttribute('data-qz-mins'));
           return;
         case 'order-seq':
           setOrderMode('seq');
@@ -1808,6 +1842,10 @@
       });
       groups = groupQuestions(questions, getMat);
       if (o.title) cfg.title = o.title;
+      if (root.dataset) {
+        var first = questions[0] || {};
+        root.dataset.shellPage = [mode, cfg.paperId, first.cat, first.id, questions.length].join(':');
+      }
       resetState();
       render();
       return session;
@@ -1815,6 +1853,9 @@
 
     function destroy() {
       stopTimer();
+      materialObserver?.disconnect();
+      if (mode === 'exam') global.removeEventListener?.('resize', measureMaterials);
+      if (shellTimer) shellTimer.unbindExam(examAdapter);
       root.removeEventListener('click', onClick);
       root.removeEventListener('change', onChange);
       root.removeEventListener('keydown', onKeyDown);

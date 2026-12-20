@@ -274,7 +274,8 @@
       }
       const [manifest] = await Promise.all([D.loadManifest(bank), store.hydrate(user)]);
       const index = kind ? await D.loadList(bank, kind) : [];
-      const [data] = await Promise.all([load(bank, manifest, index), D.loadAliases(bank)]);
+      // Only the merged mock bank has an external aliases.json.
+      const [data] = await Promise.all([load(bank, manifest, index), bank === 'moni' && D.loadAliases(bank)]);
       questions = pools.main = data.rows;
       if (!questions.length) throw Error('empty');
       if (bank === 'moni') {

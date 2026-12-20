@@ -94,7 +94,7 @@ async function gongjiRoutes() {
   const meta = modules.find(m => m.id === 'gongji');
   const expected = JSON.parse(fs.readFileSync(path.join(root, 'public/modules/gongji/module.json')));
   const { subtitle, icon, stats } = expected;
-  assert.deepEqual(meta, { id: 'gongji', route: '/gongji', title: '公共基础知识', order: 20, subtitle, icon, stats });
+  assert.deepEqual(meta, { id: 'gongji', route: '/gongji', title: '公基串讲讲义', order: 20, subtitle, icon, stats });
   const previous = modules.findIndex(m => m.id === 'zhengzhi');
   assert(previous >= 0 && previous < modules.indexOf(meta));
   assert.match((await request('/gongji')).bytes.toString(), /gjSectionTabs/);
@@ -153,6 +153,9 @@ async function gongjiState(db) {
   const meta = (await api('/api/modules')).modules.find(m => m.id === 'gongji');
   const { blanks, paikeng, mcqs } = (await api('/data/gongji/manifest.json')).totals;
   for (const metadata of [undefined, meta]) {
+    const corrected = structuredClone(savedGongji.state);
+    corrected.mcqs['gj-q-bs-004'].fixed = true;
+    assert.equal(window.ZZModuleProgress.gongji(corrected, metadata).done, 4);
     assert.deepEqual(structuredClone(window.ZZModuleProgress.gongji(savedGongji.state, metadata)), {
       done: 3, total: blanks + paikeng + mcqs,
       parts: [
@@ -169,10 +172,18 @@ async function routes() {
   assert.deepEqual(await api('/healthz'), { ok: true });
   assert.equal((await request('/healthz', 200, 'HEAD')).bytes.length, 0);
   assert.equal((await request('/index.html', 302)).headers.location, '/zhengzhi');
+  await request('/favicon.ico', 204);
   const hub = await request('/');
   assert.match(hub.headers['content-type'], /^text\/html/);
   const page = await request('/zhengzhi');
   assert.notEqual(page.headers.etag, hub.headers.etag);
+  assert.match(page.bytes.toString(), /<title>小黑政治理论/);
+  const notebook = await request('/cuoti');
+  assert.match(notebook.headers['content-type'], /^text\/html/);
+  assert.match(notebook.bytes.toString(), /<title>错题本<\/title>/);
+  assert.doesNotMatch(hub.bytes.toString() + notebook.bytes.toString(), /xingce|北宋行测文理/i);
+  await request('/modules/cuoti/wrong-agg.js');
+  await request('/modules/cuoti/cuoti.js');
   for (const url of ['/zhengzhi/', '/zhengzhi/index.html', '/modules/zhengzhi/index.html']) {
     assert.deepEqual((await request(url)).bytes, page.bytes);
   }
@@ -205,6 +216,12 @@ async function routes() {
   const { modules } = await api('/api/modules');
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'public/modules/zhengzhi/module.json')));
   const { id, route, title, subtitle, icon, order, stats } = manifest;
+  assert.equal(title, '小黑政治理论');
+  const window = {};
+  vm.runInNewContext((await request('/modules/zhengzhi/progress.js')).bytes.toString(), { window });
+  const corrected = { mcqs: { 'mcq-1-1': { ok: false, fixed: true } } };
+  assert.equal(window.ZZModuleProgress.zhengzhi(corrected, manifest).done, 1);
+  assert.equal(modules.find(m => m.id === 'cuoti')?.title, '错题本');
   assert.deepEqual(modules.find(m => m.id === id), { id, route, title, subtitle, icon, order, stats });
   console.log('[PASS] Static boundaries and public module metadata');
 }
@@ -414,16 +431,45 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
   }
 }
 
+let savedPrefs;
+async function preferences() {
+  assert.deepEqual(await api('/api/prefs'), { prefs: {}, updatedAt: 0 });
+  const homeOrder = ['cuoti', 'future-module_1', 'moni', ...Array.from({ length: 35 }, (_, i) => 'test' + i)];
+  const dirty = [null, 'BAD', '中文', 'a/b', 1, '', 'x'.repeat(33), 'cuoti', ...homeOrder];
+  const { ok, prefs, updatedAt } = await api('/api/prefs', 'PUT', { prefs: { homeOrder: dirty, extra: true } });
+  assert(ok && updatedAt > 0);
+  assert.deepEqual(prefs, { homeOrder: homeOrder.slice(0, 32) });
+  savedPrefs = { prefs, updatedAt };
+  await api('/api/prefs', 'PUT', { prefs: { homeOrder: 'bad' } }, 400);
+  await api('/api/prefs', 'PUT', { prefs: { homeOrder: ['x'.repeat(2048)] } }, 413);
+  assert.deepEqual(await api('/api/prefs'), savedPrefs);
+  console.log('[PASS] Preferences require login, sanitize and deduplicate IDs, retain unknown IDs and limit size');
+}
+
 async function quizAccess(admin, member) {
   const regular = cookie;
   const endpoint = '/api/admin/users/' + member.id + '/grants';
-  const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci'];
+  const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'cuoti'];
+  const grantedIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'xingce', 'cuoti'];
   async function check(allowed) {
-    const ids = (await api('/api/modules')).modules.map(m => m.id);
-    assert.deepEqual(ids, allowed ? [...publicIds, 'xingce'] : publicIds);
-    for (const url of ['/xingce', '/modules/xingce/module.json', '/data/xingce/manifest.json', '/api/modules/xingce/state']) {
+    const list = await request('/api/modules', 200, 'GET', { cookie });
+    assert.equal(list.headers['cache-control'], 'no-store');
+    assert.match(list.headers.vary, /\bCookie\b/i);
+    const ids = JSON.parse(list.bytes).modules.map(m => m.id);
+    assert.deepEqual(ids, allowed ? grantedIds : publicIds);
+    if (!allowed) {
+      assert.doesNotMatch(list.bytes.toString(), /xingce|北宋行测文理/i);
+      const denied = await request('/api/modules/xingce/state', 404, 'PUT', { cookie }, '{}');
+      assert.equal(denied.headers['cache-control'], 'no-store');
+      assert.match(denied.headers.vary, /\bCookie\b/i);
+      assert.deepEqual(JSON.parse(denied.bytes), { error: 'Not found' });
+    }
+    for (const url of ['/xingce', '/modules/xingce/module.json', '/modules/xingce/index.html',
+      '/modules/xingce/xingce.js', '/modules/xingce/progress.js', '/data/xingce/manifest.json',
+      '/data/xingce/ziliao.json', '/api/modules/xingce/state']) {
       const status = allowed && !url.endsWith('/module.json') ? 200 : 404;
-      const { headers } = await request(url, status, 'GET', { cookie });
+      const { headers, bytes } = await request(url, status, 'GET', { cookie });
+      if (!allowed) assert.deepEqual(JSON.parse(bytes), { error: 'Not found' });
       assert.equal(headers['cache-control'], 'no-store');
       assert.match(headers.vary, /\bCookie\b/i);
     }
@@ -469,6 +515,8 @@ async function quizAccess(admin, member) {
 async function accounts(db) {
   assert.deepEqual(await api('/api/me'), { user: null });
   await api(statePath, 'GET', undefined, 401);
+  await api('/api/prefs', 'GET', undefined, 401);
+  await api('/api/prefs', 'PUT', { prefs: { homeOrder: ['cuoti'] } }, 401);
   for (const url of [statePath, '/api/state']) await api(url, 'PUT', {}, 401);
 
   // Cold-start empty DB: non-invited blocked before jiabao init; jiabao initializes as super admin
@@ -512,6 +560,7 @@ async function accounts(db) {
   await api('/api/login', 'POST', { ...credentials, password: 'wrong' }, 401);
   assert.deepEqual(await api('/api/login', 'POST', credentials), registered);
   assert.notEqual(cookie, oldCookie);
+  await preferences();
   for (const method of ['GET', 'PUT']) await api('/api/modules/unknown/state', method, undefined, 404);
   await api(statePath, 'PUT', { state: null }, 400);
   await api(statePath, 'PUT', { notes: { big: 'x'.repeat(2 ** 21) } }, 413);
@@ -537,7 +586,7 @@ async function accounts(db) {
   }
   for (const target of [statePath, '/api/state']) {
     const xhHighlights = { ...initial.xhHighlights, 'u1-b-1|c': [{ start: 0, end: target === statePath ? 3 : 7 }] };
-    const state = { ...initial, notes: { n: target }, xhHighlights };
+    const state = { ...initial, mcqs: { m: { pick: 'A', ok: false, fixed: true, fixedAt: 345 } }, notes: { n: target }, xhHighlights };
     const result = await api(target, 'PUT', { state: { ...state, unknown: 1 } });
     const { updatedAt } = result;
     assert.ok(updatedAt > 123);
@@ -589,6 +638,7 @@ async function accounts(db) {
     adminPassword: adminCredentials.password,
   }, 201);
   assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
+  assert.deepEqual(await api('/api/prefs'), { prefs: {}, updatedAt: 0 });
   cookie = savedCookie;
   console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
 }
@@ -717,6 +767,7 @@ try {
       const { state } = await api('/api/modules/' + id + '/state');
       assert.deepEqual(state.ans, { example: { answer: 'B' } });
     }
+    assert.deepEqual(await api('/api/prefs'), savedPrefs);
     assert.deepEqual(await api(gongjiPath), savedGongji);
     assert.deepEqual(await api(gjOverrides), savedOverrides);
     assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);

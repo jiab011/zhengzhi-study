@@ -1,0 +1,209 @@
+(() => {
+  'use strict';
+  const $ = id => document.getElementById(id);
+  const A = ZZWrongAgg, E = ZZQuizEngine, esc = E.esc;
+  const params = new URLSearchParams(location.search);
+  const search = $('search'), sort = $('sort'), twice = $('twice');
+  const names = new Map(), sessions = [];
+  let book, granted, src = '', cat = '', queue = [], page = 0;
+  let mode = params.get('mode') === 'list' ? 'list' : 'single';
+  const pageSize = () => mode === 'list' ? 10 : 1;
+  const notice = message => { $('notice').textContent = message; };
+  // Do not let an untrusted query become a drawing key before authorization.
+  if (/xingce/i.test([...params.values()].join(' '))) history.replaceState(null, '', location.pathname);
+  const bar = document.querySelector('.topbar');
+  window.ZZShell?.timer?.mount?.(bar);
+  window.ZZShell?.draw?.mount?.(bar);
+  function reloadForAccessChange() {
+    book?.destroy();
+    sessions.splice(0).forEach(s => s.destroy());
+    for (const id of ['content', 'sources', 'progress', 'categories', 'pager']) $(id).replaceChildren();
+    history.replaceState(null, '', location.pathname);
+    location.reload();
+  }
+  const auth = ZZAuth.mountAuthUI({
+    authArea: $('authArea'), modal: $('authModal'), onAuthChange: reloadForAccessChange
+  });
+
+  function guard(src) {
+    if (src === 'xingce' && !granted) throw new Error('来源不可用');
+  }
+
+  function chip(id, title, selected, n) {
+    return `<button type="button" data-value="${esc(id)}" aria-pressed="${selected === id}">${esc(title)}${n == null ? '' : ` <b>${n}</b>`}</button>`;
+  }
+
+  function counts() {
+    const { total, twice, bySrc } = book.summary();
+    $('progress').textContent = `共 ${total} 题 · 二次错题 ${twice} 题`;
+    $('sources').innerHTML = chip('', '全部', src, total) + [...names].map(([id, name]) => {
+      guard(id);
+      return chip(id, name, src, bySrc[id]);
+    }).join('');
+    const cats = new Set(book.rows.filter(r => !r.w.cleared && (!src || src === r.src)).map(r => r.cat));
+    if (cat) cats.add(cat);
+    $('categories').innerHTML = chip('', '全部分类', cat) + [...cats].map(id => chip(id, ZZQuizCats.getLabel(id), cat)).join('');
+  }
+
+  function updateUrl() {
+    const p = new URLSearchParams();
+    if (src) p.set('src', src);
+    if (cat) p.set('cat', cat);
+    if (twice.checked) p.set('twice', '1');
+    if (sort.value === 'recent') p.set('sort', 'recent');
+    if (search.value.trim()) p.set('q', search.value.trim());
+    if (mode === 'list') p.set('mode', mode);
+    history.replaceState(null, '', location.pathname + (p.size ? '?' + p : ''));
+  }
+
+  function resetQueue() {
+    counts();
+    updateUrl();
+    for (const id of ['single', 'list']) $(id).setAttribute('aria-pressed', mode === id);
+    const term = search.value.trim().toLowerCase();
+    queue = book.rows.filter(row => {
+      if (row.w.cleared || (src && src !== row.src) || (cat && cat !== row.cat) || (twice.checked && !row.twice)) return false;
+      if (!term) return true;
+      const { q, material } = row;
+      return [q.stem, ...q.options, q.explain, material?.text, material?.title, ZZQuizCats.labelOf(q.cat, q.sub)]
+        .join('\n').toLowerCase().includes(term);
+    }).sort((a, b) => (sort.value === 'twice' && b.twice - a.twice) || (b.w.l || 0) - (a.w.l || 0));
+    page = 0;
+    render();
+  }
+
+  function multi(host, row, cfg) {
+    const { q, key } = row;
+    const hl = window.ZZQuizHighlight;
+    const ranges = part => hl.readRanges(cfg.getState(), key, part);
+    hl.attach(host, {
+      getState: cfg.getState, persist: cfg.save,
+      rerender(el, _, part) {
+        el.innerHTML = part === 'explain' ? E.explainHtml(q.explain, ranges(part)) : E.rich(hl.slotText(el), ranges(part));
+      }
+    });
+    sessions.push({ destroy: () => hl.detach(host) });
+    host.addEventListener('click', event => {
+      if (hl.wasDrag() || hl.isMarkTarget(event.target)) event.preventDefault();
+    });
+    function draw() {
+      const badge = row.w.cleared ? '' : ZZQuizState.getWrongBadge(row.w);
+      host.innerHTML = `<section class="qz-card">
+        <header class="qz-q-head"><span class="qz-q-type">多选</span>${esc(ZZQuizCats.labelOf(q.cat, q.sub))}
+        <span class="qz-badge qz-badge-${row.twice ? 'twice' : 'once'}">${esc(badge)}</span></header>
+        <div class="qz-q-stem"${hl.slotAttrs(key, 'stem')}>${E.rich(q.stem, ranges('stem'))}</div>
+        <div class="qz-opts">${q.options.map((text, i) => {
+          const k = String.fromCharCode(65 + i);
+          return `<label class="qz-opt"><input type="checkbox" value="${k}"><b>${k}</b> <span${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
+        }).join('')}</div>
+        <p class="ct-feedback" aria-live="polite"></p>
+        <button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button></section>`;
+      const submit = host.querySelector('button');
+      host.onchange = () => { submit.disabled = !host.querySelector(':checked'); };
+      submit.onclick = () => {
+        const pick = A.normMcqAnswer([...host.querySelectorAll(':checked')].map(x => x.value));
+        const ok = pick === q.answer;
+        const result = cfg.record(key, pick, ok);
+        for (const input of host.querySelectorAll('input')) {
+          input.disabled = true;
+          if (q.answer.includes(input.value)) input.parentNode.classList.add('is-correct');
+          else if (input.checked) input.parentNode.classList.add('is-wrong');
+        }
+        host.querySelector('.qz-badge').textContent = ok ? '已掌握' : ZZQuizState.getWrongBadge(row.w);
+        host.querySelector('.ct-feedback').innerHTML =
+          `<strong>${ok ? '回答正确，已移出错题本' : '回答错误'} · 你的选择 ${pick} · 正确答案 ${esc(q.answer)}</strong><br><span${hl.slotAttrs(key, 'explain')}>${E.explainHtml(q.explain, ranges('explain'))}</span>`;
+        submit.textContent = '重做本题';
+        submit.onclick = draw;
+        if (ok && result.prevWrong) {
+          const undo = document.createElement('button');
+          undo.className = 'qz-link';
+          undo.textContent = '撤回移出';
+          undo.onclick = () => { cfg.restore(key, result.prevWrong); draw(); };
+          submit.after(undo);
+        }
+      };
+    }
+    draw();
+  }
+
+  function render() {
+    sessions.splice(0).forEach(s => s.destroy());
+    const root = $('reviewPage'), pager = $('pager');
+    root.dataset.shellPage = queue.slice(page * pageSize(), (page + 1) * pageSize()).map(r => r.key).join(',') || 'empty';
+    root.replaceChildren();
+    pager.replaceChildren();
+    if (!queue.length) {
+      root.innerHTML = `<div class="ct-empty">${book.summary().total
+        ? '没有符合条件的错题，试试其他分类或清空筛选。'
+        : '暂无错题。继续练习，答错的题会自动收进这里。'}<br><a href="/">返回全部模块 →</a></div>`;
+      return;
+    }
+    const size = pageSize(), start = page * size, pages = Math.ceil(queue.length / size);
+    for (const [i, row] of queue.slice(start, start + size).entries()) {
+      guard(row.src);
+      guard(row.bank);
+      const section = document.createElement('section');
+      section.innerHTML = `<div class="ct-source">${esc(names.get(row.src))} · ${start + i + 1} / ${queue.length}</div><div></div>`;
+      root.append(section);
+      const host = section.lastElementChild;
+      const cfg = book.practice(row);
+      if (row.q.type === 'multi') multi(host, row, cfg);
+      else {
+        const session = E.createSession(host, cfg);
+        session.setQuestions([{ ...row.q, id: row.src === 'gongji' || row.src === 'zhengzhi' ? row.key : row.qid }]);
+        sessions.push(session);
+      }
+    }
+    const unit = mode === 'list' ? '页' : '题';
+    pager.innerHTML = `<button ${page === 0 ? 'disabled' : ''}>上一${unit}</button>
+      <span>${page + 1} / ${pages}</span><button>${page + 1 < pages ? '下一' + unit : '重新整理错题'}</button>`;
+    function turn(delta) {
+      if (page + delta >= pages) resetQueue();
+      else { page += delta; render(); }
+      root.scrollIntoView?.({ block: 'start' });
+    }
+    pager.firstElementChild.onclick = () => turn(-1);
+    pager.lastElementChild.onclick = () => turn(1);
+  }
+
+  async function init() {
+    const [modules, me] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
+    if (!modules.ok || !me.ok) throw Error('加载失败');
+    auth.setUser(me.user);
+    const ids = A.visibleSources(modules.data.map(m => m.id));
+    granted = ids.includes('xingce');
+    for (const id of ids) names.set(id, modules.data.find(m => m.id === id).title);
+    src = names.has(params.get('src')) ? params.get('src') : '';
+    book = await A.open(ids, me.user, notice, counts);
+    cat = book.rows.some(r => r.cat === params.get('cat')) ? params.get('cat') : '';
+    search.value = !granted && /xingce/i.test(params.get('q')) ? '' : params.get('q') || '';
+    twice.checked = params.get('twice') === '1';
+    sort.value = params.get('sort') === 'recent' ? 'recent' : 'twice';
+    search.disabled = false;
+    $('filters').hidden = false;
+    $('sources').onclick = e => {
+      const btn = e.target.closest('button');
+      if (btn) { src = btn.dataset.value; cat = ''; resetQueue(); }
+    };
+    $('categories').onclick = e => {
+      const btn = e.target.closest('button');
+      if (btn) { cat = btn.dataset.value; resetQueue(); }
+    };
+    for (const id of ['list', 'single']) $(id).onclick = () => { mode = id; resetQueue(); };
+    sort.onchange = twice.onchange = resetQueue;
+    search.oninput = resetQueue;
+    resetQueue();
+    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+    document.addEventListener('visibilitychange', async () => {
+      if (document.hidden) return;
+      const [result, profile] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
+      if ((result.ok && granted !== result.data.some(m => m.id === 'xingce')) ||
+          (profile.ok && profile.user?.id !== me.user?.id)) reloadForAccessChange();
+    });
+  }
+
+  init().catch(() => {
+    $('progress').textContent = '加载失败';
+    $('content').innerHTML = '<div class="ct-empty">暂时无法打开错题本。<a href="/cuoti">重新加载</a></div>';
+  });
+})();

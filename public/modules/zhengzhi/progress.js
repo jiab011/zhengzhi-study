@@ -81,7 +81,7 @@
     var mcqKeys = Object.keys(mcqsObj);
     for (var k = 0; k < mcqKeys.length; k++) {
       var m = mcqsObj[mcqKeys[k]];
-      if (m && m.ok) mcqsDone++;
+      if (m && (m.ok || m.fixed === true)) mcqsDone++;
     }
 
     var baseBlanksTotal = resolveTotal(moduleMeta, 'blanks');

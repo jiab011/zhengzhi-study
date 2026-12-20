@@ -71,7 +71,7 @@
     for (var k = 0; k < mcqKeys.length; k++) {
       if (!/^gj-q-bs-\d{3}$/.test(mcqKeys[k])) continue;
       var m = mcqsObj[mcqKeys[k]];
-      if (m && typeof m === 'object' && m.ok === true) {
+      if (m && typeof m === 'object' && (m.ok === true || m.fixed === true)) {
         mcqsDone++;
       }
     }

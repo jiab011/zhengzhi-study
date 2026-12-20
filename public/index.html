@@ -30,9 +30,9 @@
 <main class="hub-main">
   <section class="hub-hero" aria-label="学习总览">
     <div class="hub-intro">
-      <div class="hub-kicker">STUDY JOURNAL · 纸质手账式备考</div>
-      <h1 class="hub-title">学科模块总览</h1>
-      <p class="hub-subtitle">把消化清单、排坑划词、真题演练与拓展笔记收进同一本温暖克制的电子手账。选择学科即可继续上次进度。</p>
+      <div class="hub-kicker">STUDY JOURNAL</div>
+      <h1 class="hub-title">我的书桌</h1>
+      <p class="hub-subtitle">读讲义、做试卷，也别忘了回头看看错题。</p>
     </div>
     <div class="hub-overview" id="hubOverview">
       <div class="hub-overview-guest">
@@ -47,17 +47,18 @@
 
   <section aria-label="全部学习模块">
     <div class="hub-section-head">
-      <h2 class="hub-section-title">全部学科</h2>
+      <h2 class="hub-section-title">学习资料</h2>
       <span class="hub-section-count" id="hubModuleCount"></span>
     </div>
+    <div class="hub-live" id="hubLive" aria-live="polite" aria-atomic="true"></div>
     <div class="hub-grid" id="hubGrid">
       <div class="hub-card-empty">正在加载学习模块…</div>
     </div>
   </section>
 
   <footer class="hub-footer">
-    <span>互动学习手账 · 支持按模块扩展公基 / 申论 / 行测等学科</span>
-    <span>登录账号自动云端同步 · 离线本地可用</span>
+    <span>拖动 ⠿ 排序，或聚焦手柄后按 Alt + ← / →</span>
+    <span>登录后可跨设备同步</span>
   </footer>
 </main>
 
@@ -93,6 +94,8 @@
 <script src="assets/js/core/api.js" defer></script>
 <script src="assets/js/core/auth.js" defer></script>
 <script src="modules/zhengzhi/progress.js" defer></script>
+<script src="assets/js/core/quiz-state.js" defer></script>
+<script src="modules/cuoti/wrong-agg.js" defer></script>
 <script src="assets/js/hub.js" defer></script>
 </body>
 </html>

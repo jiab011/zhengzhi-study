@@ -7,11 +7,27 @@
 (function () {
   'use strict';
 
+  const shape = id => id === 'cuoti' ? 'is-notebook' : ['moni', 'chongci'].includes(id) ? 'is-paper' : 'is-book';
+
+  function orderedModules(modules, saved) {
+    const visible = new Map(modules.map(m => [m.id, m]));
+    const ordered = [];
+    for (const id of saved) {
+      if (!visible.has(id)) continue;
+      ordered.push(visible.get(id));
+      visible.delete(id);
+    }
+    return ordered.concat([...visible.values()].sort((a, b) => a.order - b.order));
+  }
+
+  window.ZZHub = { shape, orderedModules };
+  if (!window.document) return;
+
   var FALLBACK_MODULES = [
     {
       id: 'zhengzhi',
       route: '/zhengzhi',
-      title: '政治理论',
+      title: '小黑政治理论',
       subtitle: '消化清单 · 排坑手册 · 讲义选择题',
       icon: '政',
       order: 10,
@@ -97,8 +113,8 @@
       var s = document.createElement('script');
       s.src = src;
       s.async = true;
-      s.onload = function () { resolve(); };
-      s.onerror = function () { resolve(); };
+      s.onload = function () { s.remove(); resolve(); };
+      s.onerror = function () { s.remove(); resolve(); };
       document.head.appendChild(s);
     });
     return loadedProgressScripts[mod.id];
@@ -109,7 +125,7 @@
     if (typeof fn === 'function') {
       try {
         var res = fn(state || {}, mod, blankOverrides);
-        if (res && typeof res.total === 'number' && Array.isArray(res.parts)) {
+        if (res && (typeof res.total === 'number' || mod.id === 'cuoti') && Array.isArray(res.parts)) {
           return res;
         }
       } catch (e) {}
@@ -186,6 +202,7 @@
     var totalDone = 0;
     var totalAll = 0;
     for (var i = 0; i < summaries.length; i++) {
+      if (summaries[i].total == null) continue;
       totalDone += summaries[i].done;
       totalAll += summaries[i].total;
     }
@@ -219,7 +236,7 @@
           esc(action.label) + '</button>';
       }
       var href = localLink(action.href) ? action.href : moduleHref(mod);
-      return '<a class="hub-enter-btn" href="' + esc(href) + '">' + esc(action.label) + '</a>';
+      return '<a class="hub-enter-btn" href="' + esc(href) + '">' + esc(action.label) + (mod.id === 'cuoti' ? ' →' : '') + '</a>';
     }).join('') + '</div>';
   }
 
@@ -235,7 +252,12 @@
           document.head.appendChild(script);
         });
       }
-      if (button.isConnected) await window.ZZHubMix.open(mod, state, currentUser);
+      if (button.isConnected) {
+        // A cached profile must never re-enable a pool hidden by /api/modules.
+        const allowed = gridEl.querySelector('[data-module-id="xingce"]');
+        const user = currentUser && !allowed ? { ...currentUser, grants: [], isAdmin: false } : currentUser;
+        await window.ZZHubMix.open(mod, state, user);
+      }
     } catch (error) {
       window.alert('调配组卷加载失败，请稍后重试');
     } finally {
@@ -243,93 +265,193 @@
     }
   }
 
-  function renderGrid(modules, summaries, stateMap) {
-    if (!gridEl) return;
-    if (countEl) {
-      countEl.textContent = '共 ' + modules.length + ' 个可用学科模块';
-    }
+  const orderKey = 'zz.hub.homeOrder';
+  function readOrder() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(orderKey));
+      if (Array.isArray(saved)) return saved;
+    } catch {}
+    return [];
+  }
 
-    if (modules.length === 0) {
-      gridEl.className = 'hub-grid';
-      gridEl.innerHTML = '<div class="hub-card-empty">暂无已启用的学习模块</div>';
-      return;
-    }
+  function cacheOrder(order) {
+    try { localStorage.setItem(orderKey, JSON.stringify(order)); } catch {}
+  }
 
-    gridEl.className = modules.length === 1 ? 'hub-grid hub-grid-single' : 'hub-grid';
+  let saving = Promise.resolve();
+  function upload(homeOrder) {
+    const owner = currentUser;
+    if (!owner) return;
+    saving = saving.then(() => {
+      if (owner === currentUser) return window.ZZApi?.putPrefs?.({ homeOrder });
+    }).catch(() => {});
+  }
 
-    var html = modules.map(function (mod, idx) {
-      var sum = summaries[idx];
-      var pct = sum.total > 0 ? Math.round((sum.done / sum.total) * 100) : 0;
-      var iconChar = mod.icon || (mod.title ? mod.title.slice(0, 1) : '学');
-      var badgeHtml = (currentUser || sum.done > 0)
-        ? '<span class="hub-card-badge has-progress">完成 ' + pct + '%</span>'
-        : '<span class="hub-card-badge">共 ' + sum.total + ' 题</span>';
-
-      var statsHtml = sum.parts.map(function (p, pIdx) {
-        var link = localLink(p.href);
-        if (p.key === 'wrong' || (p.total == null && link)) {
-          var wrongCount = Number(p.done) || 0;
-          var twiceCount = Number(p.twice) || 0;
-          if (!twiceCount && typeof p.label === 'string') {
-            var m = /二次错误\s*(\d+)/.exec(p.label);
-            if (m) twiceCount = Number(m[1]) || 0;
+  async function preferredOrder(version) {
+    const local = readOrder();
+    if (currentUser) {
+      try {
+        const result = await window.ZZApi?.getPrefs?.();
+        if (result?.ok && version === dashboardVersion) {
+          const cloud = result.data?.prefs?.homeOrder;
+          if (Array.isArray(cloud) && cloud.length) {
+            cacheOrder(cloud);
+            return cloud;
           }
-          var pillsHtml = wrongCount === 0
-            ? '<span class="hub-pill hub-pill-muted">暂无错题</span>'
-            : '<span class="hub-pill hub-pill-warn">待攻克 ' + esc(wrongCount) + ' 题</span>' +
-              (twiceCount > 0 ? '<span class="hub-pill hub-pill-danger">二次错误 ' + esc(twiceCount) + '</span>' : '');
-          return (
-            (link ? '<a href="' + esc(p.href) + '" class="hub-stat-row hub-stat-wrong is-link"' : '<div class="hub-stat-row hub-stat-wrong"') +
-            ' data-stat-idx="' + pIdx + '">' +
-              '<span class="hub-stat-label">错题本</span>' +
-              '<span class="hub-wrong-pills">' + pillsHtml + '</span>' +
-              '<span class="hub-stat-num"><b>' + esc(wrongCount) + '</b> 题</span>' +
-            (link ? '</a>' : '</div>')
-          );
+          if (local.length) upload(local);
         }
-        var base = p.total == null ? sum.total : p.total;
-        var pPct = base > 0 ? Math.min(100, Math.round((p.done / base) * 100)) : 0;
-        return (
-          (link ? '<a href="' + esc(p.href) + '" class="hub-stat-row is-link"' : '<div class="hub-stat-row"') +
-          ' data-stat-idx="' + pIdx + '">' +
-            '<span class="hub-stat-label">' + esc(p.label) + '</span>' +
-            '<div class="hub-bar-track"><div class="hub-bar-fill" style="width:' + pPct + '%"></div></div>' +
-            '<span class="hub-stat-num"><b>' + esc(p.done) + '</b>' +
-              (p.total == null ? ' 题' : '/' + esc(p.total)) + '</span>' +
-          (link ? '</a>' : '</div>')
-        );
-      }).join('');
+      } catch {}
+    }
+    return local;
+  }
 
-      var hintText = sum.done > 0
-        ? ('已掌握 ' + sum.done + ' / ' + sum.total + ' 项' + (currentUser ? '' : '（本机记录）'))
-        : (currentUser ? '尚未开始，点击立即练习' : '点击进入互动学习');
+  function notebook(mod, sum, modules) {
+    const twice = sum.parts[0]?.twice || 0;
+    const breakdown = modules.filter(m => sum.bySrc?.[m.id]).map(m =>
+      `<span title="${esc(m.title)}">${esc(m.icon)} ${sum.bySrc[m.id]}</span>`).join('');
+    return `<div class="hub-label">
+      <h3 class="hub-card-title">${esc(mod.title)}</h3>
+      ${sum.done ? `<div>共 <strong>${sum.done}</strong> 题 · 二次错题 <strong>${twice}</strong> 题</div>
+        <div class="hub-stamps">${breakdown}</div>` : '<div class="hub-zero">暂无错题</div>'}
+    </div>`;
+  }
 
-      var ctaLabel = sum.done > 0 ? '继续学习 →' : '进入学习 →';
+  function cover(mod, sum, paper) {
+    const pct = sum.total ? Math.min(100, Math.round(sum.done * 100 / sum.total)) : 0;
+    const papers = sum.parts.find(p => p.key === 'papers')?.total ?? mod.totals?.papers ?? 34;
+    const mark = paper
+      ? `<div class="hub-paper-head">${mod.id === 'moni' ? '公益模拟卷' : '全真冲刺卷'} · ${papers} 套 · ${sum.total} 题</div>`
+      : `<span class="hub-ribbon" aria-hidden="true"></span><span class="hub-seal">${esc(mod.icon)}</span>`;
+    const parts = sum.parts.map(p =>
+      `<div class="hub-stat-row"><span>${esc(p.label)}</span><span><b>${esc(p.done)}</b>/${esc(p.total)}</span></div>`).join('');
+    return `${mark}<h3 class="hub-card-title">${esc(mod.title)}</h3>
+      <div class="hub-obi">
+        <div class="hub-card-subtitle">${esc(mod.subtitle || '')}</div>
+        <div class="hub-progress"><div class="hub-bar-track"><div style="width:${pct}%"></div></div>${pct}%</div>
+        <div class="hub-stats">${parts}</div>
+      </div>`;
+  }
 
-      return (
-        '<article class="hub-card" data-module-id="' + esc(mod.id) + '">' +
-          '<div class="hub-card-head">' +
-            '<span class="hub-card-icon">' + esc(iconChar) + '</span>' +
-            '<div class="hub-card-titles">' +
-              '<h3 class="hub-card-title">' + esc(mod.title) + '</h3>' +
-              '<p class="hub-card-subtitle">' + esc(mod.subtitle || '') + '</p>' +
-            '</div>' +
-            badgeHtml +
-          '</div>' +
-          (statsHtml ? '<div class="hub-stat-list">' + statsHtml + '</div>' : '') +
-          '<div class="hub-card-foot">' +
-            '<span class="hub-card-hint">' + esc(hintText) + '</span>' +
-            renderActions(mod, sum.actions, ctaLabel) +
-          '</div>' +
-        '</article>'
-      );
-    }).join('');
-
-    gridEl.innerHTML = html;
-    gridEl.querySelectorAll('[data-hub-action="mix"]').forEach(function (button) {
-      var mod = modules.find(m => m.id === button.closest('article').dataset.moduleId);
-      button.onclick = function () { openMix(button, mod, stateMap[mod.id]); };
+  function renderGrid(modules, summaries, stateMap) {
+    countEl.textContent = `共 ${modules.length} 个模块`;
+    gridEl.innerHTML = modules.map((mod, i) => {
+      const sum = summaries[i], style = shape(mod.id);
+      const face = style === 'is-notebook' ? notebook(mod, sum, modules) : cover(mod, sum, style === 'is-paper');
+      const action = renderActions(mod, sum.actions, mod.id === 'chongci' ? '进入模考 →' : '进入学习 →');
+      return `<article class="hub-card ${style}" data-module-id="${esc(mod.id)}">
+        <button class="hub-card-grip" type="button" title="拖动排序 · Alt + ← / →" aria-label="调整${esc(mod.title)}顺序" aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight">⠿</button>
+        ${face}
+        <div class="hub-card-foot">${action}</div>
+      </article>`;
+    }).join('') || '<div class="hub-card-empty">暂无已启用的学习模块</div>';
+    gridEl.querySelectorAll('[data-hub-action="mix"]').forEach(button => {
+      const mod = modules.find(m => m.id === button.closest('article').dataset.moduleId);
+      button.onclick = () => openMix(button, mod, stateMap[mod.id]);
     });
+  }
+
+  let drag;
+  const cards = () => [...gridEl.querySelectorAll('.hub-card')];
+  function commit(card) {
+    const list = cards();
+    const order = list.map(el => el.dataset.moduleId);
+    cacheOrder(order);
+    upload(order);
+    document.getElementById('hubLive').textContent =
+      `${card.querySelector('.hub-card-title').textContent}已移至第 ${list.indexOf(card) + 1} 位`;
+  }
+
+  function move(item, target) {
+    const list = [...gridEl.children];
+    const animate = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const before = animate && list.map(el => el.getBoundingClientRect());
+    gridEl.insertBefore(item, list.indexOf(item) < list.indexOf(target) ? target.nextSibling : target);
+    if (!animate) return;
+    list.forEach((el, i) => {
+      if (el === drag?.card || el === drag?.slot) return;
+      el.getAnimations?.().forEach(animation => animation.cancel());
+      const rect = el.getBoundingClientRect();
+      const dx = before[i].left - rect.left, dy = before[i].top - rect.top;
+      if (dx || dy) el.animate?.([{ transform: `translate(${dx}px,${dy}px)` }, { transform: 'none' }],
+        { duration: 155, easing: 'ease-out' });
+    });
+  }
+
+  function finish(save) {
+    if (!drag) return;
+    const { card, slot, pointerId, frame } = drag;
+    drag = null;
+    if (frame) cancelAnimationFrame(frame);
+    if (gridEl.hasPointerCapture?.(pointerId)) gridEl.releasePointerCapture(pointerId);
+    if (!slot) return;
+    if (save) gridEl.insertBefore(card, slot);
+    slot.remove();
+    card.classList.remove('is-dragging');
+    card.removeAttribute('style');
+    gridEl.classList.remove('is-sorting');
+    if (save) commit(card);
+  }
+
+  function position() {
+    const d = drag;
+    d.frame = 0;
+    d.card.style.transform = `translate(${d.x - d.startX}px,${d.y - d.startY}px) scale(1.02)`;
+    const target = document.elementFromPoint(d.x, d.y)?.closest('.hub-card, .hub-slot');
+    if (target && target !== d.slot && target !== d.card && target.parentNode === gridEl && target !== d.last) {
+      move(d.slot, target);
+    }
+    d.last = target;
+    const scroll = d.y < 48 ? -12 : d.y > innerHeight - 48 ? 12 : 0;
+    if (scroll) {
+      window.scrollBy({ top: scroll, behavior: 'instant' });
+      d.frame = requestAnimationFrame(position);
+    }
+  }
+
+  function bindSorting() {
+    gridEl.addEventListener('keydown', e => {
+      if (drag || !e.target.closest('.hub-card-grip') || !e.altKey || !['ArrowLeft', 'ArrowRight'].includes(e.key)) return;
+      e.preventDefault();
+      const card = e.target.closest('.hub-card');
+      const other = e.key === 'ArrowLeft' ? card.previousElementSibling : card.nextElementSibling;
+      if (!other) return;
+      move(card, other);
+      e.target.focus();
+      commit(card);
+    });
+    gridEl.addEventListener('pointerdown', e => {
+      if (drag || e.button !== 0 || e.isPrimary === false) return;
+      const card = e.target.closest('.hub-card');
+      if (!card) return;
+      const grip = e.target.closest('.hub-card-grip');
+      if (!grip && (e.pointerType !== 'mouse' || e.target.closest('a, button, input, select, textarea, [role="button"]'))) return;
+      drag = { card, startX: e.clientX, startY: e.clientY, pointerId: e.pointerId };
+      gridEl.setPointerCapture?.(e.pointerId);
+    });
+    gridEl.addEventListener('pointermove', e => {
+      if (!drag || e.pointerId !== drag.pointerId) return;
+      const d = drag;
+      d.x = e.clientX;
+      d.y = e.clientY;
+      if (!d.slot) {
+        if (Math.hypot(d.x - d.startX, d.y - d.startY) <= 6) return;
+        const rect = d.card.getBoundingClientRect();
+        d.slot = document.createElement('div');
+        d.slot.className = 'hub-slot';
+        d.slot.style.height = rect.height + 'px';
+        gridEl.insertBefore(d.slot, d.card);
+        gridEl.classList.add('is-sorting');
+        d.card.classList.add('is-dragging');
+        for (const prop of ['left', 'top', 'height', 'width']) d.card.style[prop] = rect[prop] + 'px';
+      }
+      if (d.frame) cancelAnimationFrame(d.frame);
+      position();
+    });
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture']) {
+      gridEl.addEventListener(name, e => { if (drag?.pointerId === e.pointerId) finish(name === 'pointerup'); });
+    }
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') finish(false); });
+    window.addEventListener('blur', () => finish(false));
   }
 
   function loadLocalBlankOverrides(moduleId) {
@@ -366,6 +488,8 @@
 
   async function refreshDashboard(authUI, initialModules) {
     var version = ++dashboardVersion;
+    finish(false);
+    document.getElementById('hubLive').textContent = '';
     gridEl.replaceChildren();
     overviewEl.replaceChildren();
     countEl.textContent = '';
@@ -375,19 +499,25 @@
       fetchStatesForModules(cachedModules, currentUser, lastMeState),
       fetchBlankOverridesForModules(cachedModules),
       Promise.all(cachedModules.map(ensureProgressScript)),
+      preferredOrder(version),
     ]);
     if (version !== dashboardVersion) return;
     var stateMap = fetched[0];
     var overridesMap = fetched[1];
+    const visibleIds = cachedModules.map(mod => mod.id);
+    cachedModules = orderedModules(cachedModules, fetched[3]);
     var summaries = cachedModules.map(function (mod) {
+      if (mod.id === 'cuoti') return summarizeModule(mod, window.ZZWrongAgg.count(stateMap, visibleIds));
       return summarizeModule(mod, stateMap[mod.id], overridesMap[mod.id]);
     });
     renderOverview(summaries, authUI);
     renderGrid(cachedModules, summaries, stateMap);
   }
 
+  let authUI;
   async function init() {
-    var authUI = window.ZZAuth.mountAuthUI({
+    const version = dashboardVersion;
+    authUI ||= window.ZZAuth.mountAuthUI({
       authArea: authArea,
       modal: authModal,
       onAuthChange: function (user, meState) {
@@ -402,14 +532,28 @@
       window.ZZAuth.me(),
     ]);
 
-    if (dashboardVersion) return;
+    if (version !== dashboardVersion) return;
     var meRes = results[1];
-    currentUser = meRes && meRes.user ? meRes.user : null;
+    const nextUser = meRes?.user || null;
+    const dialog = document.querySelector('.hub-mix');
+    if (dialog) {
+      // Keep unsaved quotas only while the same account and pools remain available.
+      const hadPool = !!gridEl.querySelector('[data-module-id="xingce"]');
+      if (currentUser?.id !== nextUser?.id || hadPool !== results[0].some(m => m.id === 'xingce')) {
+        dialog.close();
+      }
+    }
+    currentUser = nextUser;
     lastMeState = meRes && meRes.state ? meRes.state : null;
     authUI.setUser(currentUser);
 
     await refreshDashboard(authUI, results[0]);
   }
 
+  bindSorting();
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) init();
+  });
   init();
 })();
