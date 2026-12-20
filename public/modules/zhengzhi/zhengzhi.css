@@ -407,56 +407,19 @@ body.sidebar-collapsed .sidebar { display: none; }
 }
 
 /* Floating Expansion Note Editor Popover */
-.float-popover.xh-note-theme {
-  border-color: #C27803;
-  width: 372px;
-  padding: 10px 12px;
-}
 .xh-note-pop-target {
   color: #92400E;
   font-weight: 700;
   background: #FEF3C7;
   padding: 1px 7px;
   border-radius: 4px;
-  max-width: 265px;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   display: inline-block;
 }
-.pop-textarea {
-  width: 100%;
-  min-height: 82px;
-  max-height: 220px;
-  padding: 8px 10px;
-  border: 1.5px solid var(--border-strong);
-  border-radius: 8px;
-  font-family: var(--font-note);
-  font-size: 15.5px;
-  line-height: 1.65;
-  color: #3E2C14;
-  background: #FFFDF8;
-  resize: vertical;
-  outline: none;
-  display: block;
-}
-.pop-textarea:focus {
-  border-color: #C27803;
-  box-shadow: 0 0 0 3px rgba(194, 120, 3, 0.12);
-}
-.pop-note-foot {
-  margin-top: 7px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.pop-note-foot .pop-quick-btn {
-  flex: 0 0 auto;
-  height: 31px;
-  padding: 0 11px;
-}
-.pop-submit.amber-btn { background: #B45309; margin-left: auto; }
+.study-note-popover .pop-quick-btn.mark-hl { flex: none; padding: 0 10px; }
 .xh-hl {
   background: #FEF08A;
   color: #713F12;
@@ -904,10 +867,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   max-width: calc(100vw - 24px);
   display: none;
 }
-.float-popover.note-theme {
-  border-color: var(--note);
-  width: 296px;
-}
 .float-popover.show { display: block; animation: popIn 0.12s ease-out; }
 @keyframes popIn {
   from { opacity: 0; transform: translateY(4px) scale(0.98); }
@@ -952,10 +911,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   border-color: var(--crimson);
   box-shadow: 0 0 0 3px rgba(168, 28, 28, 0.1);
 }
-.float-popover.note-theme .pop-input:focus {
-  border-color: var(--note);
-  box-shadow: 0 0 0 3px rgba(109, 40, 217, 0.1);
-}
 .pop-submit {
   height: 31px;
   padding: 0 11px;
@@ -969,7 +924,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   font-family: inherit;
   white-space: nowrap;
 }
-.pop-submit.note-btn { background: var(--note); }
 .pop-submit:hover { filter: brightness(0.92); }
 .pop-quick-bar {
   display: flex;

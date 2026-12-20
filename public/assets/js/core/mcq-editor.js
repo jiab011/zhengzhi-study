@@ -78,7 +78,10 @@
     pick(ST.normAnswer(effective.answer));
     text.value = effective.explanation || effective.explain || '';
     trigger.setAttribute('aria-expanded', 'true');
-    trigger.closest('.gj-mcq-foot, .mcq-foot, .qz-q-foot, .mcq-edit-actions').after(panel);
+    // Keep the form out of the compact flex group that owns the action buttons.
+    const footer = trigger.closest('.gj-mcq-foot, .mcq-foot, .qz-q-foot');
+    if (footer) footer.after(panel);
+    else card.append(panel);
     refresh();
   }
 

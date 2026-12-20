@@ -756,12 +756,14 @@ body.shell-drawing :is(.gj-subbar, .qz-subbar, .sidebar) {
 }
 .mcq-edit-actions small { font-size: 12px; color: #946023; }
 .mcq-editor {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0;
   margin: 12px 0; padding: 14px; border: 1px solid #e6d2af; border-radius: 14px;
   background: #fff9ed; color: #694534; font: 14px/1.65 system-ui, sans-serif;
 }
 .mcq-editor > div + div { margin: 9px 0; }
 .mcq-editor > div > span, .mcq-editor output { font-size: 12px; color: #876746; }
 .mcq-editor textarea {
+  display: block; min-height: 130px;
   box-sizing: border-box; width: 100%; padding: 9px 12px; font: inherit; color: #422f26;
   background: #fffef9; border: 1px solid #decba9; border-radius: 9px; resize: vertical; margin-bottom: 8px;
 }
@@ -779,3 +781,58 @@ body.shell-drawing :is(.gj-subbar, .qz-subbar, .sidebar) {
 .mcq-editor button:disabled { opacity: .48; cursor: default; }
 .mcq-editor button[data-restore-all] { margin-left: auto; }
 .mcq-editor [role=alert] { color: #a14534; }
+
+/* 讲义与刷题的多行批注 */
+.study-note-popover.show, .gj-hl-popover.show.is-editing {
+  box-sizing: border-box;
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 14px;
+  border: 1px solid #dfc598;
+  border-radius: 14px;
+  background: #fff9ed;
+  color: #66432c;
+  box-shadow: 0 10px 32px rgb(85 51 19 / 16%);
+}
+.study-note-popover textarea, .gj-hl-popover .gj-note-textarea {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 108px;
+  max-height: max(108px, 60dvh);
+  resize: vertical;
+  font: 14px/1.6 var(--font-note);
+  background: #fffef9;
+  color: #492f20;
+  border: 1px solid #dcc49b;
+  border-radius: 9px;
+  padding: 9px 11px;
+}
+.study-note-popover textarea:focus, .gj-hl-popover .gj-note-textarea:focus {
+  outline: 2px solid #f5dfb9;
+  border-color: #b67935;
+}
+.study-note-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+.study-note-actions button {
+  cursor: pointer;
+  border: 1px solid #e2cda8;
+  border-radius: 8px;
+  background: #fffdf7;
+  color: #704727;
+  padding: 6px 12px;
+  font: 600 13px/1.45 var(--font-sans);
+}
+.study-note-actions .note-cancel { margin-left: auto; }
+.study-note-actions .note-delete { color: #a14534; border-color: transparent; background: transparent; }
+.study-note-actions .note-save { color: #fff; background: #a14534; border-color: #a14534; }
+.study-note-actions button:hover { filter: brightness(.94); }
+.study-note-actions .note-delete:hover { background: #fceae2; }
+.gj-u-mark-note, .u-mark-note, .xh-note-body { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }

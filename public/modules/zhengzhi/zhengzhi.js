@@ -1424,6 +1424,7 @@
     const xhNoteInput = document.getElementById('xhNoteInput');
     const xhNoteHlBtn = document.getElementById('xhNoteHlBtn');
     const xhNoteSaveBtn = document.getElementById('xhNoteSaveBtn');
+    const xhNotePopDelete = document.getElementById('xhNotePopDelete');
     const xhNotePopClose = document.getElementById('xhNotePopClose');
     let activeXhNote = null; // { blockKey, quote, editId?: string, hlTargets?: [{segKey, start, end}] }
 
@@ -1518,17 +1519,7 @@
       activeXhNote = null;
     }
 
-    function positionPopover(popEl, rect) {
-      popEl.classList.add('show');
-      const popW = popEl.offsetWidth || 348;
-      const popH = popEl.offsetHeight || 115;
-      let left = rect.left + rect.width / 2 - popW / 2;
-      left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
-      let top = rect.top - popH - 10;
-      if (top < 66) top = rect.bottom + 10;
-      popEl.style.left = left + 'px';
-      popEl.style.top = top + 'px';
-    }
+    const positionPopover = window.ZZPositionPopover;
 
     function rerenderPkItem(pkKey) {
       const el = document.querySelector('[data-pk-key="' + pkKey + '"]');
@@ -1746,7 +1737,6 @@
     function setMcqNoteEditing(editing) {
       mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
       mcqPopDelete.style.display = editing ? '' : 'none';
-      mcqPopSubmit.textContent = editing ? '保存' : '批注';
     }
 
     const mcqPopDelete = document.getElementById('mcqPopDelete');
@@ -1764,7 +1754,7 @@
         if (kind === 'delete') {
           marks.splice(marks.indexOf(mark), 1);
           if (!marks.length) delete state.mcqMarks[mcqId].spans[slotKey];
-        } else if (noteText) mark.note = noteText.slice(0, 300);
+        } else if (noteText) mark.note = noteText;
         else return mcqPopInput.focus();
         closeAllPopovers();
         saveState();
@@ -1830,6 +1820,7 @@
 
         closeAllPopovers();
         activeMcqSel = { mcqId, slotKey, start: offsets.start, end: offsets.end, orig };
+        mcqPopInput.maxLength = 2000;
         mcqPopInput.value = '';
         positionPopover(mcqPopover, range.getBoundingClientRect());
         setTimeout(() => mcqPopInput.focus(), 10);
@@ -1908,6 +1899,7 @@
 
         closeAllPopovers();
         activeXhNote = { blockKey, quote, editId: null, hlTargets };
+        xhNotePopDelete.style.display = 'none';
         xhNotePopTarget.textContent = quote;
         xhNoteInput.value = '';
         xhNoteHlBtn.style.display = hlTargets.length > 0 ? '' : 'none';
@@ -1931,14 +1923,14 @@
     mcqMarkHlBtn.addEventListener('click', () => applyMcqMark('hl', ''));
     mcqPopSubmit.addEventListener('click', () => {
       const txt = mcqPopInput.value.trim();
-      applyMcqMark(txt ? 'note' : 'err', txt);
+      if (txt) applyMcqMark('note', txt);
+      else mcqPopInput.focus();
     });
     mcqPopClose.addEventListener('click', closeAllPopovers);
     mcqPopInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
         e.preventDefault();
-        const txt = mcqPopInput.value.trim();
-        applyMcqMark(txt ? 'note' : 'err', txt);
+        mcqPopSubmit.click();
       } else if (e.key === 'Escape') {
         closeAllPopovers();
       }
@@ -1987,9 +1979,21 @@
 
     xhNoteHlBtn.addEventListener('click', applyXhHighlight);
     xhNoteSaveBtn.addEventListener('click', saveXhNote);
+    function deleteXhNote(blockKey, noteId) {
+      const list = state.notes?.[blockKey];
+      if (!list) return;
+      state.notes[blockKey] = list.filter(n => n.id !== noteId);
+      if (!state.notes[blockKey].length) delete state.notes[blockKey];
+      saveState();
+      rerenderBlockNotes(blockKey);
+    }
+    xhNotePopDelete.addEventListener('click', () => {
+      if (activeXhNote?.editId) deleteXhNote(activeXhNote.blockKey, activeXhNote.editId);
+      closeAllPopovers();
+    });
     xhNotePopClose.addEventListener('click', closeAllPopovers);
     xhNoteInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposingInput) {
         e.preventDefault();
         saveXhNote();
       } else if (e.key === 'Escape') {
@@ -2124,6 +2128,7 @@
         if (note) {
           closeAllPopovers();
           activeXhNote = { blockKey, quote: note.quote, editId: noteId, hlTargets: [] };
+          xhNotePopDelete.style.display = '';
           xhNotePopTarget.textContent = note.quote;
           xhNoteInput.value = note.content;
           xhNoteHlBtn.style.display = 'none';
@@ -2136,13 +2141,7 @@
       const noteDelBtn = e.target.closest('[data-note-del]');
       if (noteDelBtn) {
         const [blockKey, noteId] = noteDelBtn.dataset.noteDel.split('|');
-        const list = state.notes?.[blockKey];
-        if (list) {
-          state.notes[blockKey] = list.filter(n => n.id !== noteId);
-          if (state.notes[blockKey].length === 0) delete state.notes[blockKey];
-          saveState();
-          rerenderBlockNotes(blockKey);
-        }
+        deleteXhNote(blockKey, noteId);
         return;
       }
 
@@ -2160,6 +2159,7 @@
             closeAllPopovers();
             activeMcqSel = { mcqId, slotKey, editing: mark };
             setMcqNoteEditing(true);
+            mcqPopInput.maxLength = Math.max(2000, mark.note?.length || 0);
             mcqPopInput.value = mark.note;
             positionPopover(mcqPopover, rmMark.getBoundingClientRect());
             mcqPopInput.focus();

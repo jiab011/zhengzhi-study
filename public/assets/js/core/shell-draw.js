@@ -150,7 +150,9 @@
     for (const [uid, layer] of layers) {
       if (anchors.get(uid) !== layer.el || layer.svg.parentNode !== layer.el) detach(uid, layer);
     }
-    if (host === defaultHost) drawUndoStack = drawUndoStack.filter(a => anchors.has(a.unitId));
+    // Never undo or confirm a clear on a hidden sheet after changing views.
+    drawUndoStack = drawUndoStack.filter(a => anchors.get(a.unitId));
+    if (drawClearConfirmArmed && !anchors.get(drawClearConfirmArmed)) disarmDrawClearConfirm();
     let pages;
     for (const [uid, el] of anchors) {
       if (!uid || !el || layers.has(uid)) continue;

@@ -79,29 +79,30 @@
 </div>
 
 <!-- Floating Personal Markup Popover for 选择题 (Private Self-Study Notes Only) -->
-<div class="float-popover note-theme" id="mcqPopover" role="dialog" aria-label="个人标记">
+<div class="float-popover study-note-popover" id="mcqPopover" role="dialog" aria-label="个人标记">
   <div class="pop-quick-bar">
     <button class="pop-quick-btn mark-err" id="mcqMarkErrBtn" type="button">✕ 标错划线</button>
     <button class="pop-quick-btn mark-hl" id="mcqMarkHlBtn" type="button">★ 重点高亮</button>
-    <button class="mini-btn" id="mcqPopDelete" type="button" style="display:none">删除</button>
-    <button class="mini-btn" id="mcqPopClose" type="button" style="height:28px;padding:0 7px;">取消</button>
   </div>
-  <div class="pop-row">
-    <input class="pop-input" id="mcqPopInput" type="text" autocomplete="off" aria-label="输入个人批注" />
-    <button class="pop-submit note-btn" id="mcqPopSubmit" type="button">批注</button>
+  <textarea id="mcqPopInput" rows="5" maxlength="2000" placeholder="输入个人批注，Ctrl / ⌘ + Enter 保存" aria-label="输入个人批注"></textarea>
+  <div class="study-note-actions">
+    <button id="mcqPopDelete" class="note-delete" type="button" style="display:none">删除</button>
+    <button id="mcqPopClose" class="note-cancel" type="button">取消</button>
+    <button id="mcqPopSubmit" class="note-save" type="button" title="Ctrl / ⌘ + Enter">保存</button>
   </div>
 </div>
 
 <!-- Floating Expansion Note Popover for 消化清单 -->
-<div class="float-popover xh-note-theme" id="xhNotePopover" role="dialog" aria-label="添加拓展笔记或高亮">
+<div class="float-popover study-note-popover" id="xhNotePopover" role="dialog" aria-label="添加拓展笔记或高亮">
   <div class="pop-head">
     <span class="xh-note-pop-target" id="xhNotePopTarget"></span>
-    <button class="mini-btn" id="xhNotePopClose" type="button" style="height:22px;padding:0 6px;">Esc</button>
-  </div>
-  <textarea class="pop-textarea" id="xhNoteInput" aria-label="输入笔记内容"></textarea>
-  <div class="pop-note-foot">
     <button class="pop-quick-btn mark-hl" id="xhNoteHlBtn" type="button">★ 重点高亮</button>
-    <button class="pop-submit amber-btn" id="xhNoteSaveBtn" type="button">保存笔记 (Ctrl+Enter)</button>
+  </div>
+  <textarea id="xhNoteInput" rows="5" aria-label="输入笔记内容" placeholder="写下笔记，Ctrl / ⌘ + Enter 保存"></textarea>
+  <div class="study-note-actions">
+    <button id="xhNotePopDelete" class="note-delete" type="button" style="display:none">删除</button>
+    <button id="xhNotePopClose" class="note-cancel" type="button">取消</button>
+    <button id="xhNoteSaveBtn" class="note-save" type="button" title="Ctrl / ⌘ + Enter">保存</button>
   </div>
 </div>
 
@@ -163,7 +164,7 @@
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
-    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'shell-timer.js', core + 'shell-draw.js');
+    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'shell-timer.js', core + 'shell-draw.js');
     scripts.forEach(function (src) {
       var s = document.createElement('script');
       s.src = src;

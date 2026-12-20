@@ -96,13 +96,11 @@
       <input class="gj-note-quote-input" id="gjNoteQuoteInput" type="text" maxlength="80" placeholder="笔记标题 / 引文（可选）..." autocomplete="off" style="display:none;" />
       <div class="gj-note-dots" id="gjNoteEditorDots" role="group" aria-label="切换手账色"></div>
     </div>
-    <textarea class="gj-note-textarea" id="gjNoteInput" rows="3" placeholder="写下拓展笔记、口诀或听课心得…"></textarea>
-    <div class="gj-note-pop-foot">
-      <button class="gj-note-del-btn" id="gjNoteDelBtn" type="button" style="display:none;">删除</button>
-      <div class="gj-note-pop-foot-right">
-        <button class="gj-note-cancel-btn" id="gjHlPopClose" type="button">取消</button>
-        <button class="gj-note-save-btn" id="gjNoteSaveBtn" type="button">保存</button>
-      </div>
+    <textarea class="gj-note-textarea" id="gjNoteInput" rows="5" aria-label="编辑手账笔记" placeholder="写下拓展笔记、口诀或听课心得…"></textarea>
+    <div class="study-note-actions">
+      <button class="note-delete" id="gjNoteDelBtn" type="button" style="display:none;">删除</button>
+      <button class="note-cancel" id="gjHlPopClose" type="button">取消</button>
+      <button class="note-save" id="gjNoteSaveBtn" type="button" title="Ctrl / ⌘ + Enter">保存</button>
     </div>
   </div>
 </div>
@@ -120,16 +118,16 @@
 </div>
 
 <!-- Floating Personal Markup Popover for 选择题 -->
-<div class="gj-mcq-popover" id="gjMcqPopover" role="dialog" aria-label="选择题个人批注">
+<div class="gj-mcq-popover study-note-popover" id="gjMcqPopover" role="dialog" aria-label="选择题个人批注">
   <div class="gj-mcq-pop-quick">
     <button class="gj-pop-quick-btn is-err" id="gjMcqMarkErrBtn" type="button">✕ 标错划线</button>
     <button class="gj-pop-quick-btn is-hl" id="gjMcqMarkHlBtn" type="button">★ 重点高亮</button>
-    <button class="mini-btn" id="gjMcqPopDelete" type="button" style="display:none">删除</button>
-    <button class="mini-btn" id="gjMcqPopClose" type="button">取消</button>
   </div>
-  <div class="gj-mcq-pop-row">
-    <input class="gj-mcq-pop-input" id="gjMcqPopInput" type="text" placeholder="输入个人批注..." autocomplete="off" aria-label="输入个人批注" />
-    <button class="gj-mcq-pop-submit" id="gjMcqPopSubmit" type="button">批注</button>
+  <textarea id="gjMcqPopInput" rows="5" maxlength="2000" placeholder="输入个人批注，Ctrl / ⌘ + Enter 保存" aria-label="输入个人批注"></textarea>
+  <div class="study-note-actions">
+    <button id="gjMcqPopDelete" class="note-delete" type="button" style="display:none">删除</button>
+    <button id="gjMcqPopClose" class="note-cancel" type="button">取消</button>
+    <button id="gjMcqPopSubmit" class="note-save" type="button" title="Ctrl / ⌘ + Enter">保存</button>
   </div>
 </div>
 
@@ -185,6 +183,7 @@
     var scripts = [
       '/assets/js/core/quiz-state.js',
       '/assets/js/core/mcq-editor.js',
+      '/assets/js/core/note-popover.js',
       '/assets/js/core/shell-timer.js',
       '/assets/js/core/shell-draw.js',
       '/assets/js/core/api.js',

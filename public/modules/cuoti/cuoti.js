@@ -97,9 +97,9 @@
           const k = String.fromCharCode(65 + i);
           return `<label class="qz-opt"><input type="checkbox" value="${k}"><b>${k}</b> <span${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
         }).join('')}</div>
-        <p class="ct-feedback" aria-live="polite"></p>
-        <button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button>
-        ${ZZMcqEditor.button(row.original, cfg.getEdit())}</section>`;
+        <div class="qz-q-foot"><button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button>
+          ${ZZMcqEditor.button(row.original, cfg.getEdit())}</div>
+        <p class="ct-feedback" aria-live="polite"></p></section>`;
       const submit = host.querySelector('button');
       const edit = host.querySelector('[data-mcq-edit]');
       edit.onclick = () => ZZMcqEditor.open(edit, row.original, cfg.getEdit(), async draft => {

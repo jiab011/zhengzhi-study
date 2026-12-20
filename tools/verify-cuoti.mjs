@@ -297,6 +297,8 @@ if (JSDOM) {
       doc.querySelector('[data-value="gongji"]').click();
       doc.querySelector('#content [data-mcq-edit]').click();
       const panel = doc.querySelector('.mcq-editor');
+      assert(panel.matches('.qz-card > .qz-q-foot + .mcq-editor'));
+      assert(panel.nextElementSibling.matches('.ct-feedback'));
       assert.equal(panel.querySelector('output').textContent, '当前 BD');
       panel.querySelector('input[value="A"]').click();
       assert.equal(panel.querySelector('output').textContent, '当前 ABD');
@@ -308,6 +310,9 @@ if (JSDOM) {
       await delay();
       assert(JSON.parse(w.localStorage.getItem('gongji_study_guest')).mcqs['gj-q-bs-004'].fixed);
       doc.querySelector('#sources [data-value="zhengzhi"]').click();
+      doc.querySelector('#content [data-mcq-edit]').click();
+      assert(doc.querySelector('.qz-q > .qz-q-foot + .mcq-editor'));
+      doc.querySelector('.mcq-editor [data-cancel]').click();
       doc.querySelector('[data-qz-opt="A"]').click();
       await delay();
       assert(JSON.parse(w.localStorage.getItem('zhengzhi_lilun_study_guest')).mcqs['mcq-1-1'].fixed);

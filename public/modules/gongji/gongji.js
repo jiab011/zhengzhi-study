@@ -708,7 +708,7 @@
           var e = Number(mk.end);
           if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s) continue;
           var kind = mk.kind === 'hl' ? 'hl' : (mk.kind === 'note' ? 'note' : 'err');
-          var noteTxt = typeof mk.note === 'string' ? mk.note.trim().slice(0, 300) : '';
+          var noteTxt = typeof mk.note === 'string' ? mk.note.trim().slice(0, 2000) : '';
           if (kind === 'note' && !noteTxt) kind = 'err';
           parsed.push({ start: s, end: e, kind: kind, note: kind === 'note' ? noteTxt : '' });
         }
@@ -4718,6 +4718,7 @@
   }
 
   function resolveTargetDrawUnitId() {
+    if (activeView === 'quiz') return 'quiz:' + activeSectionId;
     if (lastDrawnUnitId && openUnits.has(lastDrawnUnitId) && hasUnitDrawings(lastDrawnUnitId)) {
       return lastDrawnUnitId;
     }
@@ -4746,9 +4747,11 @@
   var drawHost = {
     id: 'gongji',
     anchor: function () {
+      if (activeView === 'quiz') return contentRoot.querySelector('.gj-quiz-list');
       return contentRoot.querySelector('[data-gj-unit-body="' + cssEsc(resolveTargetDrawUnitId()) + '"]');
     },
     anchors: function () {
+      if (activeView === 'quiz') return [[this.key(), this.anchor()]];
       return Array.from(contentRoot.querySelectorAll('.gj-unit-card.is-open .gj-unit-body'), function (el) {
         return [el.dataset.gjUnitBody, el];
       });
@@ -4771,12 +4774,6 @@
     closeSearchDropdown();
     closeAllPopovers();
     if (globalEditMode) setGlobalEditMode(false);
-    if (activeView === 'quiz') {
-      activeView = 'unit';
-      state.ui.view = 'unit';
-      saveState(true);
-      renderMain();
-    }
   });
 
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
@@ -5007,9 +5004,8 @@
       ? visible.map(renderMcqCardHtml).join('')
       : '<div class="gj-state-card"><div class="gj-state-title">当前筛选条件下没有题目</div><div class="gj-state-desc">切换上方筛选项或清除搜索条件即可查看其他题目。</div></div>';
 
-    contentRoot.innerHTML = filterBar + cardsHtml;
-    if (draw.isOn()) draw.setOn(false);
-    else draw.refresh();
+    contentRoot.innerHTML = filterBar + '<div class="gj-quiz-list">' + cardsHtml + '</div>';
+    draw.refresh();
   }
 
   function renderMain() {
@@ -5239,17 +5235,6 @@
     }
   }
 
-  function autoResizeNoteTextarea() {
-    if (!noteInput) return;
-    noteInput.style.height = 'auto';
-    var minH = 74;
-    var maxH = 148;
-    var sh = noteInput.scrollHeight || minH;
-    var next = Math.max(minH, Math.min(maxH, sh));
-    noteInput.style.height = next + 'px';
-    noteInput.style.overflowY = sh > maxH ? 'auto' : 'hidden';
-  }
-
   function closeHlPopover() {
     if (hlPopover) {
       hlPopover.classList.remove('show');
@@ -5333,7 +5318,6 @@
     hlPopover.classList.toggle('is-editing', startEditing);
     positionPopover(hlPopover, activeNote.rect);
     if (startEditing && noteInput) {
-      autoResizeNoteTextarea();
       setTimeout(function () {
         if (noteInput && activeNote && activeNote.isEditing) noteInput.focus();
       }, 15);
@@ -5349,7 +5333,6 @@
     }
     activeNote.isEditing = true;
     hlPopover.classList.add('is-editing');
-    autoResizeNoteTextarea();
     positionPopover(hlPopover, activeNote.rect);
     if (noteInput) {
       setTimeout(function () {
@@ -5703,7 +5686,6 @@
   function setMcqNoteEditing(editing) {
     mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
     mcqPopDelete.style.display = editing ? '' : 'none';
-    mcqPopSubmit.textContent = editing ? '保存' : '批注';
   }
 
   const mcqPopDelete = document.getElementById('gjMcqPopDelete');
@@ -5724,14 +5706,14 @@
       if (kind === 'delete') {
         marks.splice(marks.indexOf(mark), 1);
         if (!marks.length) delete state.mcqMarks[markKey];
-      } else if (noteText) mark.note = noteText.slice(0, 300);
+      } else if (noteText) mark.note = noteText.slice(0, 2000);
       else return mcqPopInput.focus();
       closeAllPopovers();
       saveState();
       rerenderMcq(mcqId);
       return;
     }
-    var cleanNote = String(noteText || '').trim().slice(0, 300);
+    var cleanNote = String(noteText || '').trim().slice(0, 2000);
     var finalKind = kind === 'hl' ? 'hl' : (kind === 'note' && cleanNote ? 'note' : 'err');
 
     if (!state.mcqMarks || typeof state.mcqMarks !== 'object') state.mcqMarks = {};
@@ -5749,17 +5731,7 @@
     rerenderMcq(mcqId);
   }
 
-  function positionPopover(popEl, rect) {
-    popEl.classList.add('show');
-    var popW = popEl.offsetWidth || 292;
-    var popH = popEl.offsetHeight || 42;
-    var left = rect.left + rect.width / 2 - popW / 2;
-    left = Math.max(12, Math.min(window.innerWidth - popW - 12, left));
-    var top = rect.top - popH - 10;
-    if (top < 64) top = rect.bottom + 10;
-    popEl.style.left = left + 'px';
-    popEl.style.top = top + 'px';
-  }
+  const positionPopover = window.ZZPositionPopover;
 
   function handlePkDragSelection(pkTextEl, range) {
     var pkId = pkTextEl.dataset.gjPkText;
@@ -6165,9 +6137,6 @@
         editingTipBlocks.clear();
         if (overridesDirty) saveBlankOverrides(true);
       }
-      if (v === 'quiz' && draw.isOn()) {
-        draw.setOn(false);
-      }
       renderMain();
     });
   }
@@ -6320,7 +6289,7 @@
   }
   window.addEventListener('resize', function () {
     if (searchDropdownOpen) positionSearchDropdown();
-    if (activeView === 'unit') draw.refresh();
+    draw.refresh();
   });
 
   // Reset progress
@@ -6393,7 +6362,6 @@
     });
   }
   if (noteInput) {
-    noteInput.addEventListener('input', autoResizeNoteTextarea);
     noteInput.addEventListener('compositionstart', function () { isComposing = true; });
     noteInput.addEventListener('compositionend', function () { isComposing = false; });
     noteInput.addEventListener('keydown', function (e) {
@@ -6440,7 +6408,8 @@
   if (mcqPopSubmit) {
     mcqPopSubmit.addEventListener('click', function () {
       var txt = mcqPopInput ? mcqPopInput.value.trim() : '';
-      applyMcqMark(txt ? 'note' : 'err', txt);
+      if (txt) applyMcqMark('note', txt);
+      else mcqPopInput.focus();
     });
   }
   if (mcqPopClose) mcqPopClose.addEventListener('click', closeMcqPopover);
@@ -6448,10 +6417,9 @@
     mcqPopInput.addEventListener('compositionstart', function () { isComposing = true; });
     mcqPopInput.addEventListener('compositionend', function () { isComposing = false; });
     mcqPopInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposing && e.keyCode !== 229) {
         e.preventDefault();
-        var txt = mcqPopInput.value.trim();
-        applyMcqMark(txt ? 'note' : 'err', txt);
+        mcqPopSubmit.click();
       } else if (e.key === 'Escape') {
         closeMcqPopover();
       }
