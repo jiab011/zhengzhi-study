@@ -40,6 +40,7 @@
 
   // ===== DOM References =====
   var tabsEl = document.getElementById('gjSectionTabs');
+  var globalEditBtn = document.getElementById('gjGlobalEditBtn');
   var viewSwitchEl = document.getElementById('gjViewSwitch');
   var sectionBarEl = document.getElementById('gjSectionBar');
   var contentRoot = document.getElementById('gjContentRoot');
@@ -115,7 +116,8 @@
 
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
-  var editingBlankUnits = new Set();  // unitIds currently in 调挖空 mode
+  var globalEditMode = false;         // global 调挖空 & 文字编辑 toggle
+  var editingTextSlots = new Set();   // slotKeys currently in inline text edit mode
   var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
   var mcqPeekExp = new Set();         // mcqId -> user clicked "看解析" before answering
@@ -586,6 +588,7 @@
       notes: {},
       mcqMarks: {},
       tipEdits: {},
+      textEdits: {},
       ui: { section: 'falv', view: 'unit', unitId: '' },
     };
   }
@@ -729,6 +732,17 @@
         tipEditsClean[bid] = { title: title, text: text, updatedAt: updatedAt };
       });
     }
+    var textEditsClean = {};
+    if (raw.textEdits && typeof raw.textEdits === 'object' && !Array.isArray(raw.textEdits)) {
+      Object.keys(raw.textEdits).forEach(function (sk) {
+        if (typeof sk !== 'string' || !sk.trim() || sk.length > 160) return;
+        var item = raw.textEdits[sk];
+        var txt = typeof item === 'string' ? item : (item && typeof item.text === 'string' ? item.text : null);
+        if (txt == null || !txt.trim()) return;
+        var updatedAt = item && typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
+        textEditsClean[sk] = { text: txt.slice(0, 8000), updatedAt: updatedAt };
+      });
+    }
     return {
       v: 1,
       blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
@@ -738,6 +752,7 @@
       notes: notesClean,
       mcqMarks: mcqMarksClean,
       tipEdits: tipEditsClean,
+      textEdits: textEditsClean,
       ui: {
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
@@ -767,7 +782,8 @@
       Object.keys(st.hl || {}).length > 0 ||
       Object.keys(st.notes || {}).length > 0 ||
       Object.keys(st.mcqMarks || {}).length > 0 ||
-      Object.keys(st.tipEdits || {}).length > 0
+      Object.keys(st.tipEdits || {}).length > 0 ||
+      Object.keys(st.textEdits || {}).length > 0
     );
   }
 
@@ -867,6 +883,16 @@
       var uTip = merged.tipEdits[bid];
       if (!uTip || (gTip.updatedAt || 0) > (uTip.updatedAt || 0)) {
         merged.tipEdits[bid] = Object.assign({}, gTip);
+        changed = true;
+      }
+    });
+
+    Object.keys(guestSt.textEdits).forEach(function (sk) {
+      var gTxt = guestSt.textEdits[sk];
+      if (!gTxt) return;
+      var uTxt = merged.textEdits[sk];
+      if (!uTxt || (gTxt.updatedAt || 0) > (uTxt.updatedAt || 0)) {
+        merged.textEdits[sk] = Object.assign({}, gTxt);
         changed = true;
       }
     });
@@ -1323,7 +1349,57 @@
     return { plainText: plainParts.join(''), origBlanks: origBlanks };
   }
 
+  function getSlotEditedText(slotKey) {
+    if (!state || !state.textEdits || !Object.prototype.hasOwnProperty.call(state.textEdits, slotKey)) return null;
+    var entry = state.textEdits[slotKey];
+    if (typeof entry === 'string') return entry;
+    if (entry && typeof entry.text === 'string') return entry.text;
+    return null;
+  }
+
+  function syncSlotPlainText(slotKey) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return;
+    var edited = getSlotEditedText(slotKey);
+    meta.plainText = edited !== null ? edited : meta.origPlainText;
+  }
+
+  function syncBlockRestoredText(blockId) {
+    var entry = blockMap.get(blockId);
+    if (!entry || !entry.parsed) return;
+    if (entry.parsed.type === 'para' || entry.parsed.type === 'heading') {
+      var m = slotMap.get(entry.parsed.slotKey);
+      entry.parsed.restoredText = m ? m.plainText : '';
+    } else if (entry.parsed.type === 'table') {
+      var parts = [];
+      var offset = 0;
+      entry.parsed.rows.forEach(function (row) {
+        row.cellSlotKeys.forEach(function (ck) {
+          var cm = slotMap.get(ck);
+          if (!cm) return;
+          cm.blockOffset = offset;
+          parts.push(cm.plainText);
+          parts.push('\n');
+          offset += cm.plainText.length + 1;
+        });
+      });
+      entry.parsed.restoredText = parts.join('');
+    }
+  }
+
+  function syncAllSlotPlainTexts() {
+    slotMap.forEach(function (_, slotKey) {
+      syncSlotPlainText(slotKey);
+    });
+    blockMap.forEach(function (_, blockId) {
+      syncBlockRestoredText(blockId);
+    });
+  }
+
   function registerSlot(slotMeta) {
+    slotMeta.origPlainText = String(slotMeta.plainText || '');
+    var edited = getSlotEditedText(slotMeta.slotKey);
+    slotMeta.plainText = edited !== null ? edited : slotMeta.origPlainText;
     slotMap.set(slotMeta.slotKey, slotMeta);
     var uSlots = unitSlotKeysMap.get(slotMeta.unitId);
     if (!uSlots) {
@@ -1345,15 +1421,32 @@
   // These slots support annotations without joining the unit's blank editor.
   function registerAnnotationSlot(blockId, unitId, suffix, text) {
     var key = blockId + ':' + suffix;
+    var orig = String(text || '');
+    var edited = getSlotEditedText(key);
     slotMap.set(key, {
       slotKey: key, blockId: blockId, unitId: unitId,
-      plainText: String(text || ''), origBlanks: [], annotationOnly: true,
+      origPlainText: orig,
+      plainText: edited !== null ? edited : orig,
+      origBlanks: [], annotationOnly: true,
     });
     return key;
   }
 
   function parseBlock(block, unitId) {
     var cursorRef = { idx: 0 };
+
+    if (block.type === 'heading') {
+      var hSlotKey = registerAnnotationSlot(block.id, unitId, 'heading', block.text);
+      var hMeta = slotMap.get(hSlotKey);
+      var lvl = Number(block.level);
+      if (!Number.isInteger(lvl) || lvl < 1 || lvl > 4) lvl = 3;
+      return {
+        type: 'heading',
+        level: lvl,
+        slotKey: hSlotKey,
+        restoredText: hMeta ? hMeta.plainText : String(block.text || ''),
+      };
+    }
 
     if (block.type === 'para') {
       var slotKey = block.id;
@@ -1366,7 +1459,8 @@
         plainText: parsedSlot.plainText,
         origBlanks: parsedSlot.origBlanks,
       });
-      return { type: 'para', slotKey: slotKey, restoredText: parsedSlot.plainText };
+      var pMeta = slotMap.get(slotKey);
+      return { type: 'para', slotKey: slotKey, restoredText: pMeta ? pMeta.plainText : parsedSlot.plainText };
     }
 
     if (block.type === 'table') {
@@ -1389,9 +1483,11 @@
             plainText: parsedCell.plainText,
             origBlanks: parsedCell.origBlanks,
           });
-          restoredParts.push(parsedCell.plainText);
+          var cMeta = slotMap.get(cellSlotKey);
+          var cPlain = cMeta ? cMeta.plainText : parsedCell.plainText;
+          restoredParts.push(cPlain);
           restoredParts.push('\n');
-          blockOffset += parsedCell.plainText.length + 1;
+          blockOffset += cPlain.length + 1;
           return cellSlotKey;
         });
         return { id: rowId, cellSlotKeys: cellSlotKeys };
@@ -1406,17 +1502,63 @@
     return !!(blankOverrides.disabled && blankOverrides.disabled[id]);
   }
 
+  function resolveBlankRangeInText(plainText, targetText, prefStart, prefEnd, occupied) {
+    var plain = String(plainText || '');
+    var target = String(targetText || '');
+    if (!plain || !target) return null;
+    function overlapsAny(s, e) {
+      if (!Array.isArray(occupied)) return false;
+      for (var i = 0; i < occupied.length; i++) {
+        if (occupied[i].start < e && occupied[i].end > s) return true;
+      }
+      return false;
+    }
+    if (
+      Number.isInteger(prefStart) &&
+      Number.isInteger(prefEnd) &&
+      prefStart >= 0 &&
+      prefEnd <= plain.length &&
+      prefEnd - prefStart === target.length &&
+      plain.slice(prefStart, prefEnd) === target &&
+      !overlapsAny(prefStart, prefEnd)
+    ) {
+      return { start: prefStart, end: prefEnd };
+    }
+    var bestPos = -1;
+    var bestDist = Infinity;
+    var from = 0;
+    var anchor = Number.isInteger(prefStart) && prefStart >= 0 ? prefStart : 0;
+    while (from <= plain.length - target.length) {
+      var pos = plain.indexOf(target, from);
+      if (pos === -1) break;
+      var endPos = pos + target.length;
+      if (!overlapsAny(pos, endPos)) {
+        var dist = Math.abs(pos - anchor);
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestPos = pos;
+        }
+      }
+      from = pos + 1;
+    }
+    if (bestPos === -1) return null;
+    return { start: bestPos, end: bestPos + target.length };
+  }
+
   function getSlotActiveBlanks(slotKey) {
     var meta = slotMap.get(slotKey);
     if (!meta || meta.annotationOnly) return [];
+    var plain = meta.plainText || '';
     var activeOrig = [];
     for (var i = 0; i < meta.origBlanks.length; i++) {
       var ob = meta.origBlanks[i];
       if (!isOrigBlankDisabled(ob.id)) {
+        var oRange = resolveBlankRangeInText(plain, ob.rawText || ob.answer, ob.start, ob.end, activeOrig);
+        if (!oRange) continue;
         activeOrig.push({
           id: ob.id,
-          start: ob.start,
-          end: ob.end,
+          start: oRange.start,
+          end: oRange.end,
           answer: ob.answer,
           alts: ob.alts,
           slotKey: slotKey,
@@ -1430,17 +1572,25 @@
     var activeCustom = [];
     for (var j = 0; j < addedList.length; j++) {
       var item = addedList[j];
-      if (item.start < 0 || item.end <= item.start || item.end > meta.plainText.length) continue;
-      if (item.answer && item.answer !== meta.plainText.slice(item.start, item.end)) continue;
-      var overlapsOrig = activeOrig.some(function (ob) { return ob.start < item.end && ob.end > item.start; });
-      if (overlapsOrig) continue;
-      var overlapsCustom = activeCustom.some(function (cb) { return cb.start < item.end && cb.end > item.start; });
-      if (overlapsCustom) continue;
+      var occupied = activeOrig.concat(activeCustom);
+      var cStart = -1;
+      var cEnd = -1;
+      if (item.answer) {
+        var cRange = resolveBlankRangeInText(plain, item.answer, item.start, item.end, occupied);
+        if (!cRange) continue;
+        cStart = cRange.start;
+        cEnd = cRange.end;
+      } else {
+        if (item.start < 0 || item.end <= item.start || item.end > plain.length) continue;
+        if (occupied.some(function (occ) { return occ.start < item.end && occ.end > item.start; })) continue;
+        cStart = item.start;
+        cEnd = item.end;
+      }
       activeCustom.push({
         id: item.id,
-        start: item.start,
-        end: item.end,
-        answer: meta.plainText.slice(item.start, item.end),
+        start: cStart,
+        end: cEnd,
+        answer: plain.slice(cStart, cEnd),
         alts: [],
         slotKey: slotKey,
         blockId: meta.blockId,
@@ -1873,9 +2023,9 @@
     for (var i = 0; i < meta.origBlanks.length; i++) {
       var ob = meta.origBlanks[i];
       if (isOrigBlankDisabled(ob.id)) {
-        var covered = active.some(function (ab) { return ab.start < ob.end && ab.end > ob.start; });
-        if (!covered) {
-          chips.push({ kind: 'disabled', id: ob.id, start: ob.start, end: ob.end, text: ob.rawText });
+        var dRange = resolveBlankRangeInText(meta.plainText, ob.rawText || ob.answer, ob.start, ob.end, chips);
+        if (dRange) {
+          chips.push({ kind: 'disabled', id: ob.id, start: dRange.start, end: dRange.end, text: meta.plainText.slice(dRange.start, dRange.end) });
         }
       }
     }
@@ -1941,19 +2091,68 @@
     }).join('');
   }
 
+  function renderSlotEditTriggerBtnHtml(slotKey, compact, title) {
+    var isEdited = getSlotEditedText(slotKey) !== null;
+    return (
+      '<button type="button" class="gj-slot-edit-btn' +
+      (compact ? ' is-compact' : '') +
+      (isEdited ? ' is-edited' : '') +
+      '" data-gj-text-edit="' + esc(slotKey) + '" data-gj-ignore-offset="1" title="' + esc(title || '编辑此处文字') + '">' +
+        '✎ 改字' +
+      '</button>'
+    );
+  }
+
+  function renderSlotTextEditorHtml(slotKey, compact, rows) {
+    var meta = slotMap.get(slotKey);
+    var curVal = meta ? (meta.plainText || '') : '';
+    return (
+      '<div class="gj-text-editor' + (compact ? ' is-compact' : '') + '" data-gj-text-editor="' + esc(slotKey) + '" data-gj-ignore-offset="1">' +
+        '<textarea class="gj-text-editor-input" rows="' + (rows || (compact ? 2 : 3)) + '" maxlength="8000" data-gj-text-editor-input="' + esc(slotKey) + '" placeholder="编辑文字（已还原全部挖空词，保存后可继续划词设挖空）...">' + esc(curVal) + '</textarea>' +
+        '<div class="gj-text-editor-foot">' +
+          '<button class="gj-tip-btn is-restore" type="button" data-gj-text-restore="' + esc(slotKey) + '">恢复原文</button>' +
+          '<div class="gj-tip-editor-right">' +
+            '<button class="gj-tip-btn" type="button" data-gj-text-cancel="' + esc(slotKey) + '">取消</button>' +
+            '<button class="gj-tip-btn is-save" type="button" data-gj-text-save="' + esc(slotKey) + '">保存 (Ctrl+Enter)</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+
   function renderBlockHtml(blockId) {
     var entry = blockMap.get(blockId);
     if (!entry) return '';
     var block = entry.block;
     var parsed = entry.parsed;
-    var isEditMode = editingBlankUnits.has(entry.unitId);
+    var isEditMode = globalEditMode;
     var isBlockFlashed = !isEditMode && flashTarget && flashTarget.blockId === blockId;
     var flashCls = isBlockFlashed ? ' gj-block-flash' : '';
 
+    if (block.type === 'heading') {
+      var lvl = parsed.level || 3;
+      var tag = lvl === 1 ? 'h1' : (lvl === 2 ? 'h2' : (lvl === 4 ? 'h4' : 'h3'));
+      var hNotes = groupBlockNotes(blockId, [parsed.slotKey]);
+      var isHeadingTextEditing = isEditMode && editingTextSlots.has(parsed.slotKey);
+      var hInner = isHeadingTextEditing
+        ? renderSlotTextEditorHtml(parsed.slotKey, true, 2)
+        : renderSlotNormalHtml(parsed.slotKey, blockId, hNotes) +
+          (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.slotKey, true, '编辑标题文字') : '');
+      return (
+        '<div class="gj-block gj-heading-block gj-heading-block-l' + lvl + (isHeadingTextEditing ? ' is-text-editing' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
+          '<' + tag + ' class="gj-heading gj-heading-l' + lvl + '" data-gj-slot="' + esc(parsed.slotKey) + '">' + hInner + '</' + tag + '>' +
+          renderUnmatchedNotes(blockId, hNotes) +
+        '</div>'
+      );
+    }
+
     if (block.type === 'para') {
-      var paraInner = isEditMode
-        ? renderSlotEditHtml(parsed.slotKey)
-        : renderSlotNormalHtml(parsed.slotKey, blockId);
+      var isParaTextEditing = isEditMode && editingTextSlots.has(parsed.slotKey);
+      var paraInner = isParaTextEditing
+        ? renderSlotTextEditorHtml(parsed.slotKey, false, 3)
+        : (isEditMode
+            ? renderSlotEditHtml(parsed.slotKey) + renderSlotEditTriggerBtnHtml(parsed.slotKey, false, '编辑此段文字')
+            : renderSlotNormalHtml(parsed.slotKey, blockId));
       return (
         '<div class="gj-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           '<p class="gj-para" data-gj-slot="' + esc(parsed.slotKey) + '">' + paraInner + '</p>' +
@@ -1970,20 +2169,37 @@
       var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
       var thead = cols.length > 0
         ? '<thead><tr>' + cols.map(function (key) {
-          return '<th scope="col" data-gj-slot="' + esc(key) + '">' + renderSlotNormalHtml(key, blockId, groupedNotes) + '</th>';
+          var thInner = (isEditMode && editingTextSlots.has(key))
+            ? renderSlotTextEditorHtml(key, true, 2)
+            : renderSlotNormalHtml(key, blockId, groupedNotes) +
+              (isEditMode ? renderSlotEditTriggerBtnHtml(key, true, '编辑表头文字') : '');
+          return '<th scope="col" data-gj-slot="' + esc(key) + '">' + thInner + '</th>';
         }).join('') + '</tr></thead>'
         : '';
       var tbody = '<tbody>' + parsed.rows.map(function (row) {
         return '<tr data-row-id="' + esc(row.id || '') + '" data-gj-row="' + esc(row.id || '') + '">' +
           row.cellSlotKeys.map(function (cSlotKey) {
-            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey, groupedNotes) : renderSlotNormalHtml(cSlotKey, blockId, groupedNotes)) + '</td>';
+            var tdInner = (isEditMode && editingTextSlots.has(cSlotKey))
+              ? renderSlotTextEditorHtml(cSlotKey, true, 3)
+              : (isEditMode
+                  ? renderSlotEditHtml(cSlotKey, groupedNotes) + renderSlotEditTriggerBtnHtml(cSlotKey, true, '编辑单元格文字')
+                  : renderSlotNormalHtml(cSlotKey, blockId, groupedNotes));
+            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + tdInner + '</td>';
           }).join('') +
         '</tr>';
       }).join('') + '</tbody>';
+      var captionHtml = '';
+      if (parsed.titleKey) {
+        var capInner = (isEditMode && editingTextSlots.has(parsed.titleKey))
+          ? renderSlotTextEditorHtml(parsed.titleKey, true, 2)
+          : renderSlotNormalHtml(parsed.titleKey, blockId, groupedNotes) +
+            (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.titleKey, true, '编辑表格标题') : '');
+        captionHtml = '<div class="gj-table-caption gj-table-title" data-gj-slot="' + esc(parsed.titleKey) + '">' + capInner + '</div>';
+      }
 
       return (
         '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
-          (parsed.titleKey ? '<div class="gj-table-caption" data-gj-slot="' + esc(parsed.titleKey) + '">' + renderSlotNormalHtml(parsed.titleKey, blockId, groupedNotes) + '</div>' : '') +
+          captionHtml +
           '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' + renderUnmatchedNotes(blockId, groupedNotes) +
         '</div>'
       );
@@ -1995,7 +2211,7 @@
     var hasTipEdit = !!(tipEdit && (typeof tipEdit.title === 'string' || typeof tipEdit.text === 'string'));
     var tipTitle = hasTipEdit && typeof tipEdit.title === 'string' ? tipEdit.title : (block.title || '');
     var tipText = hasTipEdit && typeof tipEdit.text === 'string' ? tipEdit.text : (block.text || '');
-    var isTipEditing = !isEditMode && editingTipBlocks.has(blockId);
+    var isTipEditing = editingTipBlocks.has(blockId);
 
     if (isTipEditing) {
       return (
@@ -2008,7 +2224,7 @@
             '<input class="gj-tip-title-input" type="text" maxlength="200" data-gj-tip-title-input="' + esc(blockId) + '" value="' + esc(tipTitle) + '" placeholder="卡片标题（可选）..." autocomplete="off" />' +
             '<textarea class="gj-tip-text-input" rows="4" maxlength="4000" data-gj-tip-text-input="' + esc(blockId) + '" placeholder="写下你的专属记忆要点、口诀或易错提醒...">' + esc(tipText) + '</textarea>' +
             '<div class="gj-tip-editor-foot">' +
-              (hasTipEdit ? '<button class="gj-tip-btn is-restore" type="button" data-gj-tip-restore="' + esc(blockId) + '">恢复原版</button>' : '<span></span>') +
+              '<button class="gj-tip-btn is-restore" type="button" data-gj-tip-restore="' + esc(blockId) + '">恢复原文</button>' +
               '<div class="gj-tip-editor-right">' +
                 '<button class="gj-tip-btn" type="button" data-gj-tip-cancel="' + esc(blockId) + '">取消</button>' +
                 '<button class="gj-tip-btn is-save" type="button" data-gj-tip-save="' + esc(blockId) + '">保存 (Ctrl+Enter)</button>' +
@@ -2024,13 +2240,16 @@
     var tipTitleKey = registerAnnotationSlot(blockId, entry.unitId, 'title', tipTitle);
     var textKey = registerAnnotationSlot(blockId, entry.unitId, 'text', tipText);
     var tipNotes = groupBlockNotes(blockId, [kindKey, tipTitleKey, textKey]);
+    var tipEditBtnHtml = isEditMode
+      ? '<button class="gj-tip-edit-btn is-visible' + (hasTipEdit ? ' is-edited' : '') + '" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑提示卡文字">✎ 改字</button>'
+      : '<button class="gj-tip-edit-btn" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑个人卡片">编辑</button>';
 
     return (
       '<div class="gj-block gj-tip' + tipKindClass(kind) + (hasTipEdit ? ' is-customized' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '">' +
         '<div class="gj-tip-head">' +
           '<span class="gj-tip-kind" data-gj-slot="' + esc(kindKey) + '">' + renderSlotNormalHtml(kindKey, blockId, tipNotes) + '</span>' +
           (tipTitle ? '<span class="gj-tip-title" data-gj-slot="' + esc(tipTitleKey) + '">' + renderSlotNormalHtml(tipTitleKey, blockId, tipNotes) + '</span>' : '') +
-          (!isEditMode ? '<button class="gj-tip-edit-btn" type="button" data-gj-tip-edit="' + esc(blockId) + '" title="编辑个人卡片">编辑</button>' : '') +
+          tipEditBtnHtml +
         '</div>' +
         '<div class="gj-tip-text" data-gj-slot="' + esc(textKey) + '">' + renderSlotNormalHtml(textKey, blockId, tipNotes) + '</div>' +
         renderUnmatchedNotes(blockId, tipNotes) +
@@ -2998,11 +3217,13 @@
     var units = Array.isArray(secData.units) ? secData.units : [];
     var mcqs = Array.isArray(secData.mcqs) ? secData.mcqs : [];
     var localUnitTitleMap = new Map();
+    var prevPartTitle = '';
 
     for (var ui = 0; ui < units.length; ui++) {
       var u = units[ui];
       if (!u || !u.id || u.deprecated) continue;
       var uTitle = String(u.title || '');
+      var uPartTitle = typeof u.partTitle === 'string' ? u.partTitle.trim() : '';
       localUnitTitleMap.set(u.id, uTitle);
       globalUnitMeta.set(u.id, {
         sectionId: secId,
@@ -3010,10 +3231,16 @@
         sectionOrder: secMeta.order,
         unitId: u.id,
         unitTitle: uTitle,
+        partTitle: uPartTitle,
       });
 
-      // Unit title doc
+      // Unit title doc (+ first occurrence of partTitle banner)
       var uFields = [];
+      if (uPartTitle && uPartTitle !== prevPartTitle) {
+        var ptf = makeSearchField('partTitle', uPartTitle, 620, '编：');
+        if (ptf) uFields.push(ptf);
+        prevPartTitle = uPartTitle;
+      }
       var uf = makeSearchField('unitTitle', uTitle, 600, '');
       if (uf) uFields.push(uf);
       if (uFields.length > 0) {
@@ -3033,7 +3260,7 @@
         });
       }
 
-      // Knowledge blocks (para / table / tip)
+      // Knowledge blocks (heading / para / table / tip)
       var blocks = Array.isArray(u.blocks) ? u.blocks : [];
       for (var bi = 0; bi < blocks.length; bi++) {
         var b = blocks[bi];
@@ -3046,7 +3273,30 @@
           unitTitle: uTitle,
         });
 
-        if (b.type === 'para') {
+        if (b.type === 'heading') {
+          var hLvl = Number(b.level);
+          if (!Number.isInteger(hLvl) || hLvl < 1 || hLvl > 4) hLvl = 3;
+          var hf = makeSearchField('heading', b.text || '', 580, '');
+          if (hf) {
+            docs.push({
+              key: 'block:' + b.id,
+              category: 'knowledge',
+              targetType: 'block',
+              typeBadge: hLvl <= 3 ? '小节标题' : '知识点',
+              typeClass: 'is-knowledge',
+              isHeadingBlock: true,
+              slotKey: b.id + ':heading',
+              sectionId: secId,
+              sectionTitle: secMeta.title,
+              sectionOrder: secMeta.order,
+              docOrder: docSeq++,
+              unitId: u.id,
+              unitTitle: uTitle,
+              blockId: b.id,
+              fields: [hf],
+            });
+          }
+        } else if (b.type === 'para') {
           var pText = stripBlanksSyntax(b.text);
           var pf = makeSearchField('para', pText, 450, '');
           if (pf) {
@@ -3056,6 +3306,8 @@
               targetType: 'block',
               typeBadge: '知识点',
               typeClass: 'is-knowledge',
+              isParaBlock: true,
+              slotKey: b.id,
               sectionId: secId,
               sectionTitle: secMeta.title,
               sectionOrder: secMeta.order,
@@ -3110,6 +3362,11 @@
               targetType: 'block',
               typeBadge: '知识点 · 表格',
               typeClass: 'is-knowledge',
+              tableMeta: {
+                titleKey: b.caption ? (b.id + ':title') : '',
+                origCaption: b.caption || '',
+                cols: cols.map(function (c, idx) { return { key: b.id + ':h:' + idx, orig: c }; }),
+              },
               sectionId: secId,
               sectionTitle: secMeta.title,
               sectionOrder: secMeta.order,
@@ -3128,9 +3385,16 @@
             var cells = Array.isArray(row.cells) ? row.cells : [];
             var rowFields = [];
             var cleanCells = [];
+            var rowCellsMeta = [];
             for (var ci = 0; ci < cells.length; ci++) {
               var cText = stripBlanksSyntax(cells[ci]);
               cleanCells.push(cText);
+              rowCellsMeta.push({
+                slotKey: row.id + ':c' + ci,
+                origText: cText,
+                colKey: b.id + ':h:' + ci,
+                origCol: cols[ci] || '',
+              });
               var cLabel = ci === 0 ? '' : (cols[ci] ? cols[ci] + '：' : '');
               var rcf = makeSearchField(ci === 0 ? 'rowTitle' : 'rowCell', cText, ci === 0 ? 600 : 450, cLabel);
               if (rcf) rowFields.push(rcf);
@@ -3146,6 +3410,7 @@
                 targetType: 'row',
                 typeBadge: '知识点 · 表格',
                 typeClass: 'is-knowledge',
+                rowCellsMeta: rowCellsMeta,
                 sectionId: secId,
                 sectionTitle: secMeta.title,
                 sectionOrder: secMeta.order,
@@ -3657,6 +3922,65 @@
       if (ltf1) liveTipFields.push(ltf1);
       if (ltf2) liveTipFields.push(ltf2);
       if (liveTipFields.length > 0) fieldsToSearch = liveTipFields;
+    } else if (state && state.textEdits) {
+      if ((doc.isParaBlock || doc.isHeadingBlock) && doc.slotKey) {
+        var editedText = getSlotEditedText(doc.slotKey);
+        if (editedText !== null) {
+          var lf = makeSearchField(doc.isHeadingBlock ? 'heading' : 'para', editedText, doc.isHeadingBlock ? 580 : 450, '');
+          if (lf) fieldsToSearch = [lf];
+        }
+      } else if (doc.tableMeta) {
+        var tm = doc.tableMeta;
+        var capEdited = tm.titleKey ? getSlotEditedText(tm.titleKey) : null;
+        var anyColEdited = false;
+        var liveCols = tm.cols.map(function (c) {
+          var ce = getSlotEditedText(c.key);
+          if (ce !== null) anyColEdited = true;
+          return ce !== null ? ce : c.orig;
+        });
+        if (capEdited !== null || anyColEdited) {
+          var liveCapFields = [];
+          var effCap = capEdited !== null ? capEdited : tm.origCaption;
+          if (effCap) {
+            var lcf = makeSearchField('tableCaption', effCap, 600, '表格：');
+            if (lcf) liveCapFields.push(lcf);
+          }
+          if (liveCols.length > 0) {
+            var lcolf = makeSearchField('tableCols', liveCols.join(' / '), 450, '表头：');
+            if (lcolf) liveCapFields.push(lcolf);
+          }
+          if (liveCapFields.length > 0) fieldsToSearch = liveCapFields;
+        }
+      } else if (Array.isArray(doc.rowCellsMeta) && doc.rowCellsMeta.length > 0) {
+        var anyCellEdited = false;
+        for (var rci = 0; rci < doc.rowCellsMeta.length; rci++) {
+          var rcm = doc.rowCellsMeta[rci];
+          if (getSlotEditedText(rcm.slotKey) !== null || getSlotEditedText(rcm.colKey) !== null) {
+            anyCellEdited = true;
+            break;
+          }
+        }
+        if (anyCellEdited) {
+          var liveRowFields = [];
+          var liveCleanCells = [];
+          for (var rci2 = 0; rci2 < doc.rowCellsMeta.length; rci2++) {
+            var rcm2 = doc.rowCellsMeta[rci2];
+            var ceText = getSlotEditedText(rcm2.slotKey);
+            var effCell = ceText !== null ? ceText : rcm2.origText;
+            var ceCol = getSlotEditedText(rcm2.colKey);
+            var effCol = ceCol !== null ? ceCol : rcm2.origCol;
+            liveCleanCells.push(effCell);
+            var rcLabel = rci2 === 0 ? '' : (effCol ? effCol + '：' : '');
+            var lrcf = makeSearchField(rci2 === 0 ? 'rowTitle' : 'rowCell', effCell, rci2 === 0 ? 600 : 450, rcLabel);
+            if (lrcf) liveRowFields.push(lrcf);
+          }
+          if (liveCleanCells.length > 1) {
+            var lcomb = makeSearchField('rowAll', liveCleanCells.join(' · '), 420, '');
+            if (lcomb) liveRowFields.push(lcomb);
+          }
+          if (liveRowFields.length > 0) fieldsToSearch = liveRowFields;
+        }
+      }
     }
 
     var best = null;
@@ -4031,9 +4355,8 @@
           saveState(true);
           needRender = true;
         }
-        if (editingBlankUnits.has(hit.unitId)) {
-          editingBlankUnits.delete(hit.unitId);
-          if (overridesDirty) saveBlankOverrides(true);
+        if (globalEditMode) {
+          setGlobalEditMode(false, { silent: true });
           needRender = true;
         }
       }
@@ -4119,11 +4442,52 @@
     }, 340);
   }
 
+  function updateGlobalEditButtonUI() {
+    if (!globalEditBtn) return;
+    globalEditBtn.classList.toggle('is-active', globalEditMode);
+    globalEditBtn.setAttribute('aria-pressed', globalEditMode ? 'true' : 'false');
+    globalEditBtn.textContent = globalEditMode ? '✓ 完成编辑' : '✎ 调挖空';
+    globalEditBtn.title = globalEditMode
+      ? '退出调挖空与改字模式，恢复正常学习'
+      : '全局开关调挖空与改字编辑模式';
+  }
+
+  function setGlobalEditMode(nextOn, opts) {
+    var target = !!nextOn;
+    var silent = !!(opts && opts.silent);
+    var switchedFromQuiz = false;
+
+    if (target) {
+      closeAllPopovers();
+      if (activeView === 'quiz') {
+        activeView = 'unit';
+        state.ui.view = 'unit';
+        saveState(true);
+        switchedFromQuiz = true;
+      }
+      globalEditMode = true;
+    } else {
+      globalEditMode = false;
+      editingTextSlots.clear();
+      editingTipBlocks.clear();
+      if (overridesDirty) saveBlankOverrides(true);
+    }
+
+    updateGlobalEditButtonUI();
+    if (!silent) {
+      if (switchedFromQuiz) {
+        renderMain();
+      } else if (activeSectionData && activeView === 'unit') {
+        renderUnitView();
+        updateSectionBar();
+        updateGlobalStats();
+      }
+    }
+  }
+
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
-    var isEditing = editingBlankUnits.has(uid);
-    var hasOv = unitHasBlankOverrides(uid);
-    if (isEditing) {
-      return '<button class="mini-btn gj-be-done-btn" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '">完成</button>';
+    if (globalEditMode) {
+      return '';
     }
     var html = '';
     if (hasBlanks) {
@@ -4132,24 +4496,21 @@
         '<button class="mini-btn" type="button" data-gj-unit-reveal-blanks="' + esc(uid) + '">全部看答案</button>' +
         '<button class="mini-btn" type="button" data-gj-unit-clear-blanks="' + esc(uid) + '">隐藏重练</button>';
     }
-    if (unitHasEditableSlots(uid)) {
-      html += '<button class="mini-btn gj-be-toggle-btn' + (hasOv ? ' has-overrides' : '') + '" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '" title="自定义增删本单元挖空">调挖空</button>';
-    }
     html += '<button class="mini-btn gj-note-add-btn" type="button" data-gj-unit-add-note="' + esc(uid) + '" title="给本单元写一条手账总结笔记">+ 记笔记</button>';
     return html;
   }
 
   function renderUnitXhRibbonHtml(uid) {
-    if (!editingBlankUnits.has(uid)) return '';
+    if (!globalEditMode) return '';
     var hasOv = unitHasBlankOverrides(uid);
     var syncInfo = getOverridesSyncBadgeInfo();
     return (
       '<div class="gj-be-ribbon" data-gj-be-ribbon="' + esc(uid) + '">' +
-        '<span>调挖空模式：点 <b>×</b> 取消/删除挖空 · 点 <b>+</b> 恢复原挖空 · 拖选正文或表格文字立即设为新挖空</span>' +
+        '<span>调挖空 / 改字模式：点 <b>×</b> 取消挖空 · 点 <b>+</b> 恢复原挖空 · 拖选正文或表格文字设为新挖空 · 点 <b>✎ 改字</b> 修改文本</span>' +
         '<span class="gj-be-ribbon-actions">' +
           '<span class="gj-be-sync' + (syncInfo.cls ? (' ' + syncInfo.cls) : '') + '">' + esc(syncInfo.text) + '</span>' +
           '<button class="mini-btn gj-be-reset-btn" type="button" data-gj-unit-reset-overrides="' + esc(uid) + '"' + (hasOv ? '' : ' disabled') + '>恢复本单元默认</button>' +
-          '<button class="mini-btn gj-be-done-btn" type="button" data-gj-unit-edit-blanks="' + esc(uid) + '">完成</button>' +
+          '<button class="mini-btn gj-be-done-btn" type="button" data-gj-exit-global-edit="1">✓ 完成编辑</button>' +
         '</span>' +
       '</div>'
     );
@@ -4159,7 +4520,6 @@
     var blocks = Array.isArray(u.blocks) ? u.blocks : [];
     if (blocks.length === 0) return '';
     var hasBlanks = stats.blanksTotal > 0;
-    var isEditing = editingBlankUnits.has(u.id);
     var actionsHtml = renderUnitXhHeaderActionsHtml(u.id, hasBlanks);
     var blocksHtml = blocks.map(function (b) {
       return '<div class="gj-block-wrap">' + renderBlockHtml(b.id) + '</div>';
@@ -4179,7 +4539,7 @@
 
   function renderUnitCardHtml(u) {
     var isOpen = openUnits.has(u.id);
-    var isEditing = editingBlankUnits.has(u.id);
+    var isEditing = globalEditMode;
     var stats = getUnitStats(u);
 
     var miniStats = '';
@@ -4265,8 +4625,15 @@
       return;
     }
 
+    var lastPartTitle = '';
     var html = units.map(function (u) {
-      return renderUnitCardHtml(u);
+      var prefix = '';
+      var pt = typeof u.partTitle === 'string' ? u.partTitle.trim() : '';
+      if (pt && pt !== lastPartTitle) {
+        prefix = '<div class="gj-part-banner" data-gj-part-unit="' + esc(u.id) + '"><h1 class="gj-part-title">' + esc(pt) + '</h1></div>';
+        lastPartTitle = pt;
+      }
+      return prefix + renderUnitCardHtml(u);
     }).join('');
 
     if (orphans.length > 0) {
@@ -4363,7 +4730,7 @@
   function rerenderUnitXh(uid) {
     var u = unitMap.get(uid);
     if (!u) return;
-    var isEditing = editingBlankUnits.has(uid);
+    var isEditing = globalEditMode;
     var card = contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(uid) + '"]');
     if (card) {
       card.classList.toggle('is-editing-blanks', isEditing);
@@ -4507,11 +4874,9 @@
     saveState(true); // UI navigation saved locally without hammering cloud PUT
     renderTabs();
     closeAllPopovers();
+    editingTextSlots.clear();
     editingTipBlocks.clear();
-    if (editingBlankUnits.size > 0) {
-      editingBlankUnits.clear();
-      if (overridesDirty) saveBlankOverrides(true);
-    }
+    if (overridesDirty) saveBlankOverrides(true);
 
     var mySeq = ++loadSeq;
     if (!forceReload && sectionCache.has(secMeta.id)) {
@@ -4552,7 +4917,7 @@
     activeSectionData = data;
     indexSectionData(data);
     openUnits.clear();
-    editingBlankUnits.clear();
+    editingTextSlots.clear();
     editingTipBlocks.clear();
     if (state.ui.unitId && unitMap.has(state.ui.unitId)) {
       openUnits.add(state.ui.unitId);
@@ -5132,7 +5497,7 @@
   function handleBlankEditDragSelection(slotEl, range) {
     var slotKey = slotEl.dataset.gjBeSlot;
     var meta = slotMap.get(slotKey);
-    if (!meta || !editingBlankUnits.has(meta.unitId)) return;
+    if (!meta || !globalEditMode) return;
     if (!slotEl.contains(range.startContainer) || !slotEl.contains(range.endContainer)) {
       showToast('自定义挖空不能跨越多个段落或表格单元格');
       try { window.getSelection().removeAllRanges(); } catch (e) {}
@@ -5168,7 +5533,9 @@
 
     // Smart restore: if selection exactly matches a disabled original blank, restore it cleanly
     var exactDisabledOrig = meta.origBlanks.find(function (ob) {
-      return isOrigBlankDisabled(ob.id) && ob.start === start && ob.end === end;
+      if (!isOrigBlankDisabled(ob.id)) return false;
+      var r = resolveBlankRangeInText(meta.plainText, ob.rawText || ob.answer, ob.start, ob.end, activeBlanks);
+      return r && r.start === start && r.end === end;
     });
     if (exactDisabledOrig) {
       delete blankOverrides.disabled[exactDisabledOrig.id];
@@ -5199,7 +5566,7 @@
       : range.startContainer.parentElement;
     if (!anchorEl || !startEl) return;
     if (!contentRoot.contains(startEl)) return;
-    var guardSel = 'input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-be-btn, .gj-nt, .gj-nt-more';
+    var guardSel = 'input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-be-btn, .gj-nt, .gj-nt-more, .gj-text-editor, .gj-slot-edit-btn';
     if (anchorEl.closest(guardSel) || startEl.closest(guardSel)) return;
 
     // 1. 排坑手册 drag-select replacement (strictly isolated from notes & MCQ popovers!)
@@ -5232,7 +5599,7 @@
     var blockId = blockEl.dataset.gjBlock || blockEl.dataset.gjHlBlock || blockEl.dataset.blockId;
     var entry = blockMap.get(blockId);
     if (!entry) return;
-    if (editingBlankUnits.has(entry.unitId)) return;
+    if (globalEditMode) return;
 
     var cleanSelStr = getCleanRangeText(range, selectedStr).trim();
     var rawText = cleanSelStr.replace(/✓/g, '').replace(/\s+/g, ' ').trim();
@@ -5401,11 +5768,10 @@
     }
     if (!openUnits.has(entry.unitId)) {
       openUnits.add(entry.unitId);
+      if (globalEditMode) setGlobalEditMode(false, { silent: true });
       renderUnitView();
-    } else if (editingBlankUnits.has(entry.unitId)) {
-      editingBlankUnits.delete(entry.unitId);
-      if (overridesDirty) saveBlankOverrides(true);
-      rerenderUnitXh(entry.unitId);
+    } else if (globalEditMode) {
+      setGlobalEditMode(false);
     }
 
     var prevBlockId = flashTarget ? flashTarget.blockId : null;
@@ -5438,6 +5804,12 @@
     });
   }
 
+  if (globalEditBtn) {
+    globalEditBtn.addEventListener('click', function () {
+      setGlobalEditMode(!globalEditMode);
+    });
+  }
+
   if (viewSwitchEl) {
     viewSwitchEl.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-gj-view]');
@@ -5449,9 +5821,11 @@
       state.ui.view = v;
       saveState(true);
       closeAllPopovers();
-      editingTipBlocks.clear();
-      if (editingBlankUnits.size > 0) {
-        editingBlankUnits.clear();
+      if (v === 'quiz' && globalEditMode) {
+        setGlobalEditMode(false, { silent: true });
+      } else {
+        editingTextSlots.clear();
+        editingTipBlocks.clear();
         if (overridesDirty) saveBlankOverrides(true);
       }
       renderMain();
@@ -5468,11 +5842,9 @@
       }
       if (e.target.closest('#gjCollapseAllUnits')) {
         openUnits.clear();
+        editingTextSlots.clear();
         editingTipBlocks.clear();
-        if (editingBlankUnits.size > 0) {
-          editingBlankUnits.clear();
-          if (overridesDirty) saveBlankOverrides(true);
-        }
+        if (overridesDirty) saveBlankOverrides(true);
         renderUnitView();
         return;
       }
@@ -5618,12 +5990,14 @@
       var preservedNotes = state.notes || {};
       var preservedMcqMarks = state.mcqMarks || {};
       var preservedTipEdits = state.tipEdits || {};
+      var preservedTextEdits = state.textEdits || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
       state = emptyState();
       state.hl = preservedHl;
       state.notes = preservedNotes;
       state.mcqMarks = preservedMcqMarks;
       state.tipEdits = preservedTipEdits;
+      state.textEdits = preservedTextEdits;
       state.ui = preservedUi;
       multiDrafts.clear();
       mcqPeekExp.clear();
@@ -5802,11 +6176,11 @@
   contentRoot.addEventListener('compositionend', function () { isComposing = false; });
 
   document.addEventListener('mouseup', function (e) {
-    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-search-dropdown')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-search-dropdown, .gj-text-editor, .gj-slot-edit-btn')) return;
     handleContentSelection();
   });
   contentRoot.addEventListener('touchend', function (e) {
-    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-text-editor, .gj-slot-edit-btn')) return;
     setTimeout(handleContentSelection, 120);
   });
 
@@ -5876,7 +6250,88 @@
     showToast('已恢复讲义原版内容');
   }
 
+  function saveTextEdit(slotKey) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return;
+    var editorEl = contentRoot.querySelector('[data-gj-text-editor="' + cssEsc(slotKey) + '"]');
+    if (!editorEl) return;
+    var inp = editorEl.querySelector('[data-gj-text-editor-input]');
+    var newText = inp ? String(inp.value || '').trim().slice(0, 8000) : '';
+    if (!newText) {
+      showToast('文字内容不能为空');
+      if (inp) inp.focus();
+      return;
+    }
+    if (!state.textEdits || typeof state.textEdits !== 'object') state.textEdits = {};
+    if (newText === meta.origPlainText) {
+      delete state.textEdits[slotKey];
+    } else {
+      state.textEdits[slotKey] = {
+        text: newText,
+        updatedAt: Date.now(),
+      };
+    }
+    editingTextSlots.delete(slotKey);
+    syncSlotPlainText(slotKey);
+    syncBlockRestoredText(meta.blockId);
+    rebuildActiveBlanks();
+    saveState();
+    rerenderBlock(meta.blockId);
+    refreshUnitMiniStats(meta.unitId);
+    updateSectionBar();
+    updateGlobalStats();
+    if (searchQuery.trim()) {
+      runGlobalSearch(searchQuery.trim());
+      if (searchDropdownOpen) renderSearchDropdown();
+    }
+    showToast('已保存文字修改');
+  }
+
+  function cancelTextEdit(slotKey) {
+    var meta = slotMap.get(slotKey);
+    editingTextSlots.delete(slotKey);
+    if (meta) rerenderBlock(meta.blockId);
+  }
+
+  function restoreTextEdit(slotKey) {
+    var meta = slotMap.get(slotKey);
+    if (!meta) return;
+    if (state.textEdits && Object.prototype.hasOwnProperty.call(state.textEdits, slotKey)) {
+      delete state.textEdits[slotKey];
+    }
+    editingTextSlots.delete(slotKey);
+    syncSlotPlainText(slotKey);
+    syncBlockRestoredText(meta.blockId);
+    rebuildActiveBlanks();
+    saveState();
+    rerenderBlock(meta.blockId);
+    refreshUnitMiniStats(meta.unitId);
+    updateSectionBar();
+    updateGlobalStats();
+    if (searchQuery.trim()) {
+      runGlobalSearch(searchQuery.trim());
+      if (searchDropdownOpen) renderSearchDropdown();
+    }
+    showToast('已恢复原文');
+  }
+
   contentRoot.addEventListener('keydown', function (e) {
+    var textEditorEl = e.target && e.target.closest ? e.target.closest('[data-gj-text-editor]') : null;
+    if (textEditorEl) {
+      var tSlotKey = textEditorEl.dataset.gjTextEditor;
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        saveTextEdit(tSlotKey);
+        return;
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        cancelTextEdit(tSlotKey);
+        return;
+      }
+      return;
+    }
     var tipEditorEl = e.target && e.target.closest ? e.target.closest('[data-gj-tip-editor]') : null;
     if (tipEditorEl) {
       var tipBid = tipEditorEl.dataset.gjTipEditor;
@@ -5966,21 +6421,44 @@
       return;
     }
 
-    // Blank Edit Mode controls (调挖空 / 恢复默认 / 取消原空 / 恢复原空 / 删除自定义空)
-    var editBlanksBtn = e.target.closest('[data-gj-unit-edit-blanks]');
-    if (editBlanksBtn) {
-      var editUid = editBlanksBtn.dataset.gjUnitEditBlanks;
-      closeAllPopovers();
-      if (editingBlankUnits.has(editUid)) {
-        editingBlankUnits.delete(editUid);
-        rerenderUnitXh(editUid);
-        if (overridesDirty) saveBlankOverrides(true);
-      } else {
-        editingBlankUnits.add(editUid);
-        rerenderUnitXh(editUid);
+    // Inline Slot Text Editing controls (✎ 改字 / 保存 / 取消 / 恢复原文)
+    var textEditBtn = e.target.closest('[data-gj-text-edit]');
+    if (textEditBtn) {
+      var tSlotKey = textEditBtn.dataset.gjTextEdit;
+      var tMeta = tSlotKey ? slotMap.get(tSlotKey) : null;
+      if (tMeta) {
+        closeAllPopovers();
+        editingTextSlots.add(tSlotKey);
+        rerenderBlock(tMeta.blockId);
+        var tArea = contentRoot.querySelector('[data-gj-text-editor-input="' + cssEsc(tSlotKey) + '"]');
+        if (tArea && typeof tArea.focus === 'function') tArea.focus();
       }
       return;
     }
+    var textSaveBtn = e.target.closest('[data-gj-text-save]');
+    if (textSaveBtn) {
+      saveTextEdit(textSaveBtn.dataset.gjTextSave);
+      return;
+    }
+    var textCancelBtn = e.target.closest('[data-gj-text-cancel]');
+    if (textCancelBtn) {
+      cancelTextEdit(textCancelBtn.dataset.gjTextCancel);
+      return;
+    }
+    var textRestoreBtn = e.target.closest('[data-gj-text-restore]');
+    if (textRestoreBtn) {
+      restoreTextEdit(textRestoreBtn.dataset.gjTextRestore);
+      return;
+    }
+
+    // Exit global edit mode button inside unit ribbon
+    var exitGlobalEditBtn = e.target.closest('[data-gj-exit-global-edit]');
+    if (exitGlobalEditBtn) {
+      setGlobalEditMode(false);
+      return;
+    }
+
+    // Blank Edit Mode controls (恢复默认 / 取消原空 / 恢复原空 / 删除自定义空)
 
     var resetOverridesBtn = e.target.closest('[data-gj-unit-reset-overrides]');
     if (resetOverridesBtn) {
@@ -6030,10 +6508,15 @@
       var origInfoRes = origBlankMap.get(resBid);
       if (origInfoRes) {
         if (blankOverrides.disabled) delete blankOverrides.disabled[resBid];
+        var resMeta = slotMap.get(origInfoRes.slotKey);
+        var resPlain = resMeta ? (resMeta.plainText || '') : '';
+        var resRange = resolveBlankRangeInText(resPlain, origInfoRes.rawText || origInfoRes.answer, origInfoRes.start, origInfoRes.end, []);
+        var rStart = resRange ? resRange.start : origInfoRes.start;
+        var rEnd = resRange ? resRange.end : origInfoRes.end;
         var addedForSlot = blankOverrides.added && blankOverrides.added[origInfoRes.slotKey];
         if (Array.isArray(addedForSlot) && addedForSlot.length > 0) {
           var keptRes = addedForSlot.filter(function (it) {
-            var overlap = it.start < origInfoRes.end && it.end > origInfoRes.start;
+            var overlap = it.start < rEnd && it.end > rStart;
             if (overlap && state.blanks[it.id]) delete state.blanks[it.id];
             return !overlap;
           });
@@ -6168,7 +6651,7 @@
       var hlSlotMeta = slotMap.get(hlKey);
       var bid = hlSlotMeta ? hlSlotMeta.blockId : hlKey;
       var hlEntry = blockMap.get(bid);
-      if (hlEntry && editingBlankUnits.has(hlEntry.unitId)) return;
+      if (hlEntry && globalEditMode) return;
       if (Array.isArray(state.hl[hlKey]) && idx >= 0 && idx < state.hl[hlKey].length) {
         state.hl[hlKey].splice(idx, 1);
         if (state.hl[hlKey].length === 0) delete state.hl[hlKey];
@@ -6184,10 +6667,15 @@
       var uid = unitToggle.dataset.gjUnitToggle;
       if (openUnits.has(uid)) {
         openUnits.delete(uid);
-        if (editingBlankUnits.has(uid)) {
-          editingBlankUnits.delete(uid);
-          if (overridesDirty) saveBlankOverrides(true);
-        }
+        editingTextSlots.forEach(function (sk) {
+          var sm = slotMap.get(sk);
+          if (sm && sm.unitId === uid) editingTextSlots.delete(sk);
+        });
+        editingTipBlocks.forEach(function (bid) {
+          var be = blockMap.get(bid);
+          if (be && be.unitId === uid) editingTipBlocks.delete(bid);
+        });
+        if (overridesDirty) saveBlankOverrides(true);
       } else {
         openUnits.add(uid);
         if (uid !== '__orphan__') {
@@ -6529,8 +7017,7 @@
     multiDrafts.clear();
     mcqPeekExp.clear();
     stmtFlags.clear();
-    editingBlankUnits.clear();
-    editingTipBlocks.clear();
+    setGlobalEditMode(false, { silent: true });
     closeAllPopovers();
     syncDirty = false;
     clearTimeout(syncTimer);
@@ -6538,6 +7025,7 @@
     if (!user) {
       state = loadLocalState(GUEST_KEY);
       activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
+      syncAllSlotPlainTexts();
       await syncBlankOverridesAfterAuth(null, preloadedServerOverrides);
       if (seq !== authSeq) return;
       updateGlobalStats();
@@ -6587,6 +7075,8 @@
     // Navigation is saved locally without a cloud write on every tab switch.
     if (localUserState) state.ui = localUserState.ui;
     activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
+    syncAllSlotPlainTexts();
+    rebuildActiveBlanks();
 
     var shouldSync = recovered || mergeRes.changed;
     saveState(!shouldSync);
@@ -6660,6 +7150,7 @@
       activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
       renderTabs();
       updateViewButtons();
+      updateGlobalEditButtonUI();
       await selectSection(initialSec, false);
     } catch (err) {
       contentRoot.innerHTML =

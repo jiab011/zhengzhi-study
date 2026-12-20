@@ -37,6 +37,16 @@ function plain(value, id) {
 
 function blockText(b, unitId) {
   const { id, type } = b;
+  if (type === 'heading') {
+    text(id, unitId + '-h');
+    assert.match(id, new RegExp('^' + unitId + '-(?:h|b)(?!00+$)[0-9]{2,3}$'), id);
+    assert(!ids.has(id), 'Duplicate ' + id);
+    ids.add(id);
+    assert(Number.isInteger(b.level) && b.level >= 1 && b.level <= 4, id + ': invalid heading level');
+    plain(b.text, id);
+    if ('blanks' in b) assert.deepEqual(b.blanks, [], id);
+    return b.text;
+  }
   register(id, unitId + '-b');
   if (type === 'tip') {
     for (const s of [b.tipKind, b.title, b.text]) plain(s, id);
@@ -83,6 +93,7 @@ function blockText(b, unitId) {
 function checkUnit(u, section, prefix, links) {
   register(u.id, prefix + '-u');
   assert.equal(u.sectionId, section);
+  if ('partTitle' in u && u.partTitle != null) text(u.partTitle, u.id);
   text(u.title, u.id);
   text(u.bookRef, u.id);
   strings(u.sources, u.id);

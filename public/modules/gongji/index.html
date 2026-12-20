@@ -47,9 +47,12 @@
 <nav class="gj-subbar" id="gjSubbar" aria-label="公基板块与视图切换">
   <div class="gj-subbar-inner">
     <div class="gj-tabs" id="gjSectionTabs" role="tablist" aria-label="公基 7 大板块"></div>
-    <div class="gj-view-switch" id="gjViewSwitch" role="group" aria-label="学习视图">
-      <button class="gj-view-btn active" type="button" data-gj-view="unit">按单元学</button>
-      <button class="gj-view-btn" type="button" data-gj-view="quiz">本板块刷题</button>
+    <div class="gj-subbar-right">
+      <button class="gj-global-edit-btn" id="gjGlobalEditBtn" type="button" aria-pressed="false" title="全局开关调挖空与改字编辑模式">✎ 调挖空</button>
+      <div class="gj-view-switch" id="gjViewSwitch" role="group" aria-label="学习视图">
+        <button class="gj-view-btn active" type="button" data-gj-view="unit">按单元学</button>
+        <button class="gj-view-btn" type="button" data-gj-view="quiz">本板块刷题</button>
+      </div>
     </div>
   </div>
 </nav>

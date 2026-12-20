@@ -10,8 +10,8 @@
       "bookRef": "讲义 P1-19",
       "stats": {
         "units": 14,
-        "blocks": 87,
-        "blanks": 209,
+        "blocks": 136,
+        "blanks": 226,
         "paikeng": 83,
         "mcqs": 52
       }
@@ -23,8 +23,8 @@
       "bookRef": "讲义 P20-26",
       "stats": {
         "units": 6,
-        "blocks": 27,
-        "blanks": 93,
+        "blocks": 46,
+        "blanks": 113,
         "paikeng": 51,
         "mcqs": 50
       }
@@ -36,8 +36,8 @@
       "bookRef": "讲义 P27-35",
       "stats": {
         "units": 7,
-        "blocks": 24,
-        "blanks": 110,
+        "blocks": 51,
+        "blanks": 151,
         "paikeng": 40,
         "mcqs": 52
       }
@@ -49,8 +49,8 @@
       "bookRef": "讲义 P36-61",
       "stats": {
         "units": 14,
-        "blocks": 61,
-        "blanks": 321,
+        "blocks": 129,
+        "blanks": 373,
         "paikeng": 95,
         "mcqs": 97
       }
@@ -62,8 +62,8 @@
       "bookRef": "讲义 P62-69",
       "stats": {
         "units": 8,
-        "blocks": 23,
-        "blanks": 79,
+        "blocks": 51,
+        "blanks": 108,
         "paikeng": 49,
         "mcqs": 67
       }
@@ -75,8 +75,8 @@
       "bookRef": "讲义 P70-74",
       "stats": {
         "units": 5,
-        "blocks": 17,
-        "blanks": 44,
+        "blocks": 34,
+        "blanks": 58,
         "paikeng": 31,
         "mcqs": 28
       }
@@ -88,8 +88,8 @@
       "bookRef": "讲义 P74-76",
       "stats": {
         "units": 3,
-        "blocks": 8,
-        "blanks": 23,
+        "blocks": 15,
+        "blanks": 31,
         "paikeng": 23,
         "mcqs": 24
       }
@@ -97,8 +97,8 @@
   ],
   "totals": {
     "units": 57,
-    "blocks": 247,
-    "blanks": 879,
+    "blocks": 462,
+    "blanks": 1060,
     "paikeng": 372,
     "mcqs": 370
   }
