@@ -34,6 +34,11 @@ function plain(value, id) {
   text(value, id);
   assert.doesNotMatch(value, /[{}]/, id);
 }
+function stripBold(value, id) {
+  const stripped = value.replace(/\*\*((?:(?!\*\*)[^\r\n])+?)\*\*/g, '$1');
+  assert(!stripped.includes('**'), id + ': unmatched or empty ** bold marker');
+  return stripped;
+}
 
 function blockText(b, unitId) {
   const { id, type } = b;
@@ -78,13 +83,14 @@ function blockText(b, unitId) {
       assert(blank, id + ': missing blank ' + index);
       register(blank.id, id + '-k');
       text(answer, blank.id);
+      assert(!answer.includes('**'), blank.id + ': blank answer must not contain **');
       assert(Array.from(answer).length <= 12, blank.id);
       assert.equal(blank.answer, answer, blank.id);
       strings(blank.alts, blank.id, 0);
       return answer;
     });
     plain(result, id);
-    return result;
+    return type === 'para' ? stripBold(result, id) : result;
   });
   assert.equal(index, blanks.length, id);
   return restored.join('\n');

@@ -41,6 +41,11 @@
   // ===== DOM References =====
   var tabsEl = document.getElementById('gjSectionTabs');
   var globalEditBtn = document.getElementById('gjGlobalEditBtn');
+  var drawToggleBtn = document.getElementById('gjDrawToggleBtn');
+  var drawToolbarEl = document.getElementById('gjDrawToolbar');
+  var drawUndoBtn = document.getElementById('gjDrawUndoBtn');
+  var drawClearUnitBtn = document.getElementById('gjDrawClearUnitBtn');
+  var drawDoneBtn = document.getElementById('gjDrawDoneBtn');
   var viewSwitchEl = document.getElementById('gjViewSwitch');
   var sectionBarEl = document.getElementById('gjSectionBar');
   var contentRoot = document.getElementById('gjContentRoot');
@@ -117,6 +122,29 @@
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
   var globalEditMode = false;         // global 调挖空 & 文字编辑 toggle
+  var drawMode = false;               // global 画笔涂鸦 & 橡皮擦 toggle
+  var drawTool = 'pen';               // 'pen' | 'eraser'
+  var drawColorId = 'red';            // 'red' | 'blue' | 'green' | 'amber'
+  var drawWidthId = 'medium';         // 'thin' | 'medium' | 'thick'
+  var lastDrawnUnitId = '';
+  var drawUndoStack = [];             // [{ type, unitId, ... }]
+  var drawClearConfirmArmed = false;
+  var drawClearConfirmTimer = null;
+  var drawSession = null;
+  var drawResizeObserver = null;
+  var drawObservedBodies = new Set();
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var DRAW_COLORS = {
+    red:   { id: 'red',   label: '朱砂红',   color: '#C24D3C', alpha: 1,    highlighter: false },
+    blue:  { id: 'blue',  label: '墨蓝',     color: '#2563EB', alpha: 1,    highlighter: false },
+    green: { id: 'green', label: '翡翠绿',   color: '#15803D', alpha: 1,    highlighter: false },
+    amber: { id: 'amber', label: '暖金荧光', color: '#F59E0B', alpha: 0.36, highlighter: true  },
+  };
+  var DRAW_WIDTHS = {
+    thin:   { normal: 2,   highlighter: 8  },
+    medium: { normal: 3.5, highlighter: 12 },
+    thick:  { normal: 6,   highlighter: 18 },
+  };
   var editingTextSlots = new Set();   // slotKeys currently in inline text edit mode
   var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
@@ -589,6 +617,7 @@
       mcqMarks: {},
       tipEdits: {},
       textEdits: {},
+      drawings: {},
       ui: { section: 'falv', view: 'unit', unitId: '' },
     };
   }
@@ -743,6 +772,48 @@
         textEditsClean[sk] = { text: txt.slice(0, 8000), updatedAt: updatedAt };
       });
     }
+    var drawingsClean = {};
+    if (raw.drawings && typeof raw.drawings === 'object' && !Array.isArray(raw.drawings)) {
+      Object.keys(raw.drawings).forEach(function (uid) {
+        if (typeof uid !== 'string' || !uid.trim() || uid.length > 120) return;
+        var arr = raw.drawings[uid];
+        if (!Array.isArray(arr)) return;
+        var seenIds = new Set();
+        var cleanList = [];
+        for (var di = 0; di < arr.length && cleanList.length < 400; di++) {
+          var stItem = arr[di];
+          if (!stItem || typeof stItem !== 'object' || !Array.isArray(stItem.pts) || stItem.pts.length === 0) continue;
+          var sid = (typeof stItem.id === 'string' && stItem.id.trim()) ? stItem.id.trim().slice(0, 80) : ('gj-d-' + di);
+          if (seenIds.has(sid)) continue;
+          var ptsClean = [];
+          for (var pi = 0; pi < stItem.pts.length && ptsClean.length < 600; pi++) {
+            var pt = stItem.pts[pi];
+            if (!Array.isArray(pt) || pt.length < 2) continue;
+            var px = Number(pt[0]);
+            var py = Number(pt[1]);
+            if (!isFinite(px) || !isFinite(py)) continue;
+            px = Math.round(Math.max(0, Math.min(1, px)) * 10000) / 10000;
+            py = Math.round(Math.max(0, Math.min(1, py)) * 10000) / 10000;
+            ptsClean.push([px, py]);
+          }
+          if (ptsClean.length === 0) continue;
+          var colorStr = (typeof stItem.color === 'string' && /^(#[0-9a-fA-F]{3,8}|rgba?\([0-9.,\s]+\))$/.test(stItem.color.trim()))
+            ? stItem.color.trim()
+            : '#C24D3C';
+          var wNum = Number(stItem.width);
+          if (!isFinite(wNum)) wNum = 3.5;
+          wNum = Math.round(Math.max(1, Math.min(32, wNum)) * 10) / 10;
+          var aNum = Number(stItem.alpha);
+          if (!isFinite(aNum)) aNum = 1;
+          aNum = Math.round(Math.max(0.05, Math.min(1, aNum)) * 100) / 100;
+          seenIds.add(sid);
+          var cleanStroke = { id: sid, color: colorStr, width: wNum, alpha: aNum, pts: ptsClean };
+          if (typeof stItem.t === 'number' && isFinite(stItem.t) && stItem.t > 0) cleanStroke.t = stItem.t;
+          cleanList.push(cleanStroke);
+        }
+        if (cleanList.length > 0) drawingsClean[uid] = cleanList;
+      });
+    }
     return {
       v: 1,
       blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
@@ -753,6 +824,7 @@
       mcqMarks: mcqMarksClean,
       tipEdits: tipEditsClean,
       textEdits: textEditsClean,
+      drawings: drawingsClean,
       ui: {
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
@@ -783,7 +855,8 @@
       Object.keys(st.notes || {}).length > 0 ||
       Object.keys(st.mcqMarks || {}).length > 0 ||
       Object.keys(st.tipEdits || {}).length > 0 ||
-      Object.keys(st.textEdits || {}).length > 0
+      Object.keys(st.textEdits || {}).length > 0 ||
+      Object.keys(st.drawings || {}).length > 0
     );
   }
 
@@ -893,6 +966,32 @@
       var uTxt = merged.textEdits[sk];
       if (!uTxt || (gTxt.updatedAt || 0) > (uTxt.updatedAt || 0)) {
         merged.textEdits[sk] = Object.assign({}, gTxt);
+        changed = true;
+      }
+    });
+
+    Object.keys(guestSt.drawings).forEach(function (uid) {
+      var gStrokes = guestSt.drawings[uid];
+      if (!Array.isArray(gStrokes) || gStrokes.length === 0) return;
+      var uStrokes = Array.isArray(merged.drawings[uid]) ? merged.drawings[uid].slice() : [];
+      var seen = new Set(uStrokes.map(function (st) { return st.id; }));
+      var addedAny = false;
+      for (var di = 0; di < gStrokes.length && uStrokes.length < 400; di++) {
+        var gs = gStrokes[di];
+        if (!gs || seen.has(gs.id)) continue;
+        seen.add(gs.id);
+        uStrokes.push({
+          id: gs.id,
+          color: gs.color,
+          width: gs.width,
+          alpha: gs.alpha,
+          pts: gs.pts.map(function (p) { return [p[0], p[1]]; }),
+          t: gs.t || 0,
+        });
+        addedAny = true;
+      }
+      if (addedAny) {
+        merged.drawings[uid] = uStrokes;
         changed = true;
       }
     });
@@ -1305,10 +1404,55 @@
   }
 
   // ===== Slot & Block Parsing, Blank Overrides Resolution & Highlight Slicing =====
+  function parseBoldMarkup(raw) {
+    var src = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n');
+    if (src.indexOf('**') === -1) {
+      return { plainText: src, boldRanges: [], indexMap: null };
+    }
+    var re = /\*\*((?:(?!\*\*)[^\n])+?)\*\*/g;
+    var out = [];
+    var boldRanges = [];
+    var indexMap = new Array(src.length + 1);
+    var last = 0;
+    var pos = 0;
+    var m;
+
+    while ((m = re.exec(src)) !== null) {
+      for (var i = last; i < m.index; i++) {
+        indexMap[i] = pos;
+        pos++;
+      }
+      if (m.index > last) out.push(src.slice(last, m.index));
+      indexMap[m.index] = pos;
+      indexMap[m.index + 1] = pos;
+      var inner = m[1];
+      var bStart = pos;
+      var innerStart = m.index + 2;
+      for (var j = 0; j < inner.length; j++) {
+        indexMap[innerStart + j] = pos;
+        pos++;
+      }
+      out.push(inner);
+      var bEnd = pos;
+      if (bEnd > bStart) boldRanges.push({ start: bStart, end: bEnd });
+      indexMap[innerStart + inner.length] = pos;
+      indexMap[innerStart + inner.length + 1] = pos;
+      last = re.lastIndex;
+    }
+
+    for (var k = last; k < src.length; k++) {
+      indexMap[k] = pos;
+      pos++;
+    }
+    indexMap[src.length] = pos;
+    if (last < src.length) out.push(src.slice(last));
+    return { plainText: out.join(''), boldRanges: boldRanges, indexMap: indexMap };
+  }
+
   function parseSlotText(text, blanksArr, cursorRef, blockId, slotKey, unitId) {
-    var src = String(text == null ? '' : text);
+    var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
     var origBlanks = [];
-    var plainParts = [];
+    var rawParts = [];
     var re = /\{\{([^{}]+)\}\}/g;
     var last = 0;
     var pos = 0;
@@ -1316,9 +1460,9 @@
 
     while ((m = re.exec(src)) !== null) {
       if (m.index > last) {
-        var plain = src.slice(last, m.index);
-        plainParts.push(plain);
-        pos += plain.length;
+        var seg = src.slice(last, m.index);
+        rawParts.push(seg);
+        pos += seg.length;
       }
       var inner = m[1];
       var bIdx = cursorRef.idx++;
@@ -1337,16 +1481,30 @@
       };
       origBlanks.push(origObj);
       origBlankMap.set(origObj.id, origObj);
-      plainParts.push(inner);
+      rawParts.push(inner);
       pos += inner.length;
       last = re.lastIndex;
     }
 
     if (last < src.length) {
-      plainParts.push(src.slice(last));
+      rawParts.push(src.slice(last));
     }
 
-    return { plainText: plainParts.join(''), origBlanks: origBlanks };
+    var rawWithBold = rawParts.join('');
+    var boldParsed = parseBoldMarkup(rawWithBold);
+    if (boldParsed.indexMap) {
+      for (var bi = 0; bi < origBlanks.length; bi++) {
+        origBlanks[bi].start = boldParsed.indexMap[origBlanks[bi].start];
+        origBlanks[bi].end = boldParsed.indexMap[origBlanks[bi].end];
+      }
+    }
+
+    return {
+      plainText: boldParsed.plainText,
+      origMarkupText: rawWithBold,
+      boldRanges: boldParsed.boldRanges,
+      origBlanks: origBlanks,
+    };
   }
 
   function getSlotEditedText(slotKey) {
@@ -1361,7 +1519,14 @@
     var meta = slotMap.get(slotKey);
     if (!meta) return;
     var edited = getSlotEditedText(slotKey);
-    meta.plainText = edited !== null ? edited : meta.origPlainText;
+    if (edited !== null) {
+      var parsedEdited = parseBoldMarkup(edited);
+      meta.plainText = parsedEdited.plainText;
+      meta.boldRanges = parsedEdited.boldRanges;
+    } else {
+      meta.plainText = meta.origPlainText;
+      meta.boldRanges = Array.isArray(meta.origBoldRanges) ? meta.origBoldRanges : [];
+    }
   }
 
   function syncBlockRestoredText(blockId) {
@@ -1398,8 +1563,17 @@
 
   function registerSlot(slotMeta) {
     slotMeta.origPlainText = String(slotMeta.plainText || '');
+    slotMeta.origMarkupText = typeof slotMeta.origMarkupText === 'string' ? slotMeta.origMarkupText : slotMeta.origPlainText;
+    slotMeta.origBoldRanges = Array.isArray(slotMeta.boldRanges) ? slotMeta.boldRanges : [];
     var edited = getSlotEditedText(slotMeta.slotKey);
-    slotMeta.plainText = edited !== null ? edited : slotMeta.origPlainText;
+    if (edited !== null) {
+      var parsedEdited = parseBoldMarkup(edited);
+      slotMeta.plainText = parsedEdited.plainText;
+      slotMeta.boldRanges = parsedEdited.boldRanges;
+    } else {
+      slotMeta.plainText = slotMeta.origPlainText;
+      slotMeta.boldRanges = slotMeta.origBoldRanges;
+    }
     slotMap.set(slotMeta.slotKey, slotMeta);
     var uSlots = unitSlotKeysMap.get(slotMeta.unitId);
     if (!uSlots) {
@@ -1421,12 +1595,17 @@
   // These slots support annotations without joining the unit's blank editor.
   function registerAnnotationSlot(blockId, unitId, suffix, text) {
     var key = blockId + ':' + suffix;
-    var orig = String(text || '');
+    var origRaw = String(text || '').replace(/\r\n?/g, '\n');
+    var parsedOrig = parseBoldMarkup(origRaw);
     var edited = getSlotEditedText(key);
+    var parsedEdited = edited !== null ? parseBoldMarkup(edited) : null;
     slotMap.set(key, {
       slotKey: key, blockId: blockId, unitId: unitId,
-      origPlainText: orig,
-      plainText: edited !== null ? edited : orig,
+      origMarkupText: origRaw,
+      origPlainText: parsedOrig.plainText,
+      origBoldRanges: parsedOrig.boldRanges,
+      plainText: parsedEdited ? parsedEdited.plainText : parsedOrig.plainText,
+      boldRanges: parsedEdited ? parsedEdited.boldRanges : parsedOrig.boldRanges,
       origBlanks: [], annotationOnly: true,
     });
     return key;
@@ -1457,6 +1636,8 @@
         unitId: unitId,
         blockOffset: 0,
         plainText: parsedSlot.plainText,
+        origMarkupText: parsedSlot.origMarkupText,
+        boldRanges: parsedSlot.boldRanges,
         origBlanks: parsedSlot.origBlanks,
       });
       var pMeta = slotMap.get(slotKey);
@@ -1481,6 +1662,8 @@
             unitId: unitId,
             blockOffset: blockOffset,
             plainText: parsedCell.plainText,
+            origMarkupText: parsedCell.origMarkupText,
+            boldRanges: parsedCell.boldRanges,
             origBlanks: parsedCell.origBlanks,
           });
           var cMeta = slotMap.get(cellSlotKey);
@@ -1815,8 +1998,8 @@
     return html;
   }
 
-  // Safely slice a single text token against slot-local highlight, flash & inline note marks without overlapping tags
-  function renderTextTokenWithSpans(token, slotKey, spans, anchoredNotes, emittedSet) {
+  // Safely slice a single text token against slot-local highlight, flash, inline note marks & bold ranges without overlapping tags
+  function renderTextTokenWithSpans(token, slotKey, spans, anchoredNotes, emittedSet, boldRanges) {
     var slotStart = token.start;
     var slotEnd = token.end;
     var relevantSpans = [];
@@ -1837,7 +2020,16 @@
         }
       }
     }
-    if (relevantSpans.length === 0 && relevantNotes.length === 0) return esc(token.text);
+    var relevantBold = [];
+    if (boldRanges && boldRanges.length > 0) {
+      for (var b = 0; b < boldRanges.length; b++) {
+        var br = boldRanges[b];
+        if (br.end > slotStart && br.start < slotEnd) {
+          relevantBold.push(br);
+        }
+      }
+    }
+    if (relevantSpans.length === 0 && relevantNotes.length === 0 && relevantBold.length === 0) return esc(token.text);
 
     var pts = [slotStart, slotEnd];
     for (var j = 0; j < relevantSpans.length; j++) {
@@ -1851,6 +2043,12 @@
       var nePos = Math.min(slotEnd, relevantNotes[m].end);
       if (pts.indexOf(ns) === -1) pts.push(ns);
       if (pts.indexOf(nePos) === -1) pts.push(nePos);
+    }
+    for (var bi = 0; bi < relevantBold.length; bi++) {
+      var bs = Math.max(slotStart, relevantBold[bi].start);
+      var be = Math.min(slotEnd, relevantBold[bi].end);
+      if (pts.indexOf(bs) === -1) pts.push(bs);
+      if (pts.indexOf(be) === -1) pts.push(be);
     }
     pts.sort(function (a, b) { return a - b; });
 
@@ -1879,7 +2077,18 @@
         }
       }
 
+      var isBold = false;
+      for (var bj = 0; bj < relevantBold.length; bj++) {
+        if (relevantBold[bj].start <= segS && relevantBold[bj].end >= segE) {
+          isBold = true;
+          break;
+        }
+      }
+
       var inner = esc(slice);
+      if (isBold) {
+        inner = '<strong class="gj-term-bold">' + inner + '</strong>';
+      }
       if (noteMatch) {
         var isFinalSeg = segE === noteMatch.end;
         var nmCls = 'gj-nm' + (isFinalSeg ? '' : ' is-cont') + (hotNoteId && hotNoteId === noteMatch.id ? ' is-hot' : '');
@@ -1949,6 +2158,62 @@
     return '<span class="gj-blank-wrap' + flashCls + '" data-gj-blank-wrap="' + esc(id) + '">' + inner + '</span>';
   }
 
+  function getSlotLineRanges(plainText) {
+    var txt = String(plainText || '');
+    if (txt.indexOf('\n') === -1) return null;
+    var ranges = [];
+    var start = 0;
+    var idx = txt.indexOf('\n', start);
+    while (idx !== -1) {
+      ranges.push({ start: start, end: idx });
+      start = idx + 1;
+      idx = txt.indexOf('\n', start);
+    }
+    ranges.push({ start: start, end: txt.length });
+    return ranges;
+  }
+
+  function renderSlotNormalRangeHtml(plainText, rangeStart, rangeEnd, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges) {
+    var html = '';
+    var pos = rangeStart;
+    for (var i = 0; i < active.length; i++) {
+      var ab = active[i];
+      if (ab.end <= rangeStart || ab.start >= rangeEnd) continue;
+      var abStart = Math.max(rangeStart, ab.start);
+      var abEnd = Math.min(rangeEnd, ab.end);
+      if (abStart > pos) {
+        var gapTok = {
+          type: 'text',
+          text: plainText.slice(pos, abStart),
+          start: pos,
+          end: abStart,
+        };
+        html += renderTextTokenWithSpans(gapTok, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+      }
+      var flashed = false;
+      for (var j = 0; j < spans.length; j++) {
+        if (spans[j].isFlash && spans[j].end > abStart && spans[j].start < abEnd) {
+          flashed = true;
+          break;
+        }
+      }
+      html += renderBlankHtml(ab, flashed);
+      html += emitCapsulesEndingInRange(anchoredNotes, abStart, abEnd, emittedSet);
+      pos = abEnd;
+    }
+    if (pos < rangeEnd) {
+      var tailTok = {
+        type: 'text',
+        text: plainText.slice(pos, rangeEnd),
+        start: pos,
+        end: rangeEnd,
+      };
+      html += renderTextTokenWithSpans(tailTok, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+    }
+    html += emitCapsulesEndingInRange(anchoredNotes, rangeEnd, rangeEnd + 1, emittedSet);
+    return html;
+  }
+
   function renderSlotNormalHtml(slotKey, blockId, groupedNotes) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
@@ -1958,39 +2223,21 @@
     var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
     var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
     var emittedSet = new Set();
+    var boldRanges = meta.boldRanges || [];
+    var lineRanges = getSlotLineRanges(meta.plainText);
     var html = '';
-    var pos = 0;
-    for (var i = 0; i < active.length; i++) {
-      var ab = active[i];
-      if (ab.start > pos) {
-        var gapTok = {
-          type: 'text',
-          text: meta.plainText.slice(pos, ab.start),
-          start: pos,
-          end: ab.start,
-        };
-        html += renderTextTokenWithSpans(gapTok, slotKey, spans, anchoredNotes, emittedSet);
+
+    if (lineRanges) {
+      for (var li = 0; li < lineRanges.length; li++) {
+        var lr = lineRanges[li];
+        var lineInner = renderSlotNormalRangeHtml(meta.plainText, lr.start, lr.end, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+        var lineCls = 'gj-para-line' + (lr.end === lr.start ? ' is-empty' : '');
+        html += '<span class="' + lineCls + '"' + (li > 0 ? ' data-gj-nl-before="1"' : '') + '>' + lineInner + '</span>';
       }
-      var flashed = false;
-      for (var j = 0; j < spans.length; j++) {
-        if (spans[j].isFlash && spans[j].end > ab.start && spans[j].start < ab.end) {
-          flashed = true;
-          break;
-        }
-      }
-      html += renderBlankHtml(ab, flashed);
-      html += emitCapsulesEndingInRange(anchoredNotes, ab.start, ab.end, emittedSet);
-      pos = ab.end;
+    } else {
+      html = renderSlotNormalRangeHtml(meta.plainText, 0, meta.plainText.length, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
     }
-    if (pos < meta.plainText.length) {
-      var tailTok = {
-        type: 'text',
-        text: meta.plainText.slice(pos),
-        start: pos,
-        end: meta.plainText.length,
-      };
-      html += renderTextTokenWithSpans(tailTok, slotKey, spans, anchoredNotes, emittedSet);
-    }
+
     for (var k = 0; k < anchoredNotes.length; k++) {
       if (!emittedSet.has(anchoredNotes[k].id)) {
         emittedSet.add(anchoredNotes[k].id);
@@ -2003,6 +2250,49 @@
     return html;
   }
 
+  function renderSlotEditRangeHtml(plainText, rangeStart, rangeEnd, chips, slotKey, anchoredNotes, emittedSet, boldRanges) {
+    var inner = '';
+    var pos = rangeStart;
+    for (var j = 0; j < chips.length; j++) {
+      var ch = chips[j];
+      if (ch.end <= rangeStart || ch.start >= rangeEnd) continue;
+      var chStart = Math.max(rangeStart, ch.start);
+      var chEnd = Math.min(rangeEnd, ch.end);
+      if (chStart > pos) {
+        var editGapTok = {
+          type: 'text',
+          text: plainText.slice(pos, chStart),
+          start: pos,
+          end: chStart,
+        };
+        inner += renderTextTokenWithSpans(editGapTok, slotKey, [], anchoredNotes, emittedSet, boldRanges);
+      }
+      if (ch.kind === 'orig') {
+        inner += '<span class="gj-be-chip is-orig"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>';
+      } else if (ch.kind === 'custom') {
+        inner += '<span class="gj-be-chip is-custom"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" data-gj-ignore-offset="1" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>';
+      } else {
+        inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
+          '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
+      }
+      inner += emitCapsulesEndingInRange(anchoredNotes, chStart, chEnd, emittedSet);
+      pos = chEnd;
+    }
+    if (pos < rangeEnd) {
+      var editTailTok = {
+        type: 'text',
+        text: plainText.slice(pos, rangeEnd),
+        start: pos,
+        end: rangeEnd,
+      };
+      inner += renderTextTokenWithSpans(editTailTok, slotKey, [], anchoredNotes, emittedSet, boldRanges);
+    }
+    inner += emitCapsulesEndingInRange(anchoredNotes, rangeEnd, rangeEnd + 1, emittedSet);
+    return inner;
+  }
+
   function renderSlotEditHtml(slotKey, groupedNotes) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
@@ -2011,6 +2301,7 @@
     var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
     var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
     var emittedSet = new Set();
+    var boldRanges = meta.boldRanges || [];
     var chips = active.map(function (ab) {
       return {
         kind: ab.isCustom ? 'custom' : 'orig',
@@ -2031,41 +2322,19 @@
     }
     chips.sort(function (a, b) { return a.start - b.start; });
 
+    var lineRanges = getSlotLineRanges(meta.plainText);
     var inner = '';
-    var pos = 0;
-    for (var j = 0; j < chips.length; j++) {
-      var ch = chips[j];
-      if (ch.start > pos) {
-        var editGapTok = {
-          type: 'text',
-          text: meta.plainText.slice(pos, ch.start),
-          start: pos,
-          end: ch.start,
-        };
-        inner += renderTextTokenWithSpans(editGapTok, slotKey, [], anchoredNotes, emittedSet);
+    if (lineRanges) {
+      for (var li = 0; li < lineRanges.length; li++) {
+        var lr = lineRanges[li];
+        var editLineHtml = renderSlotEditRangeHtml(meta.plainText, lr.start, lr.end, chips, slotKey, anchoredNotes, emittedSet, boldRanges);
+        var lineCls = 'gj-para-line' + (lr.end === lr.start ? ' is-empty' : '');
+        inner += '<span class="' + lineCls + '"' + (li > 0 ? ' data-gj-nl-before="1"' : '') + '>' + editLineHtml + '</span>';
       }
-      if (ch.kind === 'orig') {
-        inner += '<span class="gj-be-chip is-orig"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>';
-      } else if (ch.kind === 'custom') {
-        inner += '<span class="gj-be-chip is-custom"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" data-gj-ignore-offset="1" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>';
-      } else {
-        inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
-      }
-      inner += emitCapsulesEndingInRange(anchoredNotes, ch.start, ch.end, emittedSet);
-      pos = ch.end;
+    } else {
+      inner = renderSlotEditRangeHtml(meta.plainText, 0, meta.plainText.length, chips, slotKey, anchoredNotes, emittedSet, boldRanges);
     }
-    if (pos < meta.plainText.length) {
-      var editTailTok = {
-        type: 'text',
-        text: meta.plainText.slice(pos),
-        start: pos,
-        end: meta.plainText.length,
-      };
-      inner += renderTextTokenWithSpans(editTailTok, slotKey, [], anchoredNotes, emittedSet);
-    }
+
     for (var k = 0; k < anchoredNotes.length; k++) {
       if (!emittedSet.has(anchoredNotes[k].id)) {
         emittedSet.add(anchoredNotes[k].id);
@@ -2105,7 +2374,10 @@
 
   function renderSlotTextEditorHtml(slotKey, compact, rows) {
     var meta = slotMap.get(slotKey);
-    var curVal = meta ? (meta.plainText || '') : '';
+    var edited = getSlotEditedText(slotKey);
+    var curVal = edited !== null
+      ? edited
+      : (meta ? (typeof meta.origMarkupText === 'string' ? meta.origMarkupText : (meta.plainText || '')) : '');
     return (
       '<div class="gj-text-editor' + (compact ? ' is-compact' : '') + '" data-gj-text-editor="' + esc(slotKey) + '" data-gj-ignore-offset="1">' +
         '<textarea class="gj-text-editor-input" rows="' + (rows || (compact ? 2 : 3)) + '" maxlength="8000" data-gj-text-editor-input="' + esc(slotKey) + '" placeholder="编辑文字（已还原全部挖空词，保存后可继续划词设挖空）...">' + esc(curVal) + '</textarea>' +
@@ -3150,7 +3422,9 @@
   var SEARCH_MAX_DISPLAY = 50;
 
   function stripBlanksSyntax(raw) {
-    return String(raw == null ? '' : raw).replace(/\{\{([^{}]+)\}\}/g, '$1');
+    return String(raw == null ? '' : raw)
+      .replace(/\{\{([^{}]+)\}\}/g, '$1')
+      .replace(/\*\*((?:(?!\*\*)[^\r\n])+?)\*\*/g, '$1');
   }
 
   function normBasicRaw(s) {
@@ -4459,6 +4733,7 @@
 
     if (target) {
       closeAllPopovers();
+      if (drawMode) setDrawMode(false, { silent: true });
       if (activeView === 'quiz') {
         activeView = 'unit';
         state.ui.view = 'unit';
@@ -4483,6 +4758,619 @@
         updateGlobalStats();
       }
     }
+  }
+
+  // ===== Per-Unit Freehand Drawing Brush & Eraser Engine =====
+  function round4(n) {
+    return Math.round(n * 10000) / 10000;
+  }
+
+  function r1(n) {
+    return Math.round(n * 10) / 10;
+  }
+
+  function clamp01(n) {
+    return n < 0 ? 0 : (n > 1 ? 1 : n);
+  }
+
+  function getActiveDrawStyle() {
+    var preset = DRAW_COLORS[drawColorId] || DRAW_COLORS.red;
+    var wPreset = DRAW_WIDTHS[drawWidthId] || DRAW_WIDTHS.medium;
+    return {
+      color: preset.color,
+      width: preset.highlighter ? wPreset.highlighter : wPreset.normal,
+      alpha: preset.alpha,
+      highlighter: !!preset.highlighter,
+    };
+  }
+
+  function pointToSegDistSq(px, py, ax, ay, bx, by) {
+    var dx = bx - ax;
+    var dy = by - ay;
+    var lenSq = dx * dx + dy * dy;
+    if (lenSq <= 1e-6) {
+      var ex = px - ax;
+      var ey = py - ay;
+      return ex * ex + ey * ey;
+    }
+    var t = ((px - ax) * dx + (py - ay) * dy) / lenSq;
+    if (t < 0) t = 0;
+    else if (t > 1) t = 1;
+    var projX = ax + t * dx;
+    var projY = ay + t * dy;
+    var ddx = px - projX;
+    var ddy = py - projY;
+    return ddx * ddx + ddy * ddy;
+  }
+
+  function segmentsIntersect(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y) {
+    function orient(px, py, qx, qy, rx, ry) {
+      return (qx - px) * (ry - py) - (qy - py) * (rx - px);
+    }
+    var o1 = orient(a1x, a1y, a2x, a2y, b1x, b1y);
+    var o2 = orient(a1x, a1y, a2x, a2y, b2x, b2y);
+    var o3 = orient(b1x, b1y, b2x, b2y, a1x, a1y);
+    var o4 = orient(b1x, b1y, b2x, b2y, a2x, a2y);
+    return ((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0));
+  }
+
+  function segToSegDistSq(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y) {
+    if (segmentsIntersect(a1x, a1y, a2x, a2y, b1x, b1y, b2x, b2y)) return 0;
+    var d1 = pointToSegDistSq(a1x, a1y, b1x, b1y, b2x, b2y);
+    var d2 = pointToSegDistSq(a2x, a2y, b1x, b1y, b2x, b2y);
+    var d3 = pointToSegDistSq(b1x, b1y, a1x, a1y, a2x, a2y);
+    var d4 = pointToSegDistSq(b2x, b2y, a1x, a1y, a2x, a2y);
+    return Math.min(d1, d2, d3, d4);
+  }
+
+  function simplifyPointsPx(pts, epsilon) {
+    if (!Array.isArray(pts) || pts.length <= 2) return pts ? pts.slice() : [];
+    var epsSq = epsilon * epsilon;
+    function rdp(list, startIdx, endIdx, out) {
+      var maxDistSq = -1;
+      var maxIdx = -1;
+      var ax = list[startIdx][0];
+      var ay = list[startIdx][1];
+      var bx = list[endIdx][0];
+      var by = list[endIdx][1];
+      for (var i = startIdx + 1; i < endIdx; i++) {
+        var dSq = pointToSegDistSq(list[i][0], list[i][1], ax, ay, bx, by);
+        if (dSq > maxDistSq) {
+          maxDistSq = dSq;
+          maxIdx = i;
+        }
+      }
+      if (maxDistSq > epsSq && maxIdx !== -1) {
+        rdp(list, startIdx, maxIdx, out);
+        rdp(list, maxIdx, endIdx, out);
+      } else {
+        out.push(list[endIdx]);
+      }
+    }
+    var simplified = [pts[0]];
+    rdp(pts, 0, pts.length - 1, simplified);
+    if (simplified.length > 500) {
+      var resampled = [];
+      var step = (simplified.length - 1) / 499;
+      for (var k = 0; k < 499; k++) resampled.push(simplified[Math.round(k * step)]);
+      resampled.push(simplified[simplified.length - 1]);
+      return resampled;
+    }
+    return simplified;
+  }
+
+  function buildSmoothSvgPath(normPts, w, h) {
+    if (!Array.isArray(normPts) || normPts.length === 0) return '';
+    var len = normPts.length;
+    var p0x = normPts[0][0] * w;
+    var p0y = normPts[0][1] * h;
+    if (len === 1) {
+      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(p0x + 0.1) + ' ' + r1(p0y);
+    }
+    if (len === 2) {
+      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(normPts[1][0] * w) + ' ' + r1(normPts[1][1] * h);
+    }
+    var parts = ['M' + r1(p0x) + ' ' + r1(p0y)];
+    for (var i = 1; i < len - 1; i++) {
+      var cx = normPts[i][0] * w;
+      var cy = normPts[i][1] * h;
+      var nx = normPts[i + 1][0] * w;
+      var ny = normPts[i + 1][1] * h;
+      var mx = (cx + nx) * 0.5;
+      var my = (cy + ny) * 0.5;
+      parts.push('Q' + r1(cx) + ' ' + r1(cy) + ' ' + r1(mx) + ' ' + r1(my));
+    }
+    var last = normPts[len - 1];
+    parts.push('L' + r1(last[0] * w) + ' ' + r1(last[1] * h));
+    return parts.join(' ');
+  }
+
+  function strokeHitsEraser(stroke, ax, ay, bx, by, w, h) {
+    if (!stroke || !Array.isArray(stroke.pts) || stroke.pts.length === 0) return false;
+    var hitRadius = Math.max(12, (Number(stroke.width) || 3.5) * 0.5 + 8);
+    var rSq = hitRadius * hitRadius;
+    var pts = stroke.pts;
+    if (pts.length === 1) {
+      return pointToSegDistSq(pts[0][0] * w, pts[0][1] * h, ax, ay, bx, by) <= rSq;
+    }
+    for (var i = 0; i < pts.length - 1; i++) {
+      var p0x = pts[i][0] * w;
+      var p0y = pts[i][1] * h;
+      var p1x = pts[i + 1][0] * w;
+      var p1y = pts[i + 1][1] * h;
+      if (segToSegDistSq(p0x, p0y, p1x, p1y, ax, ay, bx, by) <= rSq) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  function getLayerDimensions(svgEl) {
+    var rect = svgEl && svgEl.getBoundingClientRect ? svgEl.getBoundingClientRect() : null;
+    var parent = svgEl ? svgEl.parentElement : null;
+    var w = (rect && rect.width > 0) ? rect.width : (parent && parent.clientWidth > 0 ? parent.clientWidth : 800);
+    var h = (rect && rect.height > 0) ? rect.height : (parent && parent.clientHeight > 0 ? parent.clientHeight : 600);
+    return { w: Math.max(1, w), h: Math.max(1, h), left: rect ? rect.left : 0, top: rect ? rect.top : 0 };
+  }
+
+  function createStrokePathEl(stroke, w, h) {
+    var path = document.createElementNS(SVG_NS, 'path');
+    var alpha = typeof stroke.alpha === 'number' ? stroke.alpha : 1;
+    path.setAttribute('class', 'gj-draw-path' + (alpha < 0.99 ? ' is-hl-stroke' : ''));
+    path.setAttribute('data-gj-stroke-id', stroke.id);
+    path.setAttribute('d', buildSmoothSvgPath(stroke.pts, w, h));
+    path.setAttribute('stroke', stroke.color || '#C24D3C');
+    path.setAttribute('stroke-width', String(stroke.width || 3.5));
+    path.setAttribute('stroke-opacity', String(alpha));
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    return path;
+  }
+
+  function renderUnitDrawLayer(unitId, svgEl) {
+    var targetSvg = svgEl || (contentRoot ? contentRoot.querySelector('.gj-draw-layer[data-gj-draw-unit="' + cssEsc(unitId) + '"]') : null);
+    if (!targetSvg) return;
+    var dims = getLayerDimensions(targetSvg);
+    targetSvg.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
+    while (targetSvg.firstChild) targetSvg.removeChild(targetSvg.firstChild);
+    var strokes = (state && state.drawings && Array.isArray(state.drawings[unitId])) ? state.drawings[unitId] : [];
+    for (var i = 0; i < strokes.length; i++) {
+      targetSvg.appendChild(createStrokePathEl(strokes[i], dims.w, dims.h));
+    }
+  }
+
+  function ensureDrawResizeObserver() {
+    if (drawResizeObserver || typeof ResizeObserver === 'undefined') return drawResizeObserver;
+    drawResizeObserver = new ResizeObserver(function (entries) {
+      for (var i = 0; i < entries.length; i++) {
+        var bodyEl = entries[i].target;
+        var svgEl = bodyEl ? bodyEl.querySelector('.gj-draw-layer[data-gj-draw-unit]') : null;
+        if (svgEl && svgEl.dataset && svgEl.dataset.gjDrawUnit) {
+          if (drawSession && drawSession.svgEl === svgEl) continue;
+          renderUnitDrawLayer(svgEl.dataset.gjDrawUnit, svgEl);
+        }
+      }
+    });
+    return drawResizeObserver;
+  }
+
+  function syncAllDrawLayers() {
+    if (drawResizeObserver) {
+      drawObservedBodies.forEach(function (el) {
+        try { drawResizeObserver.unobserve(el); } catch (e) {}
+      });
+      drawObservedBodies.clear();
+    }
+    if (!contentRoot) return;
+    var layers = contentRoot.querySelectorAll('.gj-draw-layer[data-gj-draw-unit]');
+    var obs = layers.length > 0 ? ensureDrawResizeObserver() : null;
+    for (var i = 0; i < layers.length; i++) {
+      var svgEl = layers[i];
+      var uid = svgEl.dataset.gjDrawUnit;
+      if (!uid) continue;
+      renderUnitDrawLayer(uid, svgEl);
+      if (obs && svgEl.parentElement) {
+        try {
+          obs.observe(svgEl.parentElement);
+          drawObservedBodies.add(svgEl.parentElement);
+        } catch (e) {}
+      }
+    }
+    updateDrawToolbarUI();
+  }
+
+  function hasUnitDrawings(uid) {
+    return !!(uid && state && state.drawings && Array.isArray(state.drawings[uid]) && state.drawings[uid].length > 0);
+  }
+
+  function resolveTargetDrawUnitId() {
+    if (lastDrawnUnitId && openUnits.has(lastDrawnUnitId) && hasUnitDrawings(lastDrawnUnitId)) {
+      return lastDrawnUnitId;
+    }
+    if (contentRoot) {
+      var layers = contentRoot.querySelectorAll('.gj-draw-layer[data-gj-draw-unit]');
+      var bestUid = '';
+      var bestDist = Infinity;
+      var midY = (window.innerHeight || 800) * 0.4;
+      for (var i = 0; i < layers.length; i++) {
+        var uid = layers[i].dataset.gjDrawUnit;
+        if (!uid || !hasUnitDrawings(uid)) continue;
+        var rect = layers[i].getBoundingClientRect ? layers[i].getBoundingClientRect() : null;
+        var dist = rect ? Math.abs((rect.top + rect.bottom) * 0.5 - midY) : i;
+        if (dist < bestDist) {
+          bestDist = dist;
+          bestUid = uid;
+        }
+      }
+      if (bestUid) return bestUid;
+    }
+    if (lastDrawnUnitId && openUnits.has(lastDrawnUnitId)) return lastDrawnUnitId;
+    var firstOpen = openUnits.values().next();
+    return firstOpen.done ? '' : firstOpen.value;
+  }
+
+  function disarmDrawClearConfirm() {
+    drawClearConfirmArmed = false;
+    clearTimeout(drawClearConfirmTimer);
+    drawClearConfirmTimer = null;
+    if (drawClearUnitBtn) {
+      drawClearUnitBtn.classList.remove('is-confirming');
+      drawClearUnitBtn.textContent = '清空本单元';
+    }
+  }
+
+  function pushDrawUndo(action) {
+    drawUndoStack.push(action);
+    if (drawUndoStack.length > 80) drawUndoStack.shift();
+  }
+
+  function updateDrawToolbarUI() {
+    if (drawToggleBtn) {
+      drawToggleBtn.classList.toggle('is-active', drawMode);
+      drawToggleBtn.setAttribute('aria-pressed', drawMode ? 'true' : 'false');
+      drawToggleBtn.title = drawMode
+        ? '退出画笔模式，恢复正常阅读与填词'
+        : '开启画笔涂鸦与橡皮擦，在讲义上圈画重点';
+    }
+    if (drawToolbarEl) {
+      drawToolbarEl.hidden = !drawMode;
+    }
+    if (document.body) {
+      document.body.classList.toggle('gj-draw-active', drawMode);
+      document.body.classList.toggle('gj-draw-tool-pen', drawMode && drawTool === 'pen');
+      document.body.classList.toggle('gj-draw-tool-eraser', drawMode && drawTool === 'eraser');
+    }
+    if (drawToolbarEl) {
+      var toolBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-tool]');
+      for (var i = 0; i < toolBtns.length; i++) {
+        var tActive = toolBtns[i].dataset.gjDrawTool === drawTool;
+        toolBtns[i].classList.toggle('is-active', tActive);
+        toolBtns[i].setAttribute('aria-pressed', tActive ? 'true' : 'false');
+      }
+      var colorBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-color]');
+      for (var j = 0; j < colorBtns.length; j++) {
+        var cActive = colorBtns[j].dataset.gjDrawColor === drawColorId;
+        colorBtns[j].classList.toggle('is-active', cActive);
+        colorBtns[j].setAttribute('aria-pressed', cActive ? 'true' : 'false');
+      }
+      var widthBtns = drawToolbarEl.querySelectorAll('[data-gj-draw-width]');
+      for (var k = 0; k < widthBtns.length; k++) {
+        var wActive = widthBtns[k].dataset.gjDrawWidth === drawWidthId;
+        widthBtns[k].classList.toggle('is-active', wActive);
+        widthBtns[k].setAttribute('aria-pressed', wActive ? 'true' : 'false');
+      }
+    }
+    var targetUid = resolveTargetDrawUnitId();
+    var targetHasStrokes = hasUnitDrawings(targetUid);
+    if (drawUndoBtn) {
+      drawUndoBtn.disabled = drawUndoStack.length === 0 && !targetHasStrokes;
+    }
+    if (drawClearUnitBtn) {
+      drawClearUnitBtn.disabled = !targetHasStrokes;
+      if (!targetHasStrokes && drawClearConfirmArmed) disarmDrawClearConfirm();
+    }
+  }
+
+  function cancelActiveDrawSession() {
+    if (!drawSession) return;
+    var s = drawSession;
+    drawSession = null;
+    if (s.svgEl) {
+      s.svgEl.removeEventListener('pointermove', onDrawPointerMove);
+      s.svgEl.removeEventListener('pointerup', onDrawPointerUp);
+      s.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
+      if (s.pointerId != null && s.svgEl.releasePointerCapture) {
+        try { s.svgEl.releasePointerCapture(s.pointerId); } catch (e) {}
+      }
+    }
+    if (s.pathEl && s.pathEl.parentNode) s.pathEl.parentNode.removeChild(s.pathEl);
+  }
+
+  function setDrawMode(nextOn, opts) {
+    var target = !!nextOn;
+    var silent = !!(opts && opts.silent);
+    var switchedFromQuiz = false;
+    var exitedGlobalEdit = false;
+
+    if (target) {
+      closeSearchDropdown();
+      closeAllPopovers();
+      if (globalEditMode) {
+        setGlobalEditMode(false, { silent: true });
+        exitedGlobalEdit = true;
+      }
+      if (activeView === 'quiz') {
+        activeView = 'unit';
+        state.ui.view = 'unit';
+        saveState(true);
+        switchedFromQuiz = true;
+      }
+      drawMode = true;
+    } else {
+      cancelActiveDrawSession();
+      disarmDrawClearConfirm();
+      drawMode = false;
+    }
+
+    updateDrawToolbarUI();
+    if (!silent) {
+      if (switchedFromQuiz) {
+        renderMain();
+      } else if (exitedGlobalEdit && activeSectionData && activeView === 'unit') {
+        renderUnitView();
+        updateSectionBar();
+        updateGlobalStats();
+      } else if (target) {
+        syncAllDrawLayers();
+      }
+    }
+  }
+
+  function eraseAtSegment(sess, ax, ay, bx, by) {
+    var uid = sess.unitId;
+    var list = (state.drawings && Array.isArray(state.drawings[uid])) ? state.drawings[uid] : null;
+    if (!list || list.length === 0) return;
+    for (var i = list.length - 1; i >= 0; i--) {
+      if (strokeHitsEraser(list[i], ax, ay, bx, by, sess.w, sess.h)) {
+        var removed = list.splice(i, 1)[0];
+        sess.erasedEntries.push({ index: i, stroke: removed });
+        var pEl = sess.svgEl.querySelector('[data-gj-stroke-id="' + cssEsc(removed.id) + '"]');
+        if (pEl && pEl.parentNode) pEl.parentNode.removeChild(pEl);
+      }
+    }
+  }
+
+  function getLocalDrawCoords(e, sess) {
+    var rect = sess.svgEl && sess.svgEl.getBoundingClientRect ? sess.svgEl.getBoundingClientRect() : null;
+    var left = rect ? rect.left : sess.left;
+    var top = rect ? rect.top : sess.top;
+    var px = Math.max(0, Math.min(sess.w, (e.clientX || 0) - left));
+    var py = Math.max(0, Math.min(sess.h, (e.clientY || 0) - top));
+    return [px, py];
+  }
+
+  function onDrawPointerDown(e) {
+    if (!drawMode) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    var svgEl = e.target && e.target.closest ? e.target.closest('.gj-draw-layer[data-gj-draw-unit]') : null;
+    if (!svgEl) return;
+    var unitId = svgEl.dataset.gjDrawUnit;
+    if (!unitId) return;
+
+    e.preventDefault();
+    disarmDrawClearConfirm();
+    cancelActiveDrawSession();
+
+    var dims = getLayerDimensions(svgEl);
+    svgEl.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
+    var px = Math.max(0, Math.min(dims.w, (e.clientX || 0) - dims.left));
+    var py = Math.max(0, Math.min(dims.h, (e.clientY || 0) - dims.top));
+    var pointerId = typeof e.pointerId === 'number' ? e.pointerId : null;
+
+    if (pointerId != null && svgEl.setPointerCapture) {
+      try { svgEl.setPointerCapture(pointerId); } catch (err) {}
+    }
+
+    if (drawTool === 'eraser') {
+      drawSession = {
+        mode: 'eraser',
+        pointerId: pointerId,
+        unitId: unitId,
+        svgEl: svgEl,
+        w: dims.w,
+        h: dims.h,
+        left: dims.left,
+        top: dims.top,
+        lastPx: [px, py],
+        erasedEntries: [],
+      };
+      eraseAtSegment(drawSession, px, py, px, py);
+    } else {
+      var style = getActiveDrawStyle();
+      var nx = round4(clamp01(px / dims.w));
+      var ny = round4(clamp01(py / dims.h));
+      var stroke = {
+        id: 'gj-d-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        color: style.color,
+        width: style.width,
+        alpha: style.alpha,
+        pts: [[nx, ny]],
+        t: Date.now(),
+      };
+      var pathEl = createStrokePathEl(stroke, dims.w, dims.h);
+      svgEl.appendChild(pathEl);
+      drawSession = {
+        mode: 'pen',
+        pointerId: pointerId,
+        unitId: unitId,
+        svgEl: svgEl,
+        w: dims.w,
+        h: dims.h,
+        left: dims.left,
+        top: dims.top,
+        stroke: stroke,
+        rawPxPts: [[px, py]],
+        pathEl: pathEl,
+      };
+    }
+
+    svgEl.addEventListener('pointermove', onDrawPointerMove);
+    svgEl.addEventListener('pointerup', onDrawPointerUp);
+    svgEl.addEventListener('pointercancel', onDrawPointerUp);
+  }
+
+  function onDrawPointerMove(e) {
+    if (!drawSession) return;
+    if (e.currentTarget === window && drawSession.svgEl && e.target && drawSession.svgEl.contains(e.target)) return;
+    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
+    e.preventDefault();
+    var pt = getLocalDrawCoords(e, drawSession);
+    var px = pt[0];
+    var py = pt[1];
+
+    if (drawSession.mode === 'eraser') {
+      eraseAtSegment(drawSession, drawSession.lastPx[0], drawSession.lastPx[1], px, py);
+      drawSession.lastPx = [px, py];
+      return;
+    }
+
+    var rawPts = drawSession.rawPxPts;
+    var prev = rawPts[rawPts.length - 1];
+    var dx = px - prev[0];
+    var dy = py - prev[1];
+    if (dx * dx + dy * dy < 3.24) return; // < 1.8px jitter filter
+    rawPts.push([px, py]);
+    drawSession.stroke.pts.push([
+      round4(clamp01(px / drawSession.w)),
+      round4(clamp01(py / drawSession.h)),
+    ]);
+    if (drawSession.pathEl) {
+      drawSession.pathEl.setAttribute('d', buildSmoothSvgPath(drawSession.stroke.pts, drawSession.w, drawSession.h));
+    }
+  }
+
+  function onDrawPointerUp(e) {
+    if (!drawSession) return;
+    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
+    var sess = drawSession;
+    drawSession = null;
+
+    if (sess.svgEl) {
+      sess.svgEl.removeEventListener('pointermove', onDrawPointerMove);
+      sess.svgEl.removeEventListener('pointerup', onDrawPointerUp);
+      sess.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
+      if (sess.pointerId != null && sess.svgEl.releasePointerCapture) {
+        try { sess.svgEl.releasePointerCapture(sess.pointerId); } catch (err) {}
+      }
+    }
+
+    if (sess.mode === 'eraser') {
+      if (sess.erasedEntries.length > 0) {
+        if (state.drawings && Array.isArray(state.drawings[sess.unitId]) && state.drawings[sess.unitId].length === 0) {
+          delete state.drawings[sess.unitId];
+        }
+        pushDrawUndo({ type: 'erase', unitId: sess.unitId, entries: sess.erasedEntries });
+        lastDrawnUnitId = sess.unitId;
+        saveState();
+        updateDrawToolbarUI();
+      }
+      return;
+    }
+
+    var simplifiedPx = simplifyPointsPx(sess.rawPxPts, 1.5);
+    var normPts = simplifiedPx.map(function (p) {
+      return [round4(clamp01(p[0] / sess.w)), round4(clamp01(p[1] / sess.h))];
+    });
+    if (normPts.length === 0) {
+      if (sess.pathEl && sess.pathEl.parentNode) sess.pathEl.parentNode.removeChild(sess.pathEl);
+      return;
+    }
+    sess.stroke.pts = normPts;
+    if (!state.drawings || typeof state.drawings !== 'object') state.drawings = {};
+    if (!Array.isArray(state.drawings[sess.unitId])) state.drawings[sess.unitId] = [];
+    if (state.drawings[sess.unitId].length >= 400) {
+      state.drawings[sess.unitId].shift();
+    }
+    state.drawings[sess.unitId].push(sess.stroke);
+    pushDrawUndo({ type: 'add', unitId: sess.unitId, stroke: sess.stroke });
+    lastDrawnUnitId = sess.unitId;
+    renderUnitDrawLayer(sess.unitId, sess.svgEl);
+    saveState();
+    updateDrawToolbarUI();
+  }
+
+  function undoDrawAction() {
+    disarmDrawClearConfirm();
+    if (!state.drawings || typeof state.drawings !== 'object') state.drawings = {};
+
+    if (drawUndoStack.length > 0) {
+      var act = drawUndoStack.pop();
+      var uid = act.unitId;
+      if (act.type === 'add') {
+        var listA = Array.isArray(state.drawings[uid]) ? state.drawings[uid] : [];
+        var idx = -1;
+        for (var i = listA.length - 1; i >= 0; i--) {
+          if (listA[i].id === act.stroke.id) { idx = i; break; }
+        }
+        if (idx !== -1) listA.splice(idx, 1);
+        if (listA.length === 0) delete state.drawings[uid];
+        else state.drawings[uid] = listA;
+      } else if (act.type === 'erase') {
+        var listE = Array.isArray(state.drawings[uid]) ? state.drawings[uid].slice() : [];
+        var entries = (act.entries || []).slice().sort(function (a, b) { return a.index - b.index; });
+        for (var j = 0; j < entries.length; j++) {
+          var insIdx = Math.max(0, Math.min(listE.length, entries[j].index));
+          listE.splice(insIdx, 0, entries[j].stroke);
+        }
+        if (listE.length > 0) state.drawings[uid] = listE;
+      } else if (act.type === 'clear') {
+        if (Array.isArray(act.strokes) && act.strokes.length > 0) {
+          state.drawings[uid] = act.strokes.slice();
+        }
+      }
+      renderUnitDrawLayer(uid);
+      saveState();
+      updateDrawToolbarUI();
+      return;
+    }
+
+    var fallbackUid = resolveTargetDrawUnitId();
+    if (fallbackUid && hasUnitDrawings(fallbackUid)) {
+      state.drawings[fallbackUid].pop();
+      if (state.drawings[fallbackUid].length === 0) delete state.drawings[fallbackUid];
+      renderUnitDrawLayer(fallbackUid);
+      saveState();
+      updateDrawToolbarUI();
+    }
+  }
+
+  function clearCurrentUnitDrawings() {
+    var uid = resolveTargetDrawUnitId();
+    if (!uid || !hasUnitDrawings(uid)) {
+      disarmDrawClearConfirm();
+      showToast('当前单元暂无涂鸦');
+      return;
+    }
+    if (!drawClearConfirmArmed) {
+      drawClearConfirmArmed = true;
+      if (drawClearUnitBtn) {
+        drawClearUnitBtn.classList.add('is-confirming');
+        drawClearUnitBtn.textContent = '确认清空？';
+      }
+      clearTimeout(drawClearConfirmTimer);
+      drawClearConfirmTimer = setTimeout(disarmDrawClearConfirm, 4000);
+      showToast('再次点击确认清空本单元涂鸦（Ctrl+Z 可撤销）', 2600);
+      return;
+    }
+    disarmDrawClearConfirm();
+    var oldStrokes = state.drawings[uid].slice();
+    delete state.drawings[uid];
+    pushDrawUndo({ type: 'clear', unitId: uid, strokes: oldStrokes });
+    renderUnitDrawLayer(uid);
+    saveState();
+    updateDrawToolbarUI();
+    showToast('已清空本单元涂鸦（Ctrl+Z 可撤销）');
   }
 
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
@@ -4605,7 +5493,9 @@
             '<span class="gj-unit-chevron" aria-hidden="true">▼</span>' +
           '</div>' +
         '</button>' +
-        '<div class="gj-unit-body">' + bodyHtml + '</div>' +
+        '<div class="gj-unit-body" data-gj-unit-body="' + esc(u.id) + '">' + bodyHtml +
+          (isOpen ? '<svg class="gj-draw-layer" data-gj-draw-unit="' + esc(u.id) + '" aria-hidden="true"></svg>' : '') +
+        '</div>' +
       '</section>'
     );
   }
@@ -4651,18 +5541,20 @@
               '<span class="gj-unit-chevron" aria-hidden="true">▼</span>' +
             '</div>' +
           '</button>' +
-          '<div class="gj-unit-body">' +
+          '<div class="gj-unit-body" data-gj-unit-body="' + orphanId + '">' +
             (isOrphanOpen
               ? '<section class="gj-sub gj-sub-mcq">' +
                   '<div class="gj-sub-head"><div class="gj-sub-title"><span class="gj-sub-dot"></span><span>讲义未单独分节的专项真题（' + orphans.length + ' 题）</span></div></div>' +
                   orphans.map(renderMcqCardHtml).join('') +
-                '</section>'
+                '</section>' +
+                '<svg class="gj-draw-layer" data-gj-draw-unit="' + orphanId + '" aria-hidden="true"></svg>'
               : '') +
           '</div>' +
         '</section>';
     }
 
     contentRoot.innerHTML = html;
+    syncAllDrawLayers();
   }
 
   function renderQuizView() {
@@ -5254,6 +6146,9 @@
         return;
       }
       if (node.nodeType === 1) {
+        if (node !== root && node.getAttribute && node.getAttribute('data-gj-nl-before') === '1') {
+          count += 1;
+        }
         var children = node.childNodes || [];
         for (var i = 0; i < children.length; i++) {
           if (node === targetContainer && i === targetOffset) {
@@ -5306,6 +6201,9 @@
         return;
       }
       if (node.nodeType === 1) {
+        if (node !== slotEl && node.getAttribute && node.getAttribute('data-gj-nl-before') === '1') {
+          count += 1;
+        }
         var children = node.childNodes || [];
         for (var i = 0; i < children.length; i++) {
           if (node === targetContainer && i === targetOffset) {
@@ -5333,6 +6231,12 @@
           var ignored = frag.querySelectorAll('[data-gj-ignore-offset="1"], .gj-nt, .gj-nt-more, .gj-blank-peek, .gj-blank-ans-pill, .gj-d-check');
           for (var i = 0; i < ignored.length; i++) {
             if (ignored[i].parentNode) ignored[i].parentNode.removeChild(ignored[i]);
+          }
+          var nlNodes = frag.querySelectorAll('[data-gj-nl-before="1"]');
+          for (var n = 0; n < nlNodes.length; n++) {
+            if (nlNodes[n].previousSibling && nlNodes[n].parentNode) {
+              nlNodes[n].parentNode.insertBefore(document.createTextNode('\n'), nlNodes[n]);
+            }
           }
         }
         if (frag && typeof frag.textContent === 'string') return frag.textContent;
@@ -5553,6 +6457,7 @@
   }
 
   function handleContentSelection() {
+    if (drawMode) return;
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     var selectedStr = sel.toString().trim();
@@ -5810,6 +6715,62 @@
     });
   }
 
+  if (drawToggleBtn) {
+    drawToggleBtn.addEventListener('click', function () {
+      setDrawMode(!drawMode);
+    });
+  }
+
+  if (drawToolbarEl) {
+    drawToolbarEl.addEventListener('click', function (e) {
+      var toolBtn = e.target.closest('[data-gj-draw-tool]');
+      if (toolBtn) {
+        var nextTool = toolBtn.dataset.gjDrawTool === 'eraser' ? 'eraser' : 'pen';
+        drawTool = nextTool;
+        disarmDrawClearConfirm();
+        updateDrawToolbarUI();
+        return;
+      }
+      var colorBtn = e.target.closest('[data-gj-draw-color]');
+      if (colorBtn) {
+        var cid = colorBtn.dataset.gjDrawColor;
+        if (cid && DRAW_COLORS[cid]) {
+          drawColorId = cid;
+          if (drawTool === 'eraser') drawTool = 'pen';
+          disarmDrawClearConfirm();
+          updateDrawToolbarUI();
+        }
+        return;
+      }
+      var widthBtn = e.target.closest('[data-gj-draw-width]');
+      if (widthBtn) {
+        var wid = widthBtn.dataset.gjDrawWidth;
+        if (wid && DRAW_WIDTHS[wid]) {
+          drawWidthId = wid;
+          if (drawTool === 'eraser') drawTool = 'pen';
+          disarmDrawClearConfirm();
+          updateDrawToolbarUI();
+        }
+        return;
+      }
+    });
+  }
+  if (drawUndoBtn) {
+    drawUndoBtn.addEventListener('click', function () { undoDrawAction(); });
+  }
+  if (drawClearUnitBtn) {
+    drawClearUnitBtn.addEventListener('click', function () { clearCurrentUnitDrawings(); });
+  }
+  if (drawDoneBtn) {
+    drawDoneBtn.addEventListener('click', function () { setDrawMode(false); });
+  }
+  if (contentRoot) {
+    contentRoot.addEventListener('pointerdown', onDrawPointerDown);
+  }
+  window.addEventListener('pointermove', onDrawPointerMove);
+  window.addEventListener('pointerup', onDrawPointerUp);
+  window.addEventListener('pointercancel', onDrawPointerUp);
+
   if (viewSwitchEl) {
     viewSwitchEl.addEventListener('click', function (e) {
       var btn = e.target.closest('[data-gj-view]');
@@ -5827,6 +6788,9 @@
         editingTextSlots.clear();
         editingTipBlocks.clear();
         if (overridesDirty) saveBlankOverrides(true);
+      }
+      if (v === 'quiz' && drawMode) {
+        setDrawMode(false, { silent: true });
       }
       renderMain();
     });
@@ -5980,17 +6944,19 @@
   }
   window.addEventListener('resize', function () {
     if (searchDropdownOpen) positionSearchDropdown();
+    if (activeView === 'unit') syncAllDrawLayers();
   });
 
   // Reset progress
   if (btnReset) {
     btnReset.addEventListener('click', function () {
-      if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮、手账笔记与个人批注将保留）')) return;
+      if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮、手账笔记、涂鸦与个人批注将保留）')) return;
       var preservedHl = state.hl || {};
       var preservedNotes = state.notes || {};
       var preservedMcqMarks = state.mcqMarks || {};
       var preservedTipEdits = state.tipEdits || {};
       var preservedTextEdits = state.textEdits || {};
+      var preservedDrawings = state.drawings || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
       state = emptyState();
       state.hl = preservedHl;
@@ -5998,13 +6964,14 @@
       state.mcqMarks = preservedMcqMarks;
       state.tipEdits = preservedTipEdits;
       state.textEdits = preservedTextEdits;
+      state.drawings = preservedDrawings;
       state.ui = preservedUi;
       multiDrafts.clear();
       mcqPeekExp.clear();
       closeAllPopovers();
       saveState();
       renderMain();
-      showToast('已重置作答进度（已保留重点高亮、手账笔记与批注）');
+      showToast('已重置作答进度（已保留重点高亮、手账笔记、涂鸦与批注）');
     });
   }
 
@@ -6133,9 +7100,25 @@
     }
   });
   document.addEventListener('keydown', function (e) {
+    if (drawMode && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'z' || e.key === 'Z')) {
+      var ae = document.activeElement;
+      var tag = ae && ae.tagName ? ae.tagName.toUpperCase() : '';
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA' && !(ae && ae.isContentEditable)) {
+        e.preventDefault();
+        undoDrawAction();
+        return;
+      }
+    }
     if (e.key === 'Escape') {
+      var hadPopup = searchDropdownOpen ||
+        (hlPopover && hlPopover.classList.contains('show')) ||
+        (pkPopover && pkPopover.classList.contains('show')) ||
+        (mcqPopover && mcqPopover.classList.contains('show'));
       closeSearchDropdown();
       closeAllPopovers();
+      if (!hadPopup && drawMode) {
+        setDrawMode(false);
+      }
     }
   });
   window.addEventListener('scroll', function (e) {
@@ -6256,14 +7239,14 @@
     var editorEl = contentRoot.querySelector('[data-gj-text-editor="' + cssEsc(slotKey) + '"]');
     if (!editorEl) return;
     var inp = editorEl.querySelector('[data-gj-text-editor-input]');
-    var newText = inp ? String(inp.value || '').trim().slice(0, 8000) : '';
+    var newText = inp ? String(inp.value || '').replace(/\r\n?/g, '\n').trim().slice(0, 8000) : '';
     if (!newText) {
       showToast('文字内容不能为空');
       if (inp) inp.focus();
       return;
     }
     if (!state.textEdits || typeof state.textEdits !== 'object') state.textEdits = {};
-    if (newText === meta.origPlainText) {
+    if (newText === meta.origPlainText || newText === meta.origMarkupText) {
       delete state.textEdits[slotKey];
     } else {
       state.textEdits[slotKey] = {
@@ -7017,7 +8000,10 @@
     multiDrafts.clear();
     mcqPeekExp.clear();
     stmtFlags.clear();
+    drawUndoStack = [];
+    lastDrawnUnitId = '';
     setGlobalEditMode(false, { silent: true });
+    setDrawMode(false, { silent: true });
     closeAllPopovers();
     syncDirty = false;
     clearTimeout(syncTimer);
@@ -7151,6 +8137,7 @@
       renderTabs();
       updateViewButtons();
       updateGlobalEditButtonUI();
+      updateDrawToolbarUI();
       await selectSection(initialSec, false);
     } catch (err) {
       contentRoot.innerHTML =

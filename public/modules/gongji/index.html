@@ -49,9 +49,37 @@
     <div class="gj-tabs" id="gjSectionTabs" role="tablist" aria-label="公基 7 大板块"></div>
     <div class="gj-subbar-right">
       <button class="gj-global-edit-btn" id="gjGlobalEditBtn" type="button" aria-pressed="false" title="全局开关调挖空与改字编辑模式">✎ 调挖空</button>
+      <button class="gj-draw-toggle-btn" id="gjDrawToggleBtn" type="button" aria-pressed="false" title="开启画笔涂鸦与橡皮擦，在讲义上圈画重点">✎ 画笔</button>
       <div class="gj-view-switch" id="gjViewSwitch" role="group" aria-label="学习视图">
         <button class="gj-view-btn active" type="button" data-gj-view="unit">按单元学</button>
         <button class="gj-view-btn" type="button" data-gj-view="quiz">本板块刷题</button>
+      </div>
+    </div>
+  </div>
+  <div class="gj-draw-bar" id="gjDrawToolbar" role="toolbar" aria-label="画笔涂鸦工具栏" hidden>
+    <div class="gj-draw-bar-inner">
+      <div class="gj-draw-group gj-draw-tools" role="group" aria-label="涂鸦工具">
+        <button class="gj-draw-tool-btn is-active" id="gjDrawToolPen" type="button" data-gj-draw-tool="pen" aria-pressed="true" title="画笔：按住自由圈画重点">✎ 画笔</button>
+        <button class="gj-draw-tool-btn" id="gjDrawToolEraser" type="button" data-gj-draw-tool="eraser" aria-pressed="false" title="橡皮擦：滑过笔画整条擦除">⌫ 橡皮擦</button>
+      </div>
+      <span class="gj-draw-sep" aria-hidden="true"></span>
+      <div class="gj-draw-group gj-draw-colors" role="group" aria-label="墨色选择">
+        <button class="gj-draw-color-dot is-red is-active" type="button" data-gj-draw-color="red" aria-pressed="true" title="朱砂红"></button>
+        <button class="gj-draw-color-dot is-blue" type="button" data-gj-draw-color="blue" aria-pressed="false" title="墨蓝"></button>
+        <button class="gj-draw-color-dot is-green" type="button" data-gj-draw-color="green" aria-pressed="false" title="翡翠绿"></button>
+        <button class="gj-draw-color-dot is-amber" type="button" data-gj-draw-color="amber" aria-pressed="false" title="暖金荧光（半透明粗笔触）"></button>
+      </div>
+      <span class="gj-draw-sep" aria-hidden="true"></span>
+      <div class="gj-draw-group gj-draw-widths" role="group" aria-label="笔触粗细">
+        <button class="gj-draw-width-btn" type="button" data-gj-draw-width="thin" aria-pressed="false" title="细笔触">细</button>
+        <button class="gj-draw-width-btn is-active" type="button" data-gj-draw-width="medium" aria-pressed="true" title="中笔触（默认）">中</button>
+        <button class="gj-draw-width-btn" type="button" data-gj-draw-width="thick" aria-pressed="false" title="粗笔触">粗</button>
+      </div>
+      <span class="gj-draw-sep" aria-hidden="true"></span>
+      <div class="gj-draw-group gj-draw-actions">
+        <button class="gj-draw-act-btn" id="gjDrawUndoBtn" type="button" title="撤销上一笔 (Ctrl+Z)">↶ 撤销</button>
+        <button class="gj-draw-act-btn is-danger" id="gjDrawClearUnitBtn" type="button" title="清空当前单元的全部涂鸦">清空本单元</button>
+        <button class="gj-draw-done-btn" id="gjDrawDoneBtn" type="button" title="退出画笔模式，恢复正常阅读与填词">✓ 完成涂鸦</button>
       </div>
     </div>
   </div>
