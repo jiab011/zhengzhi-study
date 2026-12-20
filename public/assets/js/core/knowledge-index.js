@@ -19,8 +19,8 @@
   for (const [id, title, priority] of [['gongji','公基串讲讲义',60], ['zhengzhi','小黑政治理论',50]]) {
     sources.set(id, Object.freeze({ id, title, priority, route: '/' + id, visibility: 'public', format: id }));
   }
-  // Future books only need a reviewed, fixed registration here.
-  // register(publicBook({id:'classics', title:'典籍速查', priority:100, route:'/zhishiku', data:'/data/zhishiku/classics.json'}));
+  const daquan = register({ id:'zhishiku', title:'公基知识大全', priority:100, route:'/zhishiku',
+    data:'/data/zhishiku/manifest.json' });
 
   function fingerprint(value) {
     let hash = 2166136261;
@@ -102,6 +102,51 @@
       const key = JSON.stringify([source.id, section.id, unit.id, target.kind, target.pk || target.row || target.block || '']);
       if (black && target.kind !== 'unit') target.fingerprint = fingerprint(fields.map(f => f.plain).join('\n'));
       result.push({ key, target, source, breadcrumb:path, title:block.title, block, fields });
+    }
+    if (source.id === daquan.id) {
+      // One shared article per unit. Lead headings are searchable by their
+      // original anchors and are rendered in place before the H4 heading.
+      const titles = [], article = {type:'单元',title:unit.title,fields:titles,children:blocks};
+      add({kind:'unit'},article,titles);
+      for (const node of [...unit.lead,unit]) {
+        const name = field('标题',node.id,node.title);
+        titles.push(name);
+        blocks.push({type:'标题',level:node.level || 4,fields:[name]});
+        for (const b of node.blocks) {
+          const id = b.id, fields = [];
+          const slot = (role,key,text) => {
+            const d = b.deco?.[key];
+            const f = field(role,key,text,d?.bold);
+            if (d?.links) f.links = d.links;
+            return f;
+          };
+          const block = {id,fields,title:unit.title};
+          if (b.type === 'table') {
+            block.type = '表格';
+            block.align = b.align;
+            block.headers = b.columns.map((v,j) => slot('列名',id+':h:'+j,v));
+            fields.push(...block.headers);
+            block.rows = b.rows.map(r => ({id:r.id,
+              cells:r.cells.map((v,j) => slot(j ? '表格' : '首列',r.id+':c'+j,v))}));
+          } else if (b.type === 'list') {
+            block.type = '列表';
+            block.ordered = b.ordered;
+            fields.push(...b.items.map((v,j) => slot('正文',id+':i'+j,v)));
+          } else if (b.type === 'figure') {
+            block.type = '图示';
+            fields.push(slot('标题',id+':title',b.caption),field('图体',id,b.text));
+          } else {
+            requireData(b.type === 'para');
+            block.type = {body:'正文',source:'来源',quote:'引用'}[b.style];
+            fields.push(slot(block.type,id,b.text));
+          }
+          blocks.push(block);
+          add({kind:'block',block:id},block,fields);
+          for (const row of block.rows || []) add({kind:'row',block:id,row:row.id},block,row.cells);
+        }
+      }
+      for (const entry of result) entry.article = article;
+      return result;
     }
     const unitFields = [field('标题',unit.id,unit.title || '')];
     for (const name of [section.title, unit.partTitle, unit.chapterTitle]) {
@@ -191,14 +236,28 @@
     return result;
   }
 
-  function match(f, term) {
+  const literal = s => s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+  function searchTerm(raw) {
+    const text = literal(raw).replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu,'');
+    const point = /^[1-5a]\.\d\.\d\d(?:\.\d\d)?$/.test(text) ? 'k-' + text.replaceAll('.','-') : '';
+    return {raw,text,point,compact:normalize(raw,false).compact};
+  }
+  function match(f, term, query) {
     if (!term || !f.compact.includes(term)) return [];
     const map = f.offsetMap ||= normalize(f.plain).offsetMap;
     const ranges = [];
-    for (let i = f.compact.indexOf(term); i >= 0; i = f.compact.indexOf(term,i + term.length)) {
+    for (let i = f.compact.indexOf(term); i >= 0;) {
       let start = map[i].start, end = map[i + term.length - 1].end;
+      // Compact matching is a cheap candidate test. In the reference book
+      // punctuation between words still matters (拉斐尔（《雅典学院》).
+      if (query && (end-start !== term.length || query.text !== term) &&
+          literal(f.plain.slice(start,end)) !== query.text) {
+        i = f.compact.indexOf(term,i+1);
+        continue;
+      }
       if (f.plain[start - 1] === '《' && f.plain[end] === '》') { start--; end++; }
       ranges.push({ start, end });
+      i = f.compact.indexOf(term,i + term.length);
     }
     return ranges;
   }
@@ -210,17 +269,24 @@
     const bold = f.bold.find(b => point.start >= b.start && point.end <= b.end);
     return bold ? (normalize(f.plain.slice(bold.start,bold.end),false).compact === term ? 100 : 90) : 60;
   }
-  const compare = (a,b) => b.tier - a.tier || b.exact - a.exact || b.priority - a.priority ||
+  const preferred = s => s.priority >= 100 ? s.priority : 0;
+  const compare = (a,b) => preferred(b) - preferred(a) || b.tier - a.tier || b.exact - a.exact || b.priority - a.priority ||
     a.start - b.start || a.ordinal - b.ordinal || a.key.localeCompare(b.key);
   function find(entries, raw) {
-    const term = normalize(raw,false).compact, hits = [];
-    if (!term) return hits;
-    for (const [ordinal,e] of entries.entries()) {
+    const hits = [];
+    scan(entries,0,entries.length,searchTerm(raw),hits,0);
+    return hits.sort(compare);
+  }
+  function scan(entries,fromIndex,toIndex,query,hits,base) {
+    const {raw,compact:term} = query;
+    if (!term) return;
+    for (let i = fromIndex; i < toIndex; i++) {
+      const e = entries[i], ordinal = base+i, reference = e.source.id === daquan.id;
       const matches = [];
       for (const f of e.fields) {
-        const ranges = match(f,term);
+        const ranges = match(f,term,reference && query);
         if (!ranges.length) continue;
-        const tier = e.target.pk ? 40 : rank(f,term,ranges[0]);
+        const tier = reference && f.slot === query.point ? 110 : e.target.pk ? 40 : rank(f,term,ranges[0]);
         matches.push({ f, ranges, tier, exact:+f.plain.includes(raw), start:ranges[0].start });
       }
       if (!matches.length) continue;
@@ -235,16 +301,23 @@
         field:dest, range, match:{ ...range, fingerprint:fingerprint(dest.plain) },
         snippet:(meta ? f.role + '命中 · ' : '') + (from ? '…' : '') + f.plain.slice(from,to) + (to < f.plain.length ? '…' : '') });
     }
-    return hits.sort(compare);
   }
   function direct(hits) {
-    const unique = new Map();
+    const seen = new Set(), units = new Set(), first = [], rest = [];
     for (const h of hits) {
-      const t = h.target, key = JSON.stringify([t.source,t.section,t.unit,t.block || t.pk]);
-      if (!unique.has(key)) unique.set(key, { ...h, rows:0 });
-      if (t.row) unique.get(key).rows++;
+      const t = h.target, unit = [t.source,t.section,t.unit].join('/'), key = unit + '/' + (t.block || t.pk || '');
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!units.has(unit)) first.push(h);
+      else if (rest.length < 2) rest.push(h);
+      units.add(unit);
+      if (first.length === 3) break;
     }
-    return [...unique.values()].slice(0,3);
+    // Row hits share their table projection. Count only the three displayed
+    // blocks, without cloning thousands of hits for a common character.
+    return first.concat(rest).sort((a,b) => preferred(b)-preferred(a)).slice(0,3).map(h => ({
+      ...h,rows:h.block?.rows ? hits.reduce((n,e) => n + (e.block === h.block && e.target.row ? 1 : 0),0) : 0
+    }));
   }
 
   async function json(path, signal) {
@@ -289,6 +362,117 @@
   function validSection(s) {
     return sections.has(s?.id) && s.file === s.id + '.json';
   }
+  const nn = n => String(n).padStart(2,'0');
+  const directories = new WeakMap();
+  const validVolume = id => typeof id === 'string' && /^vol0[1-6]$/.test(id);
+  function checkManifest(book) {
+    requireData(book.schemaVersion === 1 && book.id === daquan.id && book.title === daquan.title &&
+      Array.isArray(book.sections) && book.sections.length === 6);
+    const directory = new Map();
+    for (const [i,section] of book.sections.entries()) {
+      const {id,file,title,toc,aliases} = section, appendix = i === 5;
+      requireData(validVolume(id) && id === 'vol'+nn(i+1) && file === id+'.json' &&
+        typeof title === 'string' && title && Array.isArray(toc) && toc.length &&
+        aliases && !Array.isArray(aliases) && typeof aliases === 'object' &&
+        Object.keys(aliases).length === +appendix && (!appendix || aliases['k-a-1'] === 'k-a'));
+      const stack = [], pending = [];
+      let previous = 0;
+      for (const h of toc) {
+        const {level,id,title} = h;
+        const parent = level === 1 ? null : stack[appendix && level === 3 ? 1 : level-1];
+        const prefix = appendix && level === 3 ? 'k-a-1' : parent;
+        requireData([1,2,3,4].includes(level) && !(appendix && level === 2) &&
+          (previous === 4 || level > previous) && h.parent === parent && safe(id) && !directory.has(id) &&
+          typeof title === 'string' && title && (level === 1 ? id === 'k-'+(appendix ? 'a' : i+1) :
+            parent && id.startsWith(prefix+'-') && (level === 2 ? /^\d$/ : /^\d\d$/).test(id.slice(prefix.length+1))));
+        if (level >= 3) requireData(title.startsWith(id.slice(2).replaceAll('-','.').toUpperCase() + (level === 3 ? '　' : ' ')));
+        previous = level;
+        stack.length = level;
+        stack[level] = id;
+        pending.push(h);
+        if (level === 4) {
+          for (const item of pending) directory.set(item.id,{section,unit:id,slot:item.id});
+          pending.length = 0;
+        }
+      }
+      requireData(!pending.length);
+      if (appendix) directory.set('k-a-1',directory.get('k-a'));
+    }
+    directories.set(book,directory);
+    return book;
+  }
+  function checkVolume(shard,section,directory) {
+    requireData(shard.schemaVersion === 1 && shard.id === daquan.id &&
+      shard.sectionId === section.id && Array.isArray(shard.units));
+    let cursor = 0, part, chapter;
+    function content(node,heading) {
+      requireData(node.id === heading.id && node.title === heading.title && Array.isArray(node.blocks) &&
+        !node.mcqs && !node.paikengGroups);
+      for (const [i,b] of node.blocks.entries()) {
+        const id = node.id+'-b'+nn(i+1);
+        requireData(b.id === id && !b.blanks && !b.mcqs &&
+          (!('deco' in b) || b.deco && typeof b.deco === 'object' && !Array.isArray(b.deco)));
+        let seen = 0;
+        function slot(key,value,empty = false) {
+          requireData(typeof value === 'string' && (empty || value) && !/\{\{|\}\}/.test(value));
+          const d = b.deco?.[key];
+          if (!d) return;
+          seen++;
+          requireData((d.bold || d.links) && (!('bold' in d) || Array.isArray(d.bold)) &&
+            (!('links' in d) || Array.isArray(d.links)));
+          let end = 0;
+          for (const span of [...(d.bold || []),...(d.links || [])].sort((a,b) => a.start-b.start)) {
+            requireData(Number.isInteger(span.start) && Number.isInteger(span.end) &&
+              end <= span.start && span.start < span.end && span.end <= value.length);
+            end = span.end;
+          }
+          for (const link of d.links || []) {
+            if ('to' in link) requireData(!('url' in link) && directory.has(link.to));
+            else {
+              requireData(typeof link.url === 'string' && /^https:\/\/[^\s]+$/.test(link.url));
+              const url = new URL(link.url);
+              requireData(url.protocol === 'https:' && url.hostname && !url.username && !url.password);
+            }
+          }
+        }
+        if (b.type === 'para') {
+          requireData(['body','quote','source'].includes(b.style));
+          slot(id,b.text);
+        } else if (b.type === 'list') {
+          requireData(typeof b.ordered === 'boolean' && Array.isArray(b.items) && b.items.length);
+          b.items.forEach((v,j) => slot(id+':i'+j,v));
+        } else if (b.type === 'figure') {
+          slot(id+':title',b.caption);
+          requireData(typeof b.text === 'string' && b.text.endsWith('\n'));
+        } else {
+          requireData(b.type === 'table' && Array.isArray(b.columns) && b.columns.length >= 2 && b.columns.length <= 5 &&
+            Array.isArray(b.align) && b.align.length === b.columns.length && b.align.every(a => a === 'left' || a === 'right') &&
+            Array.isArray(b.rows) && b.rows.length);
+          b.columns.forEach((v,j) => slot(id+':h:'+j,v));
+          b.rows.forEach((r,j) => {
+            requireData(r.id === id+'-r'+nn(j+1) && Array.isArray(r.cells) && r.cells.length === b.columns.length);
+            r.cells.forEach((v,k) => slot(r.id+':c'+k,v,true));
+          });
+        }
+        if (b.deco) requireData(Object.keys(b.deco).length === seen);
+      }
+    }
+    for (const u of shard.units) {
+      requireData(Array.isArray(u.lead));
+      for (const lead of u.lead) {
+        const h = section.toc[cursor++];
+        requireData(h && h.level < 4 && lead.level === h.level && lead.parent === h.parent);
+        content(lead,h);
+        if (h.level === 2) part = h.title;
+        if (h.level === 3) chapter = h.title;
+      }
+      const h = section.toc[cursor++];
+      requireData(h?.level === 4 && u.partTitle === part && u.chapterTitle === chapter && u.blocks?.length);
+      content(u,h);
+    }
+    requireData(cursor === section.toc.length);
+    return shard;
+  }
   function create(host) {
     const resources = new Map(), built = new Map(), hot = new Map();
     let controller = new AbortController(), overlay;
@@ -302,14 +486,25 @@
       return task;
     }
     // Bound concurrent transfers even when two terms arrive during a cold load.
-    const waiting = [];
+    const waiting = [], priority = [];
     let running = 0;
-    async function fetchBook(path) {
+    async function transfer(load,high = false) {
       const {signal} = controller;
-      if (running >= 3) await new Promise(resolve => waiting.push(resolve));
-      running++;
+      if (running >= 3) {
+        const queue = high ? priority : waiting;
+        await new Promise(resolve => queue.push(resolve));
+      } else running++;
       try {
         signal.throwIfAborted();
+        return await load(signal);
+      } finally {
+        const next = priority.shift() || waiting.shift();
+        if (next) next();
+        else running--;
+      }
+    }
+    function fetchBook(path) {
+      return transfer(async signal => {
         const value = await json(path,signal);
         if (path === '/data/zhengzhi/zhengzhi.json') {
           // Retain no embedded unit.mcqs, even in this short-lived memory cache.
@@ -323,17 +518,44 @@
           return {schemaVersion,sectionId,units};
         }
         return value;
-      } finally { running--; waiting.shift()?.(); }
+      },path.startsWith('/data/zhishiku/'));
     }
-    function data(path) { return once(resources,path,() => fetchBook(path)); }
-    async function plans(source, target) {
+    // Validate inside once so even successful HTTP responses with bad data
+    // are evicted. Only the identifier below can select a sharded resource.
+    function data(path,validate) {
+      return once(resources,path,async () => {
+        const book = await fetchBook(path);
+        return validate ? validate(book) : book;
+      });
+    }
+    function readManifest() { return data(daquan.data,checkManifest); }
+    async function readVolume(sectionId) {
+      requireData(validVolume(sectionId));
+      const book = await readManifest();
+      const section = book.sections.find(s => s.id === sectionId);
+      requireData(section && section.file === sectionId+'.json');
+      return data('/data/zhishiku/'+sectionId+'.json',shard => checkVolume(shard,section,directories.get(book)));
+    }
+    async function plans(source, target, term) {
+      if (source.id === daquan.id) {
+        const book = await readManifest(), directory = directories.get(book);
+        const dest = target && directory.get(target.unit);
+        if (target && (!dest || target.section != null && dest.section.id !== target.section)) return [];
+        const exact = term && directory.get(term.point);
+        return book.sections.filter(s => !dest || s === dest.section).map(section => ({
+          section,dest,order:book.sections.indexOf(section),
+          priority:section === exact?.section ? 2 : +(!!term && section.toc.some(h => literal(h.title).includes(term.text))),
+          load:async () => (await readVolume(section.id)).units
+        })).sort((a,b) => b.priority-a.priority);
+      }
       if (source.id === 'gongji') {
         const manifest = host.manifest || await data('/data/gongji/manifest.json');
         requireData(manifest.schemaVersion === 1 && Array.isArray(manifest.sections));
         return manifest.sections.filter(s => !target || target.section === s.id).map(s => ({
           section:s, load:async () => {
             requireData(validSection(s));
-            const shard = await (host.gongji?.(s.id) || data('/data/gongji/' + s.file));
+            const local = host.gongji && await transfer(() => host.gongji(s.id));
+            const shard = local || await data('/data/gongji/' + s.file);
             requireData(shard.sectionId === s.id && shard.schemaVersion === 1);
             return shard.units;
           }
@@ -348,50 +570,92 @@
       return book.sections.map(s => ({ section:s, load:() => s.units }));
     }
     let lastYield = 0;
-    async function build(source, plan, signal) {
+    async function pause() {
+      if (globalThis.scheduler?.yield) await globalThis.scheduler.yield();
+      else await new Promise(r => setTimeout(r,0));
+      lastYield = performance.now();
+    }
+    async function build(source, plan, signal, batch) {
       return once(built,source.id + '/' + plan.section.id, async () => {
         const [units, edits] = await Promise.all([plan.load(), source.id === 'gongji' ?
-          (overlay ||= readOverlay(host,signal)) : {}]);
-        const entries = [], seen = new Set();
+          (overlay ||= transfer(signal => readOverlay(host,signal))) : {}]);
+        const entries = [], seen = new Set(), keys = new Set();
+        let start = 0;
         for (const u of units) {
-          if (performance.now() - lastYield > 6) {
-            await new Promise(r => setTimeout(r,0));
-            lastYield = performance.now();
-          }
+          if (performance.now() - lastYield > 6) await pause();
           signal.throwIfAborted();
-          entries.push(...project(source,plan.section,u,edits,seen));
+          for (const entry of project(source,plan.section,u,edits,seen)) {
+            requireData(!keys.has(entry.key));
+            keys.add(entry.key);
+            entries.push(entry);
+          }
+          if (batch && (entries.length-start >= 64 || performance.now()-lastYield > 6)) {
+            await batch(entries);
+            start = entries.length;
+          }
         }
-        requireData(new Set(entries.map(e => e.key)).size === entries.length);
         return entries;
       });
     }
-    async function query(raw, onPartial) {
-      if (!normalize(raw,false).compact) return {hits:[], failures:0};
+    async function query(raw, onPartial, current = () => true) {
+      const term = searchTerm(raw);
+      if (!term.compact) return {hits:[], failures:0};
       const cacheKey = sources.size + ':' + raw;
       if (hot.has(cacheKey)) return hot.get(cacheKey);
       const {signal} = controller;
       const books = [...sources.values()].filter(s => !host.offline || s.id === 'zhengzhi');
-      books.sort((a,b) => +(b.id === host.moduleId) - +(a.id === host.moduleId));
+      books.sort((a,b) => preferred(b)-preferred(a) || +(b.id === host.moduleId) - +(a.id === host.moduleId));
       const chunks = [];
-      let failures = 0, last = 0;
-      const ordered = () => chunks.slice().sort((a,b) => a.order - b.order).flatMap(c => c.entries);
+      let failures = 0, last = -Infinity, timer;
+      const ordered = () => chunks.flat().sort(compare);
+      function flush() {
+        timer = null;
+        if (!signal.aborted && current()) {
+          last = performance.now();
+          onPartial(ordered());
+        }
+      }
+      function changed() {
+        if (!onPartial || timer != null) return;
+        const delay = 55 - (performance.now()-last);
+        if (delay > 0) timer = setTimeout(flush,delay);
+        else flush();
+      }
       const results = await Promise.allSettled(books.map(async (source,i) => {
-        const tasks = await plans(source);
+        const tasks = await plans(source,null,term);
         signal.throwIfAborted();
         const settled = await Promise.allSettled(tasks.map(async (plan,j) => {
-          const entries = await build(source,plan,signal);
-          signal.throwIfAborted();
-          chunks.push({order:i*1000+j,entries});
-          if (onPartial && performance.now() - last > 55) {
-            last = performance.now();
-            onPartial(find(ordered(),raw));
+          // The display ordinal is independent of both download and build
+          // order. A second query reuses the build and scans from its own 0.
+          const base = (i*1000+(plan.order ?? j))*1000000, hits = [];
+          chunks.push(hits);
+          let cursor = 0;
+          async function consume(entries) {
+            while (cursor < entries.length && current()) {
+              if (performance.now()-lastYield > 6) await pause();
+              signal.throwIfAborted();
+              if (!current()) return;
+              const end = Math.min(entries.length,cursor+64), before = hits.length;
+              scan(entries,cursor,end,term,hits,base);
+              cursor = end;
+              if (hits.length > before) changed();
+            }
+          }
+          try {
+            const entries = await build(source,plan,signal,consume);
+            await consume(entries);
+          } catch (error) {
+            hits.length = 0;
+            throw error;
           }
         }));
         failures += settled.filter(r => r.status === 'rejected').length;
       }));
+      clearTimeout(timer);
       signal.throwIfAborted();
       failures += results.filter(r => r.status === 'rejected').length;
-      const result = { hits:find(ordered(),raw), failures };
+      if (!current()) return {hits:[],failures:0};
+      const result = {hits:ordered(), failures};
       if (!failures) {
         if (hot.size >= 8) hot.delete(hot.keys().next().value);
         hot.set(cacheKey,result);
@@ -404,7 +668,7 @@
       const {signal} = controller;
       for (const plan of await plans(source,t)) {
         if (t.section && plan.section.id !== t.section) continue;
-        const entries = (await build(source,plan,signal)).filter(e => e.target.unit === t.unit);
+        const entries = (await build(source,plan,signal)).filter(e => e.target.unit === (plan.dest?.unit || t.unit));
         if (!entries.length) continue;
         let e = entries.find(({target:x}) => x.block === t.block && x.pk === t.pk && x.row === t.row);
         if (t.fingerprint && e?.target.fingerprint !== t.fingerprint) {
@@ -413,7 +677,8 @@
         }
         let stale = !e;
         e ||= (t.row && entries.find(x => x.target.block === t.block && !x.target.row)) || entries[0];
-        const slot = t.slot?.replace(t.block || t.pk,e.target.block || e.target.pk);
+        const slot = t.slot?.replace(t.block || t.pk,e.target.block || e.target.pk) ||
+          (e.target.kind === 'unit' ? plan.dest?.slot : undefined);
         const f = e.fields.find(f => f.slot === slot);
         if (slot && !f) stale = true;
         const valid = f && match && !stale && fingerprint(f.plain) === match.fingerprint &&
@@ -441,14 +706,14 @@
     async function unit(source,unitId) {
       const book = sources.get(source);
       if (book?.format !== 'book-v1') return [];
-      for (const plan of await plans(book)) {
+      for (const plan of await plans(book,{unit:unitId})) {
         const entries = await build(book,plan,controller.signal);
-        const found = entries.filter(e => e.target.unit === unitId);
+        const found = entries.filter(e => e.target.unit === (plan.dest?.unit || unitId));
         if (found.length) return found;
       }
       return [];
     }
-    return { query, resolve, unit, blanks, invalidate, dispose(){ invalidate(); resources.clear(); } };
+    return { query, resolve, unit, readManifest, readVolume, blanks, invalidate, dispose(){ invalidate(); resources.clear(); } };
   }
   globalThis.ZZKnowledgeIndex = Object.freeze({ create, register, publicBook, source:id => sources.get(id),
     normalize, markup, project, find, direct, fingerprint, validSection, mergeEdits, activeBlanks });

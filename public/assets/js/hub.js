@@ -285,6 +285,7 @@
   const covers = {
     zhengzhi: ['#28463f', '卷一　理论'],
     gongji: ['#854634', '卷二　串讲'],
+    zhishiku: ['#594153', '六卷　典藏'],
     moni: ['#95462f', '模拟卷'],
     chongci: ['#95462f', '冲刺卷'],
     xingce: ['#354a5b', '行测　文理'],
@@ -293,6 +294,17 @@
 
   function engraving(id) {
     let lines = '';
+    if (id === 'zhishiku') {
+      // Two mirrored signatures fan out from the binding.
+      for (let k = 0; k < 13; k++) {
+        const x = 10 + 6 * k, y = 66 - 4.5 * k;
+        lines += `<path d="M100 105 Q${x + 21} ${y - 8} ${x} ${y} L${x} ${y + 30} Q${x + 22} ${y + 23} 100 105"/>`;
+      }
+      return `<svg class="cover-art" viewBox="0 0 200 130" fill="none" stroke="currentColor" stroke-width=".65" aria-hidden="true">
+        <g stroke-linejoin="round">${lines}<g transform="translate(200 0) scale(-1 1)">${lines}</g></g>
+        <path d="M6 71v30q42-5 90 9h8q48-14 90-9V71M100 97V29" stroke-width="1.25"/>
+        <path d="M100 9l3 7-3 7-3-7z" fill="currentColor"/></svg>`;
+    }
     const sun = id === 'zhengzhi';
     for (let k = 0; k < 24; k++) {
       const r = k * 2.75;
@@ -332,6 +344,7 @@
   }
 
   function progress(mod, sum) {
+    if (mod.id === 'zhishiku') return `<div class="hub-reading">${esc(mod.subtitle)}</div>`;
     if (!sum) return '<div class="hub-reading">— <button class="hub-retry">进度未加载，重试</button></div>';
     if (mod.id === 'cuoti') return `<div class="hub-reading"><span>收录 <b>${sum.done}</b> 题</span>
         <span>二次错题 <b>${sum.parts[0]?.twice || 0}</b> 题</span></div>`;
@@ -344,6 +357,7 @@
   }
 
   function details(mod, sum) {
+    if (mod.id === 'zhishiku') return '';
     if (mod.id === 'moni' || mod.id === 'cuoti') return renderActions(mod, (sum || summarizeModule(mod, {}))?.actions, '打开');
     if (!sum) return '';
     if (mod.id === 'chongci') {
@@ -534,18 +548,20 @@
     countEl.textContent = '';
     var cachedModules = initialModules || await fetchModules();
     if (version !== dashboardVersion) return;
+    const tracked = cachedModules.filter(mod => mod.id !== 'zhishiku');
     var fetched = await Promise.all([
-      fetchStatesForModules(cachedModules, currentUser, lastMeState),
-      fetchBlankOverridesForModules(cachedModules),
-      Promise.all(cachedModules.map(ensureProgressScript)),
+      fetchStatesForModules(tracked, currentUser, lastMeState),
+      fetchBlankOverridesForModules(tracked),
+      Promise.all(tracked.map(ensureProgressScript)),
       preferredOrder(version),
     ]);
     if (version !== dashboardVersion) return;
     var stateMap = fetched[0];
     var overridesMap = fetched[1];
-    const visibleIds = cachedModules.map(mod => mod.id);
+    const visibleIds = tracked.map(mod => mod.id);
     cachedModules = orderedModules(cachedModules, fetched[3]);
     var summaries = cachedModules.map(function (mod) {
+      if (mod.id === 'zhishiku') return {done: 0, total: 0, parts: []};
       if (stateMap[mod.id] === undefined || (mod.id === 'cuoti' && Object.values(stateMap).includes(undefined))) return null;
       if (mod.id === 'cuoti') return summarizeModule(mod, window.ZZWrongAgg.count(stateMap, visibleIds));
       return summarizeModule(mod, stateMap[mod.id], overridesMap[mod.id]);

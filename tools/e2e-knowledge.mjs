@@ -16,6 +16,9 @@ const executable = [process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Appl
   '/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(n => n && existsSync(n));
 const requests = [], errors = [], pending = new Map();
 const restricted = path => /\/xingce(?:[/?]|$)/.test(path);
+const newBookRequest = path => /\/(?:data|modules)\/zhishiku\//.test(path);
+const publicIds = ['zhengzhi','gongji','zhishiku','moni','chongci','cuoti'];
+const grantedIds = [...publicIds.slice(0,-1),'xingce','cuoti'];
 let server, chrome, ws, base, serial = 0, phase;
 function waitFor(child,stream,pattern) {
   return new Promise((resolve,reject) => {
@@ -109,7 +112,10 @@ async function go(path) {
   await until(path => location.pathname === path && document.readyState === 'complete' &&
     !!document.querySelector('input[role=combobox]:not(:disabled)'),new URL(url).pathname);
   const loaded = requests.slice(before);
-  assert(!loaded.some(x => x.includes('knowledge-index') || x.includes('knowledge-preview')));
+  if (!path.startsWith('/zhishiku')) {
+    assert(!loaded.some(x => x.includes('knowledge-index') || x.includes('knowledge-preview')));
+    assert.deepEqual(loaded.filter(newBookRequest),[],path);
+  }
   if (!path.startsWith('/gongji') && !path.startsWith('/cuoti')) assert(!loaded.some(x => x.includes('/data/gongji/')));
   if (!path.startsWith('/zhengzhi')) assert(!loaded.some(x => x.includes('/data/zhengzhi/')));
   assert.deepEqual(errors,[]);
@@ -145,6 +151,187 @@ const compare = async (s,prior) => {
   assert(await evaluate(() => !document.querySelector('.ks-return,.ks-panel:not([hidden])')));
   return error;
 };
+async function toolbarGeometry() {
+  const widths = [1440,1280,1024,860,768,390,320];
+  const baseline = new Map();
+  for (const id of grantedIds) {
+    await size(1440,900);
+    await go('/'+id);
+    await has('.auth-area .user-pill');
+    await has('.shell-draw-toggle');
+    for (const width of widths) {
+      await size(width,840);
+      const result = await evaluate(async () => {
+        const q = s => document.querySelector(s);
+        const rect = s => {
+          const {x,y,width,height} = q(s).getBoundingClientRect();
+          return [x,y,width,height];
+        };
+        const frame = () => new Promise(r => requestAnimationFrame(r));
+        await document.fonts.ready;
+        await frame(); await frame();
+        const header = q('header.module-bar'), button = q('.bar-more'), mobile = innerWidth < 768;
+        const selectors = ['header.module-bar','.shell-clock','.shell-draw-toggle','.auth-area','.user-pill'];
+        if (mobile) selectors.push('.bar-more');
+        const boxes = selectors.map(rect);
+        if (mobile) button.click();
+        const input = '.bar-actions input[role=combobox]';
+        const search = rect(input);
+        q(input).focus({preventScroll:true});
+        const focused = rect(input);
+        const clear = document.documentElement.scrollWidth <= innerWidth && header.scrollWidth <= header.clientWidth &&
+          [...selectors,input,'.bar-actions',...Array.from(q('.bar-actions').querySelectorAll('.chip'),n=>'#'+n.id)]
+            .every(s => { const [x,,w,h] = rect(s); return w > 0 && h > 0 && x >= 0 && x + w <= innerWidth; });
+        const min = getComputedStyle(header).minHeight;
+        const gap = mobile ? 0 : boxes[1][0] - search[0] - search[2];
+        const wanted = mobile ? 0 : parseFloat(getComputedStyle(header).getPropertyValue('--gap'));
+        q(input).blur();
+        if (mobile) button.click();
+        return {boxes,search,focused,clear,min,gap,wanted};
+      });
+      const where = id + ' @' + width;
+      assert(result.clear,where+' overflow or hidden control');
+      assert.equal(result.boxes[0][3],56,where);
+      assert.equal(result.min,'56px',where);
+      assert.equal(result.search[3],32,where);
+      assert.equal(result.gap,result.wanted,where);
+      assert.deepEqual(result.focused,result.search,where+' focus');
+      if (!baseline.has(width)) baseline.set(width,result);
+      assert.deepEqual(result,baseline.get(width),where+' alignment');
+    }
+  }
+  await size(1280,800);
+  console.log('PASS 7 headers, clocks, pens, auth, search, focus and mobile triggers, max delta 0px, no overflow',
+    widths.map(w=>w+'='+baseline.get(w).search.join('/')).join(' '));
+}
+
+// The top three are shared across books. Exercise old targets by their stable
+// coordinates even when a new, higher priority book fills those three rows.
+const oldRow = 'gj-sq-u01-b01-r01';
+async function chooseHit(source,key,action = 'view') {
+  const selected = await evaluate((source,key,action) => {
+    const tab = document.getElementById('ks-tab-1');
+    if (tab.getAttribute('aria-selected') !== 'true') tab.click();
+    const hit = [...document.querySelectorAll('.ks-hit')].find(n => {
+      const [book,,,,id] = JSON.parse(n.dataset.key);
+      return book === source && id === key;
+    });
+    if (!hit) return false;
+    const button = hit.querySelector(action === 'jump' ? '.ks-jump' : '.ks-view');
+    button.focus({preventScroll:true});
+    if (action !== 'focus') button.click();
+    return true;
+  },source,key,action);
+  assert(selected,source+' '+key);
+}
+
+const referenceCases = {
+  '尔雅':['k-4-1-06-02-b02-r07','k-4-1-06-02-b02-r07:c1','《尔雅》','常识'],
+  '2.6.02.01':['','k-2-6-02-01','2.6.02.01','时事政治'],
+  '图5-16':['k-5-2-03-03-b02','k-5-2-03-03-b02:title','图5-16','公文'],
+  '治安计时':['k-a-1-04-05-b01-r07','k-a-1-04-05-b01-r07:c0','治安计时','全书高频速查总表']
+};
+async function appendixLinks(preview) {
+  const row = preview ? '.ks-dialog .ks-match' : '[data-zsk-row="k-a-1-04-05-b01-r07"]';
+  const tag = preview ? 'data-ks-to' : 'data-zsk-to';
+  const targets = ['k-4-5-10-03','k-4-5-10-05'];
+  assert.deepEqual(await evaluate((row,tag) =>
+    [...document.querySelectorAll(row+' a')].map(n => n.getAttribute(tag)),row,tag),targets);
+  const origin = () => evaluate((row,preview) => {
+    const tr = document.querySelector(row), scroller = tr.closest('.ks-scroll,.zsk-scroll');
+    scroller.scrollLeft = scroller.scrollWidth;
+    return [tr.getBoundingClientRect().top,scroller.scrollLeft,preview ? location.href : history.state.ksTo];
+  },row,preview);
+  for (const id of targets) {
+    const before = await origin();
+    await click(row+' a['+tag+'="'+id+'"]');
+    if (preview) {
+      await has('.ks-paper [data-ks-slot="'+id+'"]');
+      assert.equal(await evaluate(() => location.href),before[2]);
+      await click('.ks-origin');
+    } else {
+      await until(id => location.hash === '#'+id && !document.querySelector('#zskBack').hidden &&
+        !!document.querySelector('.ks-back'),id);
+      assert.equal(await evaluate(() => history.state.ksTo),before[2]);
+      await click('#zskBack');
+    }
+    await has(row);
+    await until((sel,[y,left]) => {
+      const tr = document.querySelector(sel);
+      return Math.abs(tr.getBoundingClientRect().top-y) <= 4 && tr.closest('.ks-scroll,.zsk-scroll').scrollLeft === left;
+    },row,before);
+  }
+}
+async function referenceTrip(module,sel,term,live = false) {
+  phase = module+' → zhishiku '+term;
+  await has(sel);
+  await center(sel);
+  await click(sel);
+  await delay(150);
+  const prior = await position(sel);
+  const [id,slot,word,volume] = referenceCases[term];
+  await search(term);
+  const inspect = async () => {
+    await has('.ks-dialog .ks-mark');
+    assert(await evaluate((slot,word) => {
+      const paper = document.querySelector('.ks-dialog .ks-paper'), mark = paper.querySelector('mark');
+      return mark.closest('[data-ks-slot]').dataset.ksSlot === slot && mark.textContent === word &&
+        !document.querySelector('.ks-dialog :is(.ks-tools,.ks-answer,.ks-blank,input,.ks-note)') &&
+        !document.querySelector('.ks-dialog').innerText.includes('挖空已展开') && !!paper.querySelector('.ks-level-4');
+    },slot,word));
+  };
+  assert.deepEqual(await evaluate(() => {
+    const n = document.querySelector('.ks-hit'), [source,,,,id] = JSON.parse(n.dataset.key);
+    return [source,id,n.querySelector('.ks-tag').textContent];
+  }),['zhishiku',id,'公基知识大全 · '+volume]);
+  await click('.ks-view');
+  await inspect();
+  await delay(70);
+  if (term === '治安计时') await appendixLinks(true);
+  if (term === '图5-16') assert(await evaluate(() => {
+    const code = document.querySelector('.ks-dialog figcaption mark').closest('figure').querySelector('pre code');
+    return code.textContent.includes('\n\n') && getComputedStyle(code).whiteSpace === 'pre';
+  }));
+  await click('.ks-exit');
+  await chooseHit('zhishiku',id);
+  await inspect();
+  const start = requests.length;
+  await click('.ks-primary');
+  await has('.ks-back');
+  assert.equal(await evaluate(() => document.querySelector('.ks-back').textContent),'← 返回 原题');
+  if (sel === card) assert(await evaluate(() => document.querySelector('.ks-back').title.includes('T254')));
+  if (live) {
+    await until((slot,word) => {
+      const win = document.querySelector('.ks-layer iframe')?.contentWindow;
+      if (!win?.ZZReturnAnchor?.reader || !win.CSS.highlights.has('ks-word')) return false;
+      const ranges = [...win.CSS.highlights.get('ks-word')];
+      return ranges[0].startContainer.parentElement.closest('[data-ks-slot]').dataset.ksSlot === slot &&
+        ranges.map(r => r.toString()).join('') === word;
+    },slot,word);
+    assert(await evaluate(() => {
+      const w = document.querySelector('.ks-layer iframe').contentWindow;
+      return !w.document.querySelector('.shell-clock,.shell-draw-toggle,.ta-note,.ta-hl,.zsk-star,#zskContent a') &&
+        !w.ZZApi && !w.ZZAuth && !w.ZZShell && !/xingce|xc-[wl]-/i.test(sessionStorage.getItem('zz.ks.return.v1'));
+    }));
+    assert(!requests.slice(start).some(p => /^PUT |\/api\/modules\/zhishiku\//.test(p)));
+  } else {
+    await until(() => location.pathname === '/zhishiku' && location.search === '?book=zhishiku');
+    assert.equal(await spot(),word);
+    assert.equal(await evaluate(() => [...CSS.highlights.get('ks-word')][0].startContainer.parentElement
+      .closest('[data-ks-slot]').dataset.ksSlot),slot);
+    if (term === '治安计时') await appendixLinks(false);
+    if (module === 'gongji' && term === '尔雅') {
+      await delay(1800);
+      assert(await evaluate(() => CSS.highlights.has('ks-word')));
+      await delay(800);
+      assert(!await evaluate(() => CSS.highlights.has('ks-word')));
+    }
+  }
+  await click('.ks-back');
+  const drift = await compare(sel,prior);
+  console.log('PASS',phase,live ? 'safe reader' : 'page','return drift',drift);
+}
+
 async function golden(width,height) {
   await size(width,height);
   await go('/gongji?section=shengqing');
@@ -175,13 +362,14 @@ async function golden(width,height) {
   await delay(1000);
   assert.deepEqual(await position(card),before);
   const result = await evaluate(() => [...document.querySelectorAll('.ks-hit')].map(n => n.innerText));
-  assert(result.length>=4 && result[0].includes('河北历史沿革') && result[1].includes('排坑'),result.join(' '));
+  assert(result.length>=4 && result[0].includes('公基知识大全 · 常识') &&
+    result.some(s => s.includes('河北历史沿革')) && result.some(s => s.includes('排坑')),result.join(' '));
   assert(result.some(s => /T251.*题干/.test(s)) && result.some(s => /T263.*解析/.test(s)));
   assert(!requests.slice(count).some(x => x.includes('knowledge-preview')));
   await click('#ks-tab-1');
-  assert.equal(await evaluate(() => document.querySelectorAll('.ks-hit').length),2);
-  await click('#ks-tab-0');
-  await click('.ks-view');
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('.ks-hit')].map(n =>
+    JSON.parse(n.dataset.key)[0])),['zhishiku','zhishiku','gongji','gongji']);
+  await chooseHit('gongji',oldRow);
   await has('.ks-dialog[open]');
   assert.deepEqual(await evaluate(() => {
     const q = s => document.querySelectorAll('.ks-dialog '+s).length;
@@ -196,16 +384,16 @@ async function golden(width,height) {
   await until(() => !document.querySelector('.ks-dialog'));
   assert.deepEqual(await position(card),before);
   assert(!requests.slice(count).some(x => x.startsWith('PUT ')));
-  await click('.ks-view');
+  await chooseHit('gongji',oldRow);
   await has('.ks-dialog');
   await click('.ks-exit');
   await has('.ks-panel:not([hidden])');
   if (width===1440) {
-    await click('.ks-view');
+    await chooseHit('gongji',oldRow);
     await has('.ks-primary');
     await click('.ks-primary');
   } else {
-    await click('.ks-jump');
+    await chooseHit('gongji',oldRow,'jump');
   }
   await has('.ks-back');
   assert.equal(await spot(),'《尔雅》');
@@ -226,6 +414,7 @@ async function golden(width,height) {
   const drift = await compare(card,before);
   assert(!requests.slice(count).some(restricted));
   console.log('PASS T254',width,height,'5 rows, 5 blanks, pulse, return drift',drift);
+  await referenceTrip('gongji',card,width === 1440 ? '治安计时' : '尔雅');
 }
 const xh = '中央经济工作会议';
 const quiz = 'article[data-qz-qid]';
@@ -239,10 +428,7 @@ async function cross() {
   await click(card+' .gj-mcq-stem');
   const prior = await position(card);
   await search(xh);
-  await click('#ks-tab-1');
-  const row = await evaluate(() => [...document.querySelectorAll('.ks-hit')].findIndex(n => n.dataset.key.includes('u-23-b-1')));
-  assert(row>=0);
-  await evaluate(i => document.querySelectorAll('.ks-jump')[i].click(),row);
+  await chooseHit('zhengzhi','u-23-b-1','jump');
   await until(() => location.pathname === '/zhengzhi' && document.querySelector('.ks-back')?.textContent);
   assert.equal(await spot(),xh);
   assert(await evaluate(() => CSS.highlights.get('ks-word').values().next().value.startContainer.parentElement.closest('[data-xh-block]').dataset.xhBlock==='u-23-b-1'));
@@ -256,11 +442,13 @@ async function cross() {
   await click(mcq);
   const p = await position(mcq);
   await search('尔雅');
+  await chooseHit('gongji',oldRow,'focus');
   await press('Enter');
   await has('.ks-dialog');
   await press('Escape');
   await press('Escape');
   await search('尔雅');
+  await chooseHit('gongji',oldRow,'focus');
   await press('ArrowDown');
   await press('ArrowUp');
   await press('Enter',8);
@@ -270,6 +458,7 @@ async function cross() {
   const d2 = await compare(mcq,p);
   assert(await evaluate(() => document.body.matches('.hide-xh.wrong-only')));
   console.log('PASS public books, keyboard, browser back, drift',drift,d2);
+  await referenceTrip('zhengzhi',mcq,'2.6.02.01');
 }
 async function normal(module,sel,term='尔雅') {
   await go('/'+module);
@@ -279,7 +468,8 @@ async function normal(module,sel,term='尔雅') {
   const before = await position(sel);
   const start = requests.length;
   await search(term);
-  await click('.ks-jump');
+  if (term === xh) await chooseHit('zhengzhi','u-23-b-1','jump');
+  else await chooseHit('gongji',oldRow,'jump');
   await has('.ks-back');
   const value = await spot();
   assert(value && !value.includes('undefined'));
@@ -287,6 +477,7 @@ async function normal(module,sel,term='尔雅') {
   const drift = await compare(sel,before);
   assert(!requests.slice(start).some(restricted));
   console.log('PASS',module,'return drift',drift);
+  if (module === 'moni') await referenceTrip(module,sel,'尔雅');
 }
 async function mobile() {
   await size(390,844);
@@ -303,7 +494,7 @@ async function mobile() {
   await press('Tab');
   await press('ArrowRight');
   assert(await evaluate(() => document.getElementById('ks-tab-1').getAttribute('aria-selected')==='true'));
-  await click('.ks-view');
+  await chooseHit('gongji',oldRow);
   await has('.ks-mark');
   assert(await inBounds());
   await click('.ks-primary');
@@ -336,6 +527,8 @@ async function liveExams() {
   await click(quiz+' [data-qz-opt="B"]');
   await click(quiz+' [data-qz-act="flag"]');
   const original = await order(), clock = await elapsed();
+  await referenceTrip('chongci',quiz,'图5-16',true);
+  assert.deepEqual(await order(),original);
   const count = requests.length;
   await openLayer();
   await delay(1150);
@@ -411,11 +604,12 @@ async function wrongAnswers() {
   const before = await position(second);
   await search('尔雅');
   assert.deepEqual(await position(second),before);
-  await click('.ks-jump');
+  await chooseHit('gongji',oldRow,'jump');
   assert.equal(await spot(),'《尔雅》');
   await click('.ks-back');
   const drift = await compare(second,before);
   assert(await evaluate(() => document.querySelector('#pager').innerText.includes('2 /')));
+  await referenceTrip('cuoti',second,'尔雅');
   await click('#single');
   await click('[data-value="gongji"]');
   await click('.qz-opts input');
@@ -442,6 +636,385 @@ async function auth(cookie) {
   await send('Network.clearBrowserCookies');
   if (cookie) await send('Network.setCookie',{url:base,name:'zz_sid',value:cookie.split('=')[1],httpOnly:true});
 }
+async function checkModules(cookie = '',granted = false) {
+  const {data:{modules}} = await api('/api/modules',undefined,cookie,'GET');
+  assert.deepEqual(modules.map(m => m.id),granted ? grantedIds : publicIds);
+  const book = modules.find(m => m.id === 'zhishiku');
+  assert.deepEqual([book.route,book.title,book.order,book.stats],['/zhishiku','公基知识大全',25,[]]);
+}
+
+const drag = async (from,to) => {
+  const mouse = (type,p) => send('Input.dispatchMouseEvent',{type,x:p[0],y:p[1],button:'left',
+    buttons:type === 'mouseReleased' ? 0 : 1,clickCount:1});
+  await mouse('mousePressed',from);
+  await mouse('mouseMoved',to);
+  await mouse('mouseReleased',to);
+};
+async function bookshelf(member,password) {
+  phase = 'bookshelf';
+  await size(1440,960);
+  const start = requests.length;
+  const key = 'zz.hub.homeOrder'+(member ? '.'+member.data.user.id : '');
+  const order = () => evaluate(() => [...document.querySelectorAll('#hubGrid .hub-card')].map(n=>n.dataset.moduleId));
+  const overview = () => evaluate(() => document.querySelector('#hubOverview .hub-overview-head span').textContent);
+  const load = async n => {
+    await send('Page.navigate',{url:base+'/'});
+    await until(n => location.pathname === '/' && document.readyState === 'complete' &&
+      document.querySelectorAll('#hubGrid .hub-card').length === n,n);
+    await evaluate(async () => { await document.fonts.ready; });
+  };
+  const ids = member ? grantedIds : publicIds, legacy = ids.filter(id => id !== 'zhishiku');
+  if (member) await api('/api/prefs',{prefs:{homeOrder:legacy}},member.cookie,'PUT');
+  // Obtain a real progress baseline with just the previous catalog. All state
+  // and progress requests still go to the disposable server.
+  const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument',{source:
+    '('+function () {
+      const get = window.fetch;
+      window.fetch = async (url,...args) => {
+        const r = await get.call(window,url,...args);
+        if (url !== '/api/modules') return r;
+        const data = await r.json();
+        data.modules = data.modules.filter(m => m.id !== 'zhishiku');
+        return Response.json(data);
+      };
+    }+')()'});
+  await load(legacy.length);
+  const prior = await overview();
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  if (!member) await evaluate((k,previous) => localStorage.setItem(k,JSON.stringify(previous)),key,legacy);
+  await load(ids.length);
+  const before = [...legacy,'zhishiku'];
+  assert.deepEqual(await order(),before);
+  assert.equal(await overview(),prior);
+  const card = '[data-module-id="zhishiku"]';
+  assert(await evaluate(s => {
+    const n = document.querySelector(s);
+    return n.classList.contains('is-book') && n.querySelector('a.face.book')?.getAttribute('href') === '/zhishiku' &&
+      n.querySelector('.hub-reading').textContent === '6 卷 · 832 词条' &&
+      !n.querySelector('.hub-retry,.hub-meter,.hub-detail *,progress') && !window.ZZModuleProgress.zhishiku;
+  },card));
+  await evaluate(s => document.querySelector(s+' .hub-card-grip').focus(),card);
+  await press('ArrowLeft',1);
+  const moved = [...legacy.slice(0,-1),'zhishiku',legacy.at(-1)];
+  assert.deepEqual(await order(),moved);
+  await delay(200);
+  const [grip,other] = await evaluate(s => {
+    const mid = el => {
+      const r = el.getBoundingClientRect();
+      return [r.left+r.width/2,r.top+r.height/2];
+    };
+    const n = document.querySelector(s);
+    n.scrollIntoView({block:'center',behavior:'instant'});
+    return [mid(n.querySelector('.hub-card-grip')),mid(n.previousElementSibling.querySelector('.face'))];
+  },card);
+  await drag(grip,other);
+  const expected = [...legacy.slice(0,-2),'zhishiku',...legacy.slice(-2)];
+  assert.deepEqual(await order(),expected);
+  assert.deepEqual(await evaluate(k => JSON.parse(localStorage.getItem(k)),key),expected);
+  if (member) {
+    await until(async expected => {
+      const {prefs} = await (await fetch('/api/prefs')).json();
+      return JSON.stringify(prefs.homeOrder) === JSON.stringify(expected);
+    },expected);
+    await evaluate(k => localStorage.removeItem(k),key);
+    const fresh = await api('/api/login',{username:member.data.user.username,password});
+    await auth(fresh.cookie);
+  }
+  await load(ids.length);
+  assert.deepEqual(await order(),expected);
+  assert.equal(await overview(),prior);
+  assert.deepEqual(requests.slice(start).filter(newBookRequest),[]);
+  console.log('PASS',member ? 'member new session' : 'guest','book cover, drag, keyboard, stored order, no reference requests, unchanged',prior);
+}
+async function idleSearch(ids) {
+  for (const id of ids) {
+    const start = requests.length;
+    await go('/'+id);
+    await type('……《》');
+    await evaluate(() => {
+      const n = document.querySelector('input[role=combobox]');
+      n.dispatchEvent(new CompositionEvent('compositionstart'));
+      n.value = '尔';
+      n.dispatchEvent(new InputEvent('input',{bubbles:true,isComposing:true}));
+    });
+    await delay(190);
+    assert.deepEqual(requests.slice(start).filter(newBookRequest),[],id);
+    assert(!await evaluate(() => !!window.ZZKnowledgeIndex));
+  }
+  console.log('PASS idle, punctuation and IME, zero reference requests',ids.join(','));
+}
+
+const volumeRequests = from => requests.slice(from).filter(s => s.includes('/data/zhishiku/')).map(s => s.split('/').at(-1));
+async function browseBook() {
+  await size(1280,800);
+  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+  const start = requests.length;
+  await go('/zhishiku?book=zhishiku&ks=1&ku=k-a-1-04-05&kb=k-a-1-04-05-b01&kr=k-a-1-04-05-b01-r07&kc=0');
+  const row = '[data-zsk-row="k-a-1-04-05-b01-r07"]';
+  await has(row);
+  assert.deepEqual(volumeRequests(start),['manifest.json','vol06.json']);
+  await click(row+' [data-zsk-to="k-4-5-10-03"]');
+  await until(() => location.hash === '#k-4-5-10-03');
+  assert.deepEqual(volumeRequests(start),['manifest.json','vol06.json','vol04.json']);
+  await click('#zskBack');
+  await until(() => document.querySelector('#zskBack').hidden);
+  assert.deepEqual(volumeRequests(start),['manifest.json','vol06.json','vol04.json']);
+  await evaluate(() => { location.hash = 'k-5'; });
+  await has('#k-5');
+  for (const id of ['k-5-4','k-5-1-02']) {
+    await until(id => !!document.querySelector('#zskContent [data-zsk-to="'+id+'"]'),id);
+    await click('#zskContent [data-zsk-to="'+id+'"]');
+    await until(id => location.hash === '#'+id && document.getElementById(id)?.getBoundingClientRect().top > 0 &&
+      document.getElementById(id).getBoundingClientRect().top < 100,id);
+    await click('#zskBack');
+    await until(() => document.querySelector('#zskBack').hidden);
+  }
+  assert.deepEqual(volumeRequests(start),['manifest.json','vol06.json','vol04.json','vol05.json']);
+  const catalog = (await api('/data/zhishiku/manifest.json',undefined,'','GET')).data;
+  const headings = catalog.sections.flatMap(s => s.toc);
+  const chapters = headings.filter(h => h.level === 3).map(h => h.id);
+  const files = await Promise.all(catalog.sections.map(s => api('/data/zhishiku/'+s.file,undefined,'','GET')));
+  const expected = files.flatMap(f => f.data.units.flatMap(u => [...u.lead,u].flatMap(n => n.blocks)));
+  await go('/zhishiku#k-1');
+  await has('#k-1');
+  const all = [];
+  for (let i=0;i<chapters.length;i+=18) {
+    const group = await evaluate(async chapters => {
+      const result = [], page = document.querySelector('#zskContent');
+      const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
+      for (const id of chapters) {
+        for (let n=0;page.dataset.zskChapter!==id && n<90;n++) await frame();
+        if (page.dataset.zskChapter !== id) throw Error('Missing chapter '+id);
+        await frame(); await frame();
+        const select = q => [...page.querySelectorAll(q)];
+        if (document.documentElement.scrollWidth>innerWidth || page.querySelector('input,textarea,.gj-mcq,.gj-blank,.gj-paikeng,.qz-card')) {
+          throw Error('Unexpected control or overflow '+id);
+        }
+        result.push({
+          ids:select('[id]').map(n => n.id),
+          units:select('article').length,rows:select('tbody tr').length,tables:select('table').length,
+          codes:select('figure pre code').map(n => n.textContent),
+          links:select('a[data-zsk-to]').map(n => n.getAttribute('href').slice(1)),
+          cites:select('a[href^="https://"][target="_blank"][rel="noopener noreferrer"]').length,
+          slots:select('[data-ks-slot]').length
+        });
+        page.querySelector('.zsk-next')?.click();
+      }
+      return result;
+    },chapters.slice(i,i+18));
+    all.push(...group);
+  }
+  const sum = name => all.reduce((n,chapter) => n+chapter[name],0);
+  const ids = all.flatMap(c => c.ids), links = all.flatMap(c => c.links), codes = all.flatMap(c => c.codes);
+  assert.deepEqual(ids,headings.map(h => h.id));
+  assert.deepEqual(codes,expected.filter(b => b.type === 'figure').map(b => b.text));
+  assert.deepEqual(links,expected.flatMap(b => Object.values(b.deco || {}).flatMap(d =>
+    (d.links || []).filter(l => l.to).map(l => l.to))));
+  const targets = new Set(ids);
+  assert(links.every(id => targets.has(id)));
+  assert.deepEqual([all.length,sum('units'),sum('tables'),sum('rows'),codes.length,links.length,sum('cites'),sum('slots')],
+    [131,832,523,2448,19,697,911,12194]);
+  await send('Emulation.setEmulatedMedia',{features:[]});
+  console.log('PASS reference deep link 06 → 04, part and chapter links, 131 chapters, 832 units, 523 tables, 19 exact figures, 697 resolved links');
+}
+
+const studyUnit = 'k-4-1-06-02', studyPara = studyUnit+'-b01', studyCell = studyUnit+'-b02-r07:c1';
+const star = '[data-zsk-star="'+studyUnit+'"]';
+const studyKey = user => 'zhishiku_study_'+(user ? 'user_'+user.id : 'guest');
+const stateOf = key => evaluate(k => JSON.parse(localStorage.getItem(k)),key);
+async function bookReturn() {
+  await go('/zhishiku#'+studyUnit);
+  const origin = 'article[data-zsk-unit="'+studyUnit+'"]';
+  await has(origin);
+  await center(origin);
+  await click(origin);
+  await delay(250);
+  const before = await position(origin);
+  await search('尔雅');
+  assert(await evaluate(() => {
+    const hits = [...document.querySelectorAll('.ks-hit')].map(n => n.dataset.key);
+    return !document.querySelector('.ks-filters') && hits.length === new Set(hits).size &&
+      hits.filter(k => JSON.parse(k)[0] === 'zhishiku').length === 2 &&
+      document.querySelector('.ks-list').innerText.includes('本模块 · 2');
+  }));
+  await chooseHit('gongji',oldRow,'jump');
+  assert.equal(await spot(),'《尔雅》');
+  assert.equal(await evaluate(() => document.querySelector('.ks-back').textContent),'← 返回 原位置');
+  await click('.ks-back');
+  const outward = await compare(origin,before);
+  await search('图5-16');
+  await click('.ks-jump');
+  assert.equal(await spot(),'图5-16');
+  await click('.ks-back');
+  console.log('PASS reference as search host, unique results, cross-book and local return drift',outward,await compare(origin,before));
+}
+
+async function selectText(slot,quote) {
+  await evaluate((slot,quote) => {
+    const el = document.querySelector('[data-ks-slot="'+slot+'"]');
+    el.scrollIntoView({block:'center',behavior:'instant'});
+    const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
+    for (let n; (n = walker.nextNode());) {
+      const i = n.data.indexOf(quote);
+      if (i < 0 || n.parentElement.closest('.ta-note')) continue;
+      const range = new Range();
+      range.setStart(n,i); range.setEnd(n,i+quote.length);
+      getSelection().removeAllRanges(); getSelection().addRange(range);
+      el.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+      return;
+    }
+    throw Error(slot+' missing '+quote);
+  },slot,quote);
+  await has('.ta-pop.show[data-variant="lecture"]');
+  assert(!await evaluate(() => !!document.querySelector('.ta-pop [data-err]')));
+}
+async function saveNote(color,note) {
+  await click('.ta-pop [data-color="'+color+'"]');
+  await evaluate(text => {
+    const n = document.querySelector('.ta-pop textarea');
+    n.value = text;
+    n.dispatchEvent(new Event('input',{bubbles:true}));
+  },note);
+  await click('.ta-pop [data-save]');
+  await until(() => !document.querySelector('.ta-pop.show'));
+}
+async function studyTools(user) {
+  const key = studyKey(user), note = user ? '云端词条批注' : '游客词条批注';
+  phase = 'study tools '+key;
+  await size(1280,800);
+  await go('/zhishiku#'+studyUnit);
+  await has(star);
+  assert(await evaluate(s => document.querySelector(s).textContent === '☆' &&
+    !document.querySelector('#zskContent :is(.ta-note,.ta-hl,.shell-draw-path)'),star));
+  await click(star);
+  await has('#zskStars a');
+  for (const [i,q] of ['体例','断限','编年'].entries()) {
+    await selectText(studyPara,q);
+    await click('.ta-pop [data-hl="'+i+'"]');
+  }
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#zskContent .ta-hl')].map(n => n.dataset.hl)),['0','1','2']);
+  await selectText(studyPara,'国别');
+  await saveNote('amber',note);
+  await has('.ta-note[data-tint="amber"]');
+  await click('.ta-note[data-tint="amber"]');
+  await saveNote('clay',note+'修改');
+  assert.equal(await evaluate(() => document.querySelector('.ta-note[data-tint="clay"] .ta-text').textContent),note+'修改');
+  await click('.ta-note');
+  await click('.ta-pop [data-delete]');
+  await click('.ta-pop [data-delete="confirm"]');
+  assert(!await evaluate(() => !!document.querySelector('.ta-note')));
+  await selectText(studyPara,'纪传');
+  await saveNote('amber',note);
+  await selectText(studyCell,'《尔雅》');
+  await saveNote('clay',note+'长注'.repeat(120));
+  await has('.gj-table-block > .ta-note.is-block[data-cell][data-tint="clay"]');
+  await click('.gj-table-block > .ta-note .ta-more');
+  await has('.gj-table-block > .ta-note.expanded');
+  await click('.gj-table-block > .ta-note .ta-more');
+  const layer = '[data-zsk-ink="'+studyPara+'"]';
+  await click('.shell-draw-toggle');
+  await center(layer);
+  await delay(130);
+  const [x,y] = await evaluate(s => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return [r.x+20,r.y+15];
+  },layer);
+  const paths = () => evaluate(s => [...document.querySelectorAll(s+' .shell-draw-path')].map(p => p.getAttribute('stroke')),layer);
+  for (const [i,c] of ['black','blue','red'].entries()) {
+    await click('[data-draw="color"][value="'+c+'"]');
+    await drag([x+60*i,y],[x+60*i+34,y+2]);
+  }
+  assert.deepEqual(await paths(),['#1C1917','#2563EB','#C24D3C']);
+  await click('.shell-draw-bar [data-undo]');
+  assert.deepEqual(await paths(),['#1C1917','#2563EB']);
+  await click('[data-draw="tool"][value="eraser"]');
+  await drag([x,y],[x+34,y+2]);
+  assert.deepEqual(await paths(),['#2563EB']);
+  await click('.shell-draw-bar [data-undo]');
+  await until(s => document.querySelectorAll(s+' .shell-draw-path').length===2,layer);
+  await click('.shell-draw-bar [data-clear]');
+  await click('.shell-draw-bar [data-clear]');
+  assert.deepEqual(await paths(),[]);
+  await click('.shell-draw-bar [data-undo]');
+  await click('.shell-draw-toggle');
+  await center(layer);
+  await delay(450);
+  const saved = await stateOf(key);
+  assert(saved.bookmarks[studyUnit].on);
+  assert.equal(saved.marks[studyPara].length,4);
+  assert.equal(saved.marks[studyCell].length,1);
+  assert.equal(Object.keys(saved.inkAnchors).length,2);
+  assert.equal(saved.position.chapter,'k-4-1-06');
+  const locationSlot = '[data-ks-slot="'+saved.position.slot+'"]';
+  const prior = await position(locationSlot);
+  if (user) await until(k => !localStorage.getItem(k+'_pending'),key);
+  await send('Page.reload');
+  await until(() => performance.getEntriesByType('navigation')[0].type === 'reload' && !document.querySelector('#zskSearch').disabled);
+  await has(star+'[aria-pressed="true"]');
+  await has('.gj-table-block > .ta-note.is-block');
+  assert.deepEqual(await paths(),['#1C1917','#2563EB']);
+  assert(Math.abs((await position(locationSlot)).top-prior.top)<=4,'reading position drift');
+  await search(note);
+  assert(!await evaluate(() => !!document.querySelector('.ks-view')));
+  await press('Escape');
+  console.log('PASS',key,'three highlights, two note colors, edit, delete, long table note, ink, erase, clear, undo, bookmark, resume and private search');
+}
+
+async function studyAccounts(member,admin) {
+  await studyTools();
+  await auth(member.cookie);
+  await go('/moni');
+  await studyTools(member.data.user);
+  const key = studyKey(member.data.user), url = '/api/modules/zhishiku/state';
+  const cloud = async () => (await api(url,undefined,member.cookie,'GET')).data.state;
+  const initial = await cloud();
+  assert(initial.bookmarks[studyUnit]?.on && initial.marks[studyCell][0].note.includes('云端词条批注'));
+  assert(!JSON.stringify(initial).includes('游客词条批注'));
+  assert.equal(Object.values(initial.drawings).flat().length,2);
+  const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument',{source:
+    '('+function () {
+      const get = window.fetch;
+      let offline = true;
+      window.fetch = function (url,opts) {
+        if (offline && url === '/api/modules/zhishiku/state' && (opts?.method || 'GET') === 'GET') {
+          offline = false;
+          return Promise.resolve(new Response('',{status:503}));
+        }
+        return get.call(this,url,opts);
+      };
+    }+')()'});
+  const start = requests.length;
+  await send('Page.reload');
+  await has('#zskSync button');
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  const other = 'k-4-1-06-03';
+  await has('[data-zsk-star="'+other+'"]');
+  await click('[data-zsk-star="'+other+'"]');
+  await delay(900);
+  assert(!requests.slice(start).includes('PUT '+url));
+  assert(!(await cloud()).bookmarks[other]);
+  assert((await stateOf(key)).bookmarks[other].on);
+  await click('#zskSync button');
+  await until(k => !localStorage.getItem(k+'_pending') && !document.querySelector('#zskSync button'),key);
+  assert((await cloud()).bookmarks[other].on);
+  async function switchTo(session) {
+    await auth(session?.cookie);
+    await evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+    await until(name => document.querySelector('#authArea').innerText.includes(name) &&
+      !document.querySelector('#zskSearch').disabled,session?.data.user.username || '登录');
+  }
+  await switchTo(admin);
+  assert(await evaluate(() => document.querySelector('#zskCount').textContent === '0' &&
+    !document.querySelector('.ta-hl,.ta-note,.shell-draw-path') && !document.body.innerText.includes('词条批注')));
+  await switchTo(member);
+  await has(star+'[aria-pressed="true"]');
+  assert(await evaluate(() => document.body.textContent.includes('云端词条批注') && !document.body.textContent.includes('游客词条批注')));
+  await switchTo(null);
+  await has(star+'[aria-pressed="true"]');
+  assert(await evaluate(() => document.body.textContent.includes('游客词条批注') && !document.body.textContent.includes('云端词条批注')));
+  console.log('PASS authenticated cloud, offline GET keeps local changes without overwriting, retry, account and guest isolation');
+}
+
 async function privacy() {
   assert(!requests.some(restricted),'guest made restricted request');
   await evaluate(() => { localStorage.clear(); sessionStorage.clear(); });
@@ -449,6 +1022,9 @@ async function privacy() {
   const credentials = {password,confirmPassword:password};
   const admin = await api('/api/register',{username:'jiabao',...credentials});
   const member = await api('/api/register',{username:'普通学员',adminUsername:'jiabao',adminPassword:password,...credentials});
+  await checkModules(admin.cookie,true);
+  await checkModules(member.cookie);
+  await studyAccounts(member,admin);
   const grant = modules => api('/api/admin/users/'+member.data.user.id+'/grants',{modules},admin.cookie,'PUT');
   const statePath = '/api/modules/gongji/state';
   const privateWord = '松泉私改甲';
@@ -491,12 +1067,17 @@ async function privacy() {
   await denied();
   assert(!requests.some(restricted),'unauthorized request');
   await grant(['xingce']);
+  await checkModules(member.cookie,true);
+  await bookshelf(member,password);
+  await idleSearch(grantedIds.filter(id => id !== 'zhishiku'));
+  await toolbarGeometry();
   await futureBook();
   await go('/xingce');
   await click('#modes button:last-child');
   await has('.xc-chapters');
   const chapter = await evaluate(() => document.querySelector('.xc-chapters [aria-pressed=true]').textContent);
   const prior = await order();
+  await referenceTrip('xingce',quiz,'尔雅',true);
   await openLayer(xh);
   assert(await evaluate(() => !/xingce|xc-/i.test(sessionStorage.getItem('zz.ks.return.v1'))));
   await click('.ks-back');
@@ -505,6 +1086,7 @@ async function privacy() {
   assert.equal(await evaluate(() => document.querySelector('.xc-chapters [aria-pressed=true]').textContent),chapter);
   await openLayer();
   await grant([]);
+  await checkModules(member.cookie);
   const start = requests.length;
   await click('.ks-back');
   await until(() => location.pathname==='/' && !!document.querySelector('#hubGrid'));
@@ -512,9 +1094,64 @@ async function privacy() {
   await go('/cuoti?src=xingce&ks=1&ku=xc-w-110&kt=x&kback=x');
   await search('尔雅');
   await clean();
+  assert(await evaluate(() => ZZKnowledgeIndex.source('xingce') === undefined));
   await denied();
   assert(!requests.slice(start).some(restricted),'revoked request');
   console.log('PASS private edits A/B/guest/cloud deletion, guest/member/revoked restricted requests 0, 404 boundaries, authorized reader');
+}
+
+async function coldReference() {
+  await go('/moni');
+  const start = requests.length;
+  await evaluate(() => {
+    const get = window.fetch;
+    let fail = true;
+    window.fetch = async function (url,opts) {
+      const result = await get.call(this,url,opts);
+      if (url === '/data/zhishiku/vol04.json' && fail) {
+        fail = false;
+        const shard = await result.json();
+        shard.units.reverse();
+        return Response.json(shard);
+      }
+      if (url === '/data/zhishiku/vol06.json') await new Promise(resolve => setTimeout(resolve,450));
+      return result;
+    };
+    const record = window.coldTimes = {long:[]};
+    new PerformanceObserver(list => {
+      record.long.push(...list.getEntries().map(e => Math.round(e.duration)));
+    }).observe({type:'longtask'});
+    const observer = new MutationObserver(() => {
+      if (!document.querySelector('.ks-hit[data-key*="zhishiku"]')) return;
+      const t = Math.round(performance.now()-record.start);
+      record.first ??= t;
+      if (!document.querySelector('.ks-tabs small').textContent.includes('检索中')) {
+        record.done = t;
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.querySelector('.ks-list'),{childList:true});
+    record.start = performance.now();
+  });
+  await type('2.6.02.01');
+  await until(() => window.coldTimes.done);
+  const {first,done,long} = await evaluate(() => window.coldTimes);
+  assert(first < done,'no streamed results while final volume is slow');
+  assert(await evaluate(() => document.querySelector('.ks-list').innerText.includes('部分讲义暂不可用') &&
+    JSON.parse(document.querySelector('.ks-hit').dataset.key)[2] === 'k-2-6-02-01'));
+  const files = volumeRequests(start);
+  assert.equal(files.length,7);
+  assert.deepEqual(files.slice(0,2),['manifest.json','vol02.json']);
+  const retry = requests.length;
+  await click('.ks-group button');
+  await until(() => document.querySelector('.ks-view') && !document.querySelector('.ks-tabs small').textContent.includes('检索中'));
+  assert.deepEqual(volumeRequests(retry),['vol04.json']);
+  assert(!await evaluate(() => document.querySelector('.ks-list').innerText.includes('部分讲义暂不可用')));
+  await search('尔雅');
+  assert.equal(await evaluate(() => JSON.parse(document.querySelector('.ks-hit').dataset.key)[4]),'k-4-1-06-02-b02-r07');
+  assert.deepEqual(volumeRequests(retry),['vol04.json']);
+  console.log('PASS cold reference first/complete ms (includes 140ms debounce and 450ms delayed last volume)',
+    first,done,'long tasks ms',long,'bad volume retried alone');
 }
 
 async function performanceChecks() {
@@ -540,6 +1177,8 @@ async function performanceChecks() {
   const data = requests.slice(start).filter(r => /\/data\/(gongji|zhengzhi)\//.test(r));
   assert.equal(data.length,9);
   assert.equal(new Set(data).size,9);
+  assert.equal(volumeRequests(start).length,7);
+  assert.equal(new Set(volumeRequests(start)).size,7);
   const timings = await evaluate(async () => {
     const out = [], input = document.querySelector('input[role=combobox]');
     for (let i=0;i<30;i++) {
@@ -558,6 +1197,7 @@ async function performanceChecks() {
     return out;
   });
   assert.equal(requests.slice(start).filter(r => /\/data\/(gongji|zhengzhi)\//.test(r)).length,9);
+  assert.equal(volumeRequests(start).length,7);
   const p95 = timings.toSorted((a,b)=>a-b)[28];
   console.log('PASS single-flight, 404 retry, warm input ms after debounce',timings,'p95',p95);
   assert(p95<=100);
@@ -591,12 +1231,13 @@ async function detailed() {
   },blank);
   const prior = await evaluate(() => JSON.parse(localStorage.getItem('gongji_study_guest')).blanks);
   await search('尔雅');
+  await chooseHit('gongji',oldRow,'focus');
   await press('Enter');
   await has('.ks-dialog');
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x:2,y:2,button:'left',clickCount:1});
   await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:2,y:2,button:'left',clickCount:1});
   await until(() => !document.querySelector('.ks-dialog'));
-  await click('.ks-jump');
+  await chooseHit('gongji',oldRow,'jump');
   assert.equal(await spot(),'《尔雅》');
   assert.deepEqual(await evaluate(() => JSON.parse(localStorage.getItem('gongji_study_guest')).blanks),prior);
   await click('.ks-back');
@@ -605,7 +1246,7 @@ async function detailed() {
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
   for (const [term,row] of [['泥河湾','02'],['1968年','05']]) {
     await search(term);
-    await click('.ks-jump');
+    await chooseHit('gongji','gj-sq-u01-b01-r'+row,'jump');
     assert.equal(await spot(),term);
     assert(await evaluate(s => {
       const b = document.querySelector(s).getBoundingClientRect(), word = document.querySelector('.ks-word');
@@ -618,7 +1259,7 @@ async function detailed() {
   assert(await evaluate(() => !document.querySelector('.ks-return') && !sessionStorage.getItem('zz.ks.return.v1')));
   await send('Emulation.setEmulatedMedia',{features:[]});
   await search('这里的河北指黄河以北');
-  await click('.ks-view');
+  await chooseHit('gongji','gj-sq-pk31');
   await has('.ks-note');
   await click('.ks-primary');
   assert.equal(await spot(),'这里的河北指黄河以北');
@@ -626,7 +1267,7 @@ async function detailed() {
   await returned();
   await delay(550);
   await search('尔雅');
-  await click('.ks-jump');
+  await chooseHit('gongji',oldRow,'jump');
   await spot();
   await send('Page.reload');
   await has('.ks-back');
@@ -671,7 +1312,7 @@ async function futureBook() {
   const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument',{source:`document.addEventListener('load',e=>{
     if (e.target.src?.endsWith('/knowledge-index.js')) {
       const K = window.ZZKnowledgeIndex;
-      K.register(K.publicBook({id:'classics',title:'典籍速查',priority:100,route:'/zhishiku',data:'/data/zhishiku/classics.json'}));
+      K.register(K.publicBook({id:'classics',title:'典籍速查',priority:101,route:'/zhishiku',data:'/data/zhishiku/classics.json'}));
     }
   },true)`});
   const intercept = e => {
@@ -683,7 +1324,7 @@ async function futureBook() {
       body:Buffer.from(json?JSON.stringify(book):html).toString('base64')}).catch(err => errors.push(err.message));
   };
   ws.addEventListener('message',intercept);
-  await send('Fetch.enable',{patterns:[{urlPattern:base+'/zhishiku*'},{urlPattern:base+'/data/zhishiku/*'}]});
+  await send('Fetch.enable',{patterns:[{urlPattern:base+'/zhishiku?book=classics*'},{urlPattern:base+'/data/zhishiku/classics.json'}]});
   for (const module of ['gongji','zhengzhi','moni','cuoti','chongci','xingce']) {
     await go('/'+module);
     await search('尔雅');
@@ -723,17 +1364,26 @@ async function readerFailure() {
       .catch(err => errors.push(err.message));
   };
   ws.addEventListener('message',intercept);
-  await send('Fetch.enable',{patterns:[{urlPattern:base+'/gongji?*',resourceType:'Document'}]});
+  await send('Fetch.enable',{patterns:['/gongji?*','/zhishiku?book=zhishiku*'].map(path =>
+    ({urlPattern:base+path,resourceType:'Document'}))});
   await search('尔雅');
-  await click('.ks-jump');
+  await chooseHit('gongji',oldRow,'jump');
   await has('.ks-layer .ks-paper');
   assert.equal(await evaluate(() => document.querySelectorAll('.ks-layer tbody tr').length),5);
   await click('.ks-layer .ks-exit');
   await returned();
   assert.deepEqual(await order(),prior);
+  await search('图5-16');
+  await click('.ks-jump');
+  await has('.ks-layer .ks-paper figure');
+  assert(await evaluate(() => document.querySelector('.ks-layer pre code').textContent.includes('\n\n') &&
+    !document.querySelector('.ks-layer :is(.ks-tools,a,input)')));
+  await click('.ks-layer .ks-exit');
+  await returned();
+  assert.deepEqual(await order(),prior);
   ws.removeEventListener('message',intercept);
   await send('Fetch.disable');
-  console.log('PASS failed reader handshake, full table fallback and unchanged exam');
+  console.log('PASS failed reader handshakes, full table and figure fallback, unchanged exam');
 }
 async function localEdit() {
   await go('/gongji?section=shengqing');
@@ -782,6 +1432,9 @@ async function deniedOnFailure() {
 
 try {
   await start();
+  await checkModules();
+  await bookshelf();
+  await idleSearch(publicIds.filter(id => id !== 'zhishiku'));
   await golden(1440,900);
   await golden(1280,720);
   await cross();
@@ -789,6 +1442,7 @@ try {
   await normal('moni',quiz);
   await normal('chongci','.cc-paper-card',xh);
   await liveExams();
+  await coldReference();
   await performanceChecks();
   await detailed();
   await offline();
@@ -797,6 +1451,9 @@ try {
   await readerFailure();
   await deniedOnFailure();
   await wrongAnswers();
+  await browseBook();
+  await bookReturn();
+  await go('/moni');
   await privacy();
   assert.deepEqual(errors,[]);
   console.log('PASS no console/page errors, requests',requests.length);

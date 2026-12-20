@@ -210,9 +210,11 @@
       const knowledge = !!item.target || !!(item.coords && index);
       const line = el(list,'div','','ks-hit');
       line.dataset.key = item.key;
+      if (item.target) line.dataset.ksRows = item.rows || 0;
       const itemBtn = button(line,'',() => act(item,false),'ks-summary');
       const title = el(itemBtn,'strong');
-      const badge = item.source?.title || item.badge;
+      const badge = item.source?.id === 'zhishiku' ? item.source.title + ' · ' + item.breadcrumb[1] :
+        item.source?.title || item.badge;
       if (badge) el(title,'span',badge,'ks-tag');
       title.append((item.block ? item.block.type + ' · ' : '') + item.title);
       if (item.rows > 1) title.append(' · 命中 ' + item.rows + ' 行');
@@ -231,7 +233,7 @@
         if (!offline) button(line,'跳转',() => act(item,true),'ks-jump').setAttribute('aria-label','跳转 ' + item.title);
       }
       line.onpointermove = () => select(line);
-      line.onfocusin = e => { selectedAction = e.target.className; select(line); };
+      line.addEventListener('focusin',e => { selectedAction = e.target.className; select(line); });
     }
     function rows() { return [...list.querySelectorAll('.ks-hit')]; }
     function select(n) {
@@ -240,10 +242,19 @@
       selection = n.dataset.key;
       n.classList.add('ks-selected');
     }
-    function render() {
+    function render(partial = false) {
       if (panel.hidden) return;
       const focus = list.contains(document.activeElement);
       const scroll = list.scrollTop;
+      // During a cold search only the order, new hits and merged row counts
+      // change. Keep existing result controls until the final full refresh.
+      const prior = partial && new Map(rows().map(n => [n.dataset.key,n]));
+      function show(item) {
+        const old = prior && prior.get(item.key);
+        if (!old || !item.target || +old.dataset.ksRows !== (item.rows || 0)) return row(item);
+        old.classList.remove('ks-selected');
+        list.append(old);
+      }
       choices.forEach((b,i) => { b.setAttribute('aria-selected',i === tab); b.tabIndex = i === tab ? 0 : -1; });
       list.setAttribute('aria-labelledby',choices[tab].id);
       list.replaceChildren();
@@ -258,17 +269,17 @@
         for (const source of groups) {
           const matches = hits.filter(h => h.source === source);
           group(source.title + ' · ' + matches.length);
-          matches.slice(0,limit).forEach(row);
+          matches.slice(0,limit).forEach(show);
           if (matches.length > limit) more();
         }
         if (!hits.length && !loading && !failures) group('未找到相关知识');
       } else {
         if (!category && pinned.length) {
           group('📚 知识库直达');
-          pinned.forEach(row);
+          pinned.forEach(show);
         }
         const gj = host.moduleId === 'gongji';
-        let items = local;
+        let items = host.moduleId === 'zhishiku' ? hits.filter(h => h.source.id === 'zhishiku') : local;
         if (gj && K) {
           const projected = hits.filter(h => h.target.source === 'gongji')
             .map(h => ({...h,category:h.target.pk ? 'paikeng' : 'knowledge'}));
@@ -293,7 +304,7 @@
         }
         const visible = items.filter(i => category ? i.category === category : !pinned.some(h => h.key === i.key));
         if (!category && items.length > visible.length) group('另有 ' + (items.length-visible.length) + ' 项已置顶');
-        visible.slice(0,gj ? 50 : limit).forEach(row);
+        visible.slice(0,gj ? 50 : limit).forEach(show);
         if (!gj && visible.length > limit) more();
         if (!items.length && !loading) group('本模块暂无匹配结果');
       }
@@ -320,8 +331,8 @@
         const idx = await getIndex();
         if (!valid()) return;
         const result = await idx.query(term,partial => {
-          if (valid()) { hits = partial; render(); }
-        });
+          if (valid()) { hits = partial; render(true); }
+        },valid);
         if (!valid()) return;
         hits = result.hits;
         failures = result.failures;
@@ -380,7 +391,7 @@
         choices[tab].focus();
         return;
       }
-      const lines = rows(), line = list.querySelector('.ks-selected');
+      const lines = rows(), line = e.target.closest('.ks-hit') || list.querySelector('.ks-selected');
       if (choices.includes(e.target) && ['ArrowRight','ArrowLeft'].includes(e.key)) {
         switchTab(1-tab);
         choices[tab].focus();
@@ -418,6 +429,8 @@
     if (channel) listen(channel,'message',refresh);
     listen(window,'pagehide',() => invalidate());
     const api = current = {reset,invalidate,dispose,beforeSubmit() { invalidate(); nav.beforeSubmit(); },
+      async readManifest() { return (await getIndex()).readManifest(); },
+      async readVolume(sectionId) { return (await getIndex()).readVolume(sectionId); },
       ready:nav.start().catch(() => { notice('原位置暂不可用'); return false; })};
     clearUI();
     return api;
@@ -437,7 +450,8 @@
         const entries = await index.unit(source.id,t.unit);
         container.replaceChildren();
         container.classList.add('ks-paper');
-        for (const entry of entries) {
+        if (entries[0]?.article) preview.render(container,entries[0],false);
+        else for (const entry of entries) {
           if (entry.target.row) continue;
           if (entry.target.kind === 'unit') {
             el(container,'h2',entry.title).dataset.ksSlot = t.unit;

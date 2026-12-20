@@ -483,14 +483,60 @@ async function publicQuizMedia(session) {
   }
 }
 
+const referenceState = '/api/modules/zhishiku/state';
+const savedReference = { v: 1, bookmarks: { 'k-4-1-06-02': { on: true, t: 123 } } };
+async function referenceBook(admin, regular) {
+  cookie = '';
+  const page = (await request('/zhishiku')).bytes;
+  assert.match(page.toString(), /zskContent/);
+  for (const url of ['/zhishiku/', '/zhishiku/index.html', '/modules/zhishiku/index.html']) {
+    assert.deepEqual((await request(url)).bytes, page);
+  }
+  for (const method of ['GET', 'HEAD']) await request('/modules/zhishiku/module.json', 404, method);
+  const manifest = await api('/data/zhishiku/manifest.json');
+  assert.deepEqual(manifest.sections.map(s => s.file), Array.from({ length: 6 }, (_, i) => 'vol0' + (i + 1) + '.json'));
+  for (const file of ['manifest.json', ...manifest.sections.map(s => s.file)]) {
+    const url = '/data/zhishiku/' + file;
+    const { bytes, headers } = await request(url);
+    assert.deepEqual(bytes, fs.readFileSync(path.join(root, 'public', url)));
+    assert.match(headers['content-type'], /^application\/json/);
+    assert(headers.etag);
+    await request(url, 304, 'GET', { 'If-None-Match': headers.etag });
+    const gzip = await request(url, 200, 'GET', { 'Accept-Encoding': 'gzip' });
+    assert.equal(gzip.headers['content-encoding'], 'gzip');
+    assert(gzip.bytes.length < bytes.length);
+    assert.equal((await request(url, 200, 'HEAD')).bytes.length, 0);
+  }
+  const window = {};
+  vm.runInNewContext((await request('/modules/zhishiku/progress.js')).bytes.toString(), { window });
+  assert.deepEqual(JSON.parse(JSON.stringify(window.ZZModuleProgress.zhishiku(savedReference))),
+    { done: 0, total: 0, parts: [] });
+  for (const method of ['GET', 'PUT']) await api(referenceState, method, { state: {} }, 401);
+  cookie = regular;
+  assert.deepEqual((await api(referenceState)).state, {});
+  const max = 2 ** 21 - Buffer.byteLength(JSON.stringify({ state: { text: '' } }));
+  await api(referenceState, 'PUT', { state: { text: 'x'.repeat(max) } });
+  await api(referenceState, 'PUT', { state: savedReference });
+  await api(referenceState, 'PUT', { state: { text: 'x'.repeat(max + 1) } }, 413);
+  cookie = admin;
+  assert.deepEqual((await api(referenceState)).state, {});
+  const other = { v: 1, position: { section: 'vol06', unit: 'k-a-1-04-05' } };
+  await api(referenceState, 'PUT', { state: other });
+  assert.deepEqual((await api(referenceState)).state, other);
+  cookie = regular;
+  assert.deepEqual((await api(referenceState)).state, savedReference);
+  console.log('[PASS] Zhishiku public pages, seven JSON files, guest 401, two accounts and exact 2 MiB limit');
+}
+
 async function quizAccess(admin, member) {
   const regular = cookie;
+  await referenceBook(admin, regular);
   const endpoint = '/api/admin/users/' + member.id + '/grants';
   const protectedMedia = '/data/xingce/media/li-img-002.png';
   // Use the actual authorized tag to exercise denied conditional requests even with a warm cache.
   const mediaTag = await checkQuizPng(protectedMedia, admin, true);
-  const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'cuoti'];
-  const grantedIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'xingce', 'cuoti'];
+  const publicIds = ['zhengzhi', 'gongji', 'zhishiku', 'moni', 'chongci', 'cuoti'];
+  const grantedIds = [...publicIds.slice(0, -1), 'xingce', 'cuoti'];
   async function check(allowed) {
     const list = await request('/api/modules', 200, 'GET', { cookie });
     assert.equal(list.headers['cache-control'], 'no-store');
@@ -840,6 +886,7 @@ try {
       assert.deepEqual(state.ans, { example: { answer: 'B' } });
     }
     assert.deepEqual(await api('/api/prefs'), savedPrefs);
+    assert.deepEqual((await api(referenceState)).state, savedReference);
     assert.deepEqual(await api(gongjiPath), savedGongji);
     assert.deepEqual(await api(gjOverrides), savedOverrides);
     assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);

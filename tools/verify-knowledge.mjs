@@ -8,8 +8,13 @@ const K = globalThis.ZZKnowledgeIndex;
 const read = path => JSON.parse(readFileSync('public' + path,'utf8'));
 const manifest = read('/data/gongji/manifest.json'), z = read('/data/zhengzhi/zhengzhi.json');
 const shards = manifest.sections.map(s => read('/data/gongji/' + s.file));
+const reference = K.source('zhishiku');
+assert.deepEqual(reference,{id:'zhishiku',title:'公基知识大全',priority:100,route:'/zhishiku',
+  data:'/data/zhishiku/manifest.json',visibility:'public',format:'book-v1'});
+const directory = read(reference.data);
+const volumes = directory.sections.map(s => ({...s,units:read('/data/zhishiku/'+s.file).units}));
 const counts = {};
-for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts]]) {
+for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts],['zhishiku',volumes]]) {
   const all = [], units = sections.flatMap(s => s.units || s.chapters.flatMap(c => c.units));
   for (const s of sections) for (const u of s.units || s.chapters.flatMap(c => c.units)) {
     all.push(...K.project(K.source(name),{ ...s,id:s.sectionId || s.id },u));
@@ -20,18 +25,27 @@ for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts]]) {
   assert.equal(new Set(all.map(e => e.key)).size,all.length);
   assert.ok(all.every(e => !e.target.mcq && !e.block.mcqs && !e.fields.some(f => f.role === '题干')));
   counts[name] = [units.length,count('block'),count('row'),blanks.length,count('pk')];
+  if (name === 'zhishiku') {
+    assert.equal(all.length,6922);
+    const fields = all.flatMap(e => e.fields);
+    assert.equal(fields.length,12194);
+    assert.equal(new Set(fields.map(f => f.slot)).size,12194);
+    assert(all.every(e => e.source === reference && e.article && e.breadcrumb[0] === reference.title));
+    assert.equal(K.find(all,'https://www.gov.cn/').length,0);
+  }
 }
-assert.deepEqual(counts,{ gongji:[57,462,709,1060,372], zhengzhi:[60,729,0,836,519] });
+assert.deepEqual(counts,{ gongji:[57,462,709,1060,372], zhengzhi:[60,729,0,836,519], zhishiku:[832,3642,2448,0,0] });
 assert.equal(K.source('xingce'),undefined);
 for (const file of ['../falv.json','%2ffalv.json','falv.json?','/data/xingce/a.json','__proto__']) {
   assert.ok(!K.validSection({id:'falv',file}));
 }
-const cfg = {id:'classics',title:'典籍速查',priority:100,route:'/zhishiku',data:'/data/zhishiku/classics.json'};
+const cfg = {id:'classics',title:'典籍速查',priority:101,route:'/zhishiku',data:'/data/zhishiku/classics.json'};
 for (const patch of [{id:'__proto__'},{id:'xingce'},{route:'/xingce'},{data:'/data/xingce/books.json'},
   {data:'/data/zhishiku/../a.json'},{data:'/data/zhishiku/%2f.json'},{data:'//invalid.example'}]) {
   assert.throws(() => K.register({...cfg,...patch}));
 }
 const requests = [];
+let concurrent = 0, peak = 0, corrupt;
 const virtual = { schemaVersion:1,id:cfg.id,sections:[{id:'dictionary',title:'辞书',units:[
   {id:'ancient',title:'古代辞书',blocks:[{type:'para',id:'erya',title:'《尔雅》',text:'**《尔雅》** 中有《释丘》一篇。',aliases:['古辞书']},
     {type:'table',id:'table',title:'表名',columns:['甲','乙'],rows:[{id:'abc',cells:['不能跨','格命中']}]},
@@ -41,7 +55,14 @@ globalThis.fetch = async (path,opts) => {
   assert.equal(opts.redirect,'error');
   requests.push(path);
   assert.match(path,/^\/data\/(gongji|zhengzhi|zhishiku)\/[\w-]+\.json$/);
-  return {ok:true,json:async () => path === cfg.data ? virtual : read(path)};
+  peak = Math.max(peak,++concurrent);
+  await new Promise(r => setImmediate(r));
+  concurrent--;
+  return {ok:true,json:async () => {
+    const data = path === cfg.data ? virtual : read(path);
+    corrupt?.(data,path);
+    return data;
+  }};
 };
 const idx = K.create({});
 assert.deepEqual(await idx.query('《》…'),{hits:[],failures:0});
@@ -53,8 +74,11 @@ const query = async term => {
 };
 const [erya,quoted] = await Promise.all([query('尔雅'),query('《尔雅》')]);
 assert.deepEqual(quoted.map(h => h.key),erya.map(h => h.key));
-assert.equal(erya.length,2);
-const [table,pit] = erya;
+assert.deepEqual(erya.map(h => h.source.id),['zhishiku','zhishiku','gongji','gongji']);
+assert.deepEqual(erya.slice(0,2).map(h => h.target.slot),['k-4-1-06-02-b02-r07:c1','k-3-1-01-01-b02']);
+assert(!erya.some(h => h.field.plain.includes('拉斐尔')));
+assert.equal(K.direct(erya)[0].target.row,'k-4-1-06-02-b02-r07');
+const [table,pit] = erya.filter(h => h.source.id === 'gongji');
 assert.equal(table.target.slot,'gj-sq-u01-b01-r01:c1');
 assert.equal(table.block.rows.length,5);
 assert.equal(table.block.rows.flatMap(r => r.cells.flatMap(c => c.blanks)).length,5);
@@ -70,8 +94,40 @@ for (const i of [0,1]) assert.ok(politics.some(h => h.target.block === 'u-23-b-'
 const p = politics.find(h => h.target.block === 'u-23-b-0');
 assert.equal((await idx.resolve({...p.target,block:'u-23-b-9'},p.match)).target.block,p.target.block);
 assert.ok((await query('民事权利能力')).some(h => h.tier === 100));
-assert.equal(requests.length,9);
-assert.equal(new Set(requests).size,9);
+for (const [q,slot] of [['2.6.02.01','k-2-6-02-01'],['２．６．０２．０１','k-2-6-02-01'],
+  ['图5-16','k-5-2-03-03-b02:title'],['治安计时','k-a-1-04-05-b01-r07:c0']]) {
+  const [hit] = await query(q);
+  assert.equal(hit.target.slot,slot);
+  assert.equal((await idx.resolve(hit.target,hit.match)).field,hit.field);
+}
+const oldRequests = requests.filter(p => /^\/data\/(gongji|zhengzhi)\//.test(p));
+assert.equal(oldRequests.length,9);
+assert.equal(new Set(oldRequests).size,9);
+assert.equal(requests.length,16);
+assert.equal(peak,3);
+assert.deepEqual(requests.filter(p => p.startsWith('/data/zhishiku/')).sort(),
+  [reference.data,...volumes.map(v => '/data/zhishiku/'+v.file)]);
+
+const target = K.create({}), start = requests.length;
+for (const invalid of ['vol07','../vol01','vol01.json','vol06?']) await assert.rejects(target.readVolume(invalid));
+assert.equal(requests.length,start);
+assert.equal((await target.resolve({source:'zhishiku',unit:'k-a-1-04-05'})).target.section,'vol06');
+assert.equal((await target.unit('zhishiku','k-a-1'))[0].target.unit,'k-a-1-01-01');
+assert.equal(await target.resolve({source:'zhishiku',unit:'k-5-4',section:'vol01'}),null);
+assert.deepEqual(requests.slice(start),[reference.data,'/data/zhishiku/vol06.json']);
+const retry = K.create({});
+corrupt = book => { book.sections[0].file = '../xingce/manifest.json'; };
+await assert.rejects(retry.readManifest());
+corrupt = (shard,path) => { if (path.endsWith('/vol04.json')) shard.units.reverse(); };
+const partial = [], first = requests.length;
+const incomplete = await retry.query('2.6.02.01',hits => partial.push(hits[0]));
+assert.equal(requests.slice(first).find(p => p.includes('/vol')),'/data/zhishiku/vol02.json');
+assert.equal(incomplete.failures,1);
+assert(partial.length && incomplete.hits[0].target.slot === 'k-2-6-02-01');
+corrupt = null;
+const beforeRetry = requests.length;
+assert.equal((await retry.query('2.6.02.01')).failures,0);
+assert.deepEqual(requests.slice(beforeRetry),['/data/zhishiku/vol04.json']);
 const f = K.markup('正文','test','Ａ**{{甲}}**《乙》C',{},{i:0});
 assert.equal(f.plain,'Ａ甲《乙》C');
 assert.deepEqual(f.bold,[{start:1,end:2}]);
@@ -81,7 +137,7 @@ assert.deepEqual(K.normalize('😀①㍿').offsetMap.at(-1),{start:3,end:4});
 const edits = { textEdits:{ [table.target.slot]:{ text:'**新私改词**',updatedAt:3 } } };
 const edited = K.create({ owner:'guest',overlay:() => edits });
 assert.equal((await edited.query('新私改词')).hits.length,1);
-assert.equal((await edited.query('尔雅')).hits.length,1);
+assert.deepEqual((await edited.query('尔雅')).hits.map(h => h.source.id),['zhishiku','zhishiku','gongji']);
 delete edits.textEdits[table.target.slot];
 edited.invalidate();
 assert.equal((await edited.query('新私改词')).hits.length,0);

@@ -79,6 +79,49 @@ html.ks-lock { overflow:hidden; scrollbar-gutter:stable; }
 .ks-paper { padding:0 28px 28px; font-size:16px; line-height:1.95; overflow-wrap:anywhere; white-space:pre-wrap; }
 .ks-paper p { margin:10px 0; }
 .ks-paper h3 { font-size:17px; margin:8px 0; }
+.ks-paper .ks-heading { line-height:1.5; margin:18px 0 10px; color:var(--ks-red); }
+.ks-paper .ks-level-1 { font-size:20px; }
+.ks-paper .ks-level-2 { font-size:18px; }
+.ks-paper .ks-level-4 { color:var(--ks-ink); }
+.ks-paper .ks-source { border-top:1px solid var(--ks-line); padding-top:12px; color:var(--ks-dim); font-size:14px; }
+.ks-paper blockquote { margin:14px 0; padding:10px 16px; background:#f7f0e4; border-left:3px solid #b58158; }
+.ks-paper .ks-items { padding-inline-start:1.65em; margin:12px 0; }
+.ks-paper ul.ks-items { list-style:disc; }
+.ks-paper ol.ks-items { list-style:decimal; }
+.ks-paper :is(.ks-link,.ks-citation) { text-decoration:underline; text-underline-offset:3px; color:var(--ks-red); }
+.ks-paper .ks-citation { color:#345e70; }
+.ks-paper .ks-reference { color:#765637; }
+.ks-paper .ks-scroll {
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-x:contain;
+  scrollbar-width:thin;
+  margin:14px 0;
+  box-sizing:border-box;
+}
+.ks-paper :is(.ks-scroll,a):focus-visible { outline:2px solid #a64d30; outline-offset:-2px; }
+.ks-paper .ks-figure { min-width:0; margin:16px 0; }
+.ks-figure figcaption { line-height:1.75; }
+.ks-figure pre.ks-scroll {
+  padding:16px;
+  border:1px solid var(--ks-line);
+  border-radius:9px;
+  background:#faf5ec;
+  white-space:pre;
+  overflow-wrap:normal;
+  word-break:normal;
+  font:1em/1.32 SimSun,'Noto Sans Mono CJK SC',monospace;
+}
+.ks-figure pre :is(code,mark) {
+  white-space:inherit;
+  overflow-wrap:inherit;
+  word-break:inherit;
+  font:inherit;
+}
+.ks-figure pre code { padding:0; color:inherit; background:none; }
+.ks-head .ks-status { color:var(--ks-red); }
+.ks-head .ks-origin { color:var(--ks-red); }
+.ks-head .ks-origin[hidden] { display:none; }
 .ks-paper .ks-table { border-collapse:separate; border-spacing:0; width:100%; border:1px solid #ded2bc; background:var(--ks-paper); font-size:15px; border-radius:9px; }
 .ks-dialog .ks-table:only-child caption:not(:has(mark)) { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 .ks-table caption { text-align:left; font-size:16px; padding:0 0 9px; font-weight:650; }
@@ -133,6 +176,7 @@ html.ks-lock { overflow:hidden; scrollbar-gutter:stable; }
   .ks-head,.ks-tools { padding:12px; }
   .ks-head h2 { font-size:18px; }
   .ks-line { gap:5px; }
+  .ks-head .ks-line button { padding:7px 6px; }
   .ks-paper { padding:0 12px 14px; }
   .ks-table th,.ks-table td { padding:9px; font-size:14px; }
   .ks-return { right:50%; transform:translateX(50%); bottom:calc(16px + env(safe-area-inset-bottom)); }

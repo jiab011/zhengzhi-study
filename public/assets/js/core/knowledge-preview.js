@@ -6,24 +6,55 @@
   const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
   let close = () => {}, clear = () => {};
 
-  function render(container, hit, hidden, active) {
+  function render(container, hit, hidden, active, follow) {
     const { field, range } = hit;
+    const reference = hit.source.id === 'zhishiku';
+    function link(parent,span) {
+      // No interactive links in the read-only exam fallback.
+      if (!follow) return el(parent,'span','','ks-reference');
+      if (span.to && /^k-[a0-9-]+$/.test(span.to)) {
+        const a = el(parent,'a','','ks-link');
+        a.href = '#' + span.to;
+        a.dataset.ksTo = span.to;
+        a.onauxclick = e => e.preventDefault();
+        a.onclick = e => { e.preventDefault(); follow(span.to,a); };
+        return a;
+      }
+      try {
+        const url = new URL(span.url);
+        if (url.protocol === 'https:' && url.hostname && !url.username && !url.password) {
+          const a = el(parent,'a','','ks-citation');
+          a.setAttribute('href',span.url);
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+          return a;
+        }
+      } catch {}
+      return parent;
+    }
     function write(parent, f) {
       parent.dataset.ksSlot = f.slot;
-      const spans = active?.(f) || f.blanks;
+      const spans = reference ? [] : active?.(f) || f.blanks;
+      const links = reference && f.links || [];
       const mark = f === field ? range : null;
       const points = [0, f.plain.length];
-      for (const s of [...spans,...f.bold,mark]) if (s) points.push(s.start,s.end);
+      for (const s of [...spans,...f.bold,...links,mark]) if (s) points.push(s.start,s.end);
       const sorted = [...new Set(points)].sort((a,b) => a - b);
-      let word, answer, previous;
+      let word, answer, previous, linked, root = parent;
       for (let j = 1; j < sorted.length; j++) {
         const start = sorted[j-1], end = sorted[j];
         const inside = s => s && s.start <= start && s.end >= end;
         const blank = spans.find(inside);
-        if (inside(mark)) word ||= el(parent,'mark','', 'ks-mark');
+        const target = links.find(inside);
+        if (target !== linked) {
+          linked = target;
+          root = target ? link(parent,target) : parent;
+          word = null;
+        }
+        if (inside(mark)) word ||= el(root,'mark','', 'ks-mark');
         else word = null;
         if (blank && hidden && previous === blank) continue;
-        let node = word || parent;
+        let node = word || root;
         if (blank) {
           if (previous !== blank || answer.parentElement !== node) {
             answer = el(node,'span','',hidden ? 'ks-blank' : 'ks-answer');
@@ -36,15 +67,24 @@
       }
       if (word || parent.querySelector('mark')) parent.closest('tr')?.classList.add('ks-match');
     }
+    function scrollBox(parent,tag,label) {
+      const box = el(parent,tag,'','ks-scroll');
+      box.tabIndex = 0;
+      box.setAttribute('role','region');
+      box.setAttribute('aria-label',label);
+      return box;
+    }
     function block(b, nested) {
       if (b.rows) {
-        const table = el(container,'table','','ks-table');
+        const box = reference ? scrollBox(container,'div','表格 · 可横向滚动') : container;
+        const table = el(box,'table','','ks-table');
         table.style.minWidth = Math.min(b.headers.length * 135, 1300) + 'px';
-        write(el(table,'caption'),b.caption);
+        if (b.caption) write(el(table,'caption'),b.caption);
         const head = el(el(table,'thead'),'tr');
-        for (const f of b.headers) {
+        for (const [i,f] of b.headers.entries()) {
           const th = el(head,'th');
           th.scope = 'col';
+          if (b.align?.[i] === 'right') th.style.textAlign = 'right';
           write(th,f);
         }
         const body = el(table,'tbody');
@@ -54,8 +94,25 @@
           row.cells.forEach((f,i) => {
             const cell = el(tr,i ? 'td' : 'th');
             if (!i) cell.scope = 'row';
+            if (b.align?.[i] === 'right') cell.style.textAlign = 'right';
             write(cell,f);
           });
+        }
+      } else if (reference) {
+        if (b.type === '图示') {
+          const figure = el(container,'figure','','ks-figure');
+          write(el(figure,'figcaption'),b.fields[0]);
+          write(el(scrollBox(figure,'pre','图示 · 可横向滚动'),'code'),b.fields[1]);
+        } else if (b.type === '列表') {
+          const list = el(container,b.ordered ? 'ol' : 'ul','','ks-items');
+          for (const f of b.fields) write(el(list,'li'),f);
+        } else if (b.level) {
+          const title = el(container,'h3','','ks-heading ks-level-'+b.level);
+          title.setAttribute('aria-level',b.level);
+          write(title,b.fields[0]);
+        } else {
+          const n = el(container,b.type === '引用' ? 'blockquote' : 'p','',b.type === '来源' ? 'ks-source' : '');
+          write(n,b.fields[0]);
         }
       } else if (b.type === '排坑') {
         el(container,'strong',b.correct ? '判断正确' : '判断错误','ks-tag');
@@ -72,8 +129,12 @@
       }
       if (!nested && b.children) for (const child of b.children) block(child,true);
     }
-    if (hit.block.type === '单元' && field) write(el(container,'h3'),field);
-    block(hit.block,false);
+    if (reference) {
+      for (const child of hit.article.children) block(child,true);
+    } else {
+      if (hit.block.type === '单元' && field) write(el(container,'h3'),field);
+      block(hit.block,false);
+    }
   }
   function open(hit, index, jump) {
     close();
@@ -82,17 +143,30 @@
     modal.dataset.ksUi = '';
     modal.setAttribute('aria-labelledby','ks-title');
     const head = el(modal,'div','','ks-head'), actions = el(head,'div','','ks-line');
-    el(actions,'b',hit.source.title + ' · ' + hit.block.type);
+    const reference = hit.source.id === 'zhishiku';
+    const badge = el(actions,'b');
+    const trail = [];
+    let version = 0;
+    const back = reference && button(actions,'← 返回出处',() => {
+      if (!trail.length) return;
+      version++;
+      const saved = trail.pop();
+      hit = saved.hit;
+      paint(saved);
+    },'ks-origin');
     if (jump) button(actions,'跳转原文',() => jump(hit),'ks-primary');
     const exit = button(actions,'关闭 Esc',() => close(),'ks-exit');
     exit.autofocus = true;
-    el(head,'h2',hit.title).id = 'ks-title';
-    el(head,'small',hit.breadcrumb.slice(1).join('  /  '));
-    const tools = el(modal,'div','','ks-tools'), label = el(tools,'span','原文 · 挖空已展开');
+    const title = el(head,'h2'), path = el(head,'small');
+    title.id = 'ks-title';
+    const status = reference && el(head,'small','','ks-status');
+    if (status) status.setAttribute('role','status');
+    const tools = !reference && el(modal,'div','','ks-tools');
+    const label = tools && el(tools,'span','原文 · 挖空已展开');
     const paper = el(modal,'div','','ks-paper');
     paper.tabIndex = 0;
     let hidden = false, active, fallback = false;
-    const toggle = button(tools,'隐藏挖空',async () => {
+    const toggle = tools && button(tools,'隐藏挖空',async () => {
       toggle.disabled = true;
       try { active ||= await index.blanks(hit.target.source); }
       catch { fallback = true; }
@@ -103,16 +177,50 @@
       toggle.textContent = hidden ? '显示挖空' : '隐藏挖空';
       paint();
     });
-    function paint() {
+    async function follow(unit,anchor) {
+      const token = ++version;
+      status.textContent = '正在打开原文…';
+      try {
+        const next = await index.resolve({source:'zhishiku',unit});
+        if (!modal.open || token !== version) return;
+        if (!next) throw Error('无效书内链接');
+        trail.push({hit,top:paper.scrollTop,link:[...paper.querySelectorAll('.ks-link')].indexOf(anchor),
+          left:[...paper.querySelectorAll('.ks-scroll')].map(n => n.scrollLeft)});
+        hit = next;
+        paint();
+        back.focus({preventScroll:true});
+      } catch {
+        if (modal.open && token === version) status.textContent = '原文暂不可用，请重新点击链接';
+      }
+    }
+    function paint(saved) {
+      const token = version;
+      badge.textContent = hit.source.title + ' · ' + hit.block.type;
+      title.textContent = hit.title;
+      path.textContent = hit.breadcrumb.slice(1,reference ? -1 : undefined).join('  /  ');
+      if (reference) {
+        back.hidden = !trail.length;
+        status.textContent = '';
+        paper.scrollTop = 0;
+      }
       paper.replaceChildren();
-      render(paper,hit,hidden,active);
+      render(paper,hit,hidden,active,reference ? follow : null);
       requestAnimationFrame(() => {
-        const mark = paper.querySelector('mark');
+        if (!modal.open || token !== version) return;
+        if (saved) {
+          paper.scrollTop = saved.top;
+          paper.querySelectorAll('.ks-scroll').forEach((n,i) => { n.scrollLeft = saved.left[i]; });
+          paper.querySelectorAll('.ks-link')[saved.link]?.focus({preventScroll:true});
+          return;
+        }
+        const mark = paper.querySelector('mark') || (reference && hit.field &&
+          paper.querySelector('[data-ks-slot="' + CSS.escape(hit.field.slot) + '"]'));
         if (!mark) return;
         const r = mark.getBoundingClientRect(), box = paper.getBoundingClientRect();
         const top = mark.closest('table')?.tHead.offsetHeight || 0;
         paper.scrollTop += r.top - box.top - (paper.clientHeight + top - r.height) / 2;
-        paper.scrollLeft += r.left - box.left - (paper.clientWidth - r.width) / 2;
+        const scroll = mark.closest('.ks-scroll') || paper;
+        scroll.scrollLeft += r.left - scroll.getBoundingClientRect().left - (scroll.clientWidth - r.width) / 2;
       });
     }
     close = (focus = true) => {
@@ -197,7 +305,7 @@
     await document.fonts?.ready;
     await frame(); await frame();
     if (signal.aborted || !root.isConnected) return;
-    const blanks = hit?.field && (host.blanks?.(hit.field) || hit.field.blanks);
+    const blanks = hit?.source?.id === 'zhishiku' ? [] : hit?.field && (host.blanks?.(hit.field) || hit.field.blanks);
     const {ranges,wraps} = fragments(root,hit,blanks);
     const anchor = wraps[0] || ranges[0] || root;
     const rect = () => anchor.getBoundingClientRect();

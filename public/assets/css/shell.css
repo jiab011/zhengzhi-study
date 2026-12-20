@@ -588,10 +588,12 @@
 .admin-grants [role="status"] { color: var(--crimson); margin-left: auto; }
 
 /* Only study pages use the fixed-size tool slots. */
+html:has(header.module-bar) { scrollbar-gutter: stable; }
 header.module-bar {
   --pad: 18px; --gap: 8px; --clock: 104px; --pen: 70px; --user: 176px;
-  --search: 230px; --book-search: 170px; --buttons: 378px;
+  --search: 230px; --buttons: 378px;
   height: 56px;
+  min-height: 56px;
   flex-wrap: nowrap;
   padding: 0 var(--pad);
   gap: var(--gap);
@@ -623,13 +625,16 @@ header.module-bar {
 .module-bar .user-pill { min-width: 0; gap: 4px; padding: 0 6px; }
 .module-bar .admin-badge-btn { padding: 0 4px; }
 .module-bar .sync-dot { flex: none; }
-.module-bar .bar-actions > :is(.qz-search-box,.gj-search-box,.search-box) {
+header.module-bar .bar-actions > :is(.qz-search-box,.gj-search-box,.search-box) {
   width: var(--search);
+  height: 32px;
+  order: 1;
   flex: none;
 }
-.module-bar .bar-actions > .search-box { width: var(--book-search); }
-.module-bar .bar-actions > div input { width: 100%; min-width: 0; }
-.module-bar .bar-actions:has(#chipXh) { width: calc(var(--buttons) + var(--book-search) + var(--gap)); gap: 4px; }
+header.module-bar .bar-actions > div input {
+  box-sizing: border-box; width: 100%; min-width: 0; height: 32px;
+}
+.module-bar .bar-actions:has(#chipXh) { width: calc(var(--buttons) + var(--search) + var(--gap)); gap: 4px; }
 .module-bar .bar-actions:has(#chipXh) .chip { flex: auto; justify-content: center; padding: 0 3px; }
 .module-bar .bar-more { display: none; }
 :is(#tocSidebar,#gjSidebar) :is(.topbar-stats,.gj-topbar-stats) {
@@ -748,7 +753,7 @@ body.shell-drawing > :is(main,.shell,.gj-shell) {
 @media (max-width: 1231px) {
   header.module-bar {
     --pad: 12px; --gap: 6px; --clock: 94px; --pen: 64px; --user: 156px;
-    --search: 196px; --book-search: 128px; --buttons: 320px;
+    --search: 196px; --buttons: 320px;
   }
   .module-bar .topbar-back { font-size: 14px; padding: 0 7px; gap: 0; }
   .module-bar .topbar-back span { display: none; }
@@ -757,7 +762,7 @@ body.shell-drawing > :is(main,.shell,.gj-shell) {
 @media (max-width: 1015px) {
   header.module-bar {
     --pad: 10px; --clock: 88px; --pen: 62px; --user: 136px;
-    --search: 160px; --book-search: 120px; --buttons: 291px;
+    --search: 160px; --buttons: 291px;
   }
   .module-bar .bar-actions:has(#chipXh) .chip { padding: 0 1px; font-size: 11.5px; }
   .module-bar .user-pill { padding: 0 3px; }
@@ -767,7 +772,7 @@ body.shell-drawing > :is(main,.shell,.gj-shell) {
   .module-bar .qz-stat-pill { display: inline-flex; }
 }
 @media (max-width: 867px) {
-  header.module-bar { --gap: 5px; --user: 116px; --book-search: 110px; --buttons: 238px; }
+  header.module-bar { --gap: 5px; --user: 116px; --search: clamp(110px, 100vw - 658px, 160px); --buttons: 238px; }
   .module-bar .bar-actions:has(#chipXh) .chip { font-size: 0; gap: 0; letter-spacing: 0; }
   .module-bar .bar-actions .chip::after { content: attr(data-short); font-size: 12px; }
   .module-bar .auth-area .chip { padding: 0 3px; font-size: 12px; }
@@ -783,7 +788,7 @@ body.shell-drawing > :is(main,.shell,.gj-shell) {
     border: 1px solid #e5dfd3; background: #fffefa; border-radius: 9px; box-shadow: var(--shadow-float);
   }
   .module-bar .bar-more[aria-expanded=true] + #barActions { display: flex; }
-  .module-bar .bar-actions > :is(.qz-search-box,.gj-search-box,.search-box) { width: 100%; }
+  header.module-bar .bar-actions > :is(.qz-search-box,.gj-search-box,.search-box) { width: 100%; order: -1; }
   .module-bar .shell-draw-toggle span { display: none; }
 }
 @media (max-width: 519px) {

@@ -9,8 +9,8 @@ const read = file => readFileSync(new URL('../public/' + file, import.meta.url),
 const json = file => JSON.parse(read(file));
 const delay = () => new Promise(resolve => setImmediate(resolve));
 const plain = x => JSON.parse(JSON.stringify(x));
-const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'cuoti'];
-const allIds = [...publicIds, 'xingce'];
+const publicIds = ['zhengzhi', 'gongji', 'zhishiku', 'moni', 'chongci', 'cuoti'];
+const allIds = [...publicIds.slice(0,-1), 'xingce', 'cuoti'];
 const modules = allIds.map(id => json('modules/' + id + '/module.json'));
 const meta = modules.find(m => m.id === 'cuoti');
 assert.equal(meta.visibility, 'public');
@@ -35,6 +35,7 @@ const again = { ...bad, n: 2, twice: true };
 const done = { ...again, cleared: true };
 function fixture() {
   return plain({
+    zhishiku: { bookmarks: { 'k-4-1-06-02': { on: true, t: 123 } } },
     zhengzhi: { mcqs: { 'mcq-1-1': { pick: 'D', ok: false }, b: { ok: true }, c: { ok: false, fixed: true } } },
     gongji: { mcqs: { 'gj-q-bs-004': { picked: 'B', ok: false, t: 1 }, d: { ok: false, deprecated: true }, e: { fixed: true } } },
     moni: { wrong: { 'moni.BS01.49': bad, 'pool-mcq-1-1': bad, 'xc-l-001': again, f: done } },
@@ -77,6 +78,7 @@ browser.ZZQuizState.createStore = (src, opts) => { log.push('store:' + src); ret
 const guarded = new Proxy(state, {
   get(obj, name) {
     assert.notEqual(name, 'xingce', 'read restricted state');
+    assert.notEqual(name, 'zhishiku', 'read a reference book as a wrong-answer source');
     return obj[name];
   }
 });
@@ -95,6 +97,8 @@ const errors = [];
 const book = await agg.open(publicIds, { id: 1 }, msg => errors.push(msg));
 assert.deepEqual(errors, []);
 assert.equal(book.rows.length, 5);
+assert(!book.rows.some(r => r.src === 'zhishiku'));
+assert(!log.some(s => s.includes('zhishiku')));
 assert.equal(log.some(s => s.includes('xingce')), false, log.join(' '));
 assert.deepEqual(log.filter(s => s.startsWith('/data/gongji/')).sort(), ['/data/gongji/falv.json', '/data/gongji/manifest.json']);
 assert(book.rows.find(r => r.qid === 'moni.BS01.49').material);
@@ -229,11 +233,12 @@ const context = { window: {} };
 vm.runInNewContext(read('assets/js/hub.js'), context);
 const hub = context.window.ZZHub;
 for (const [id, style] of Object.entries({ moni: 'paper', chongci: 'paper', cuoti: 'notebook',
-  zhengzhi: 'book', gongji: 'book', xingce: 'book' })) assert.equal(hub.shape(id), 'is-' + style);
+  zhengzhi: 'book', gongji: 'book', zhishiku: 'book', xingce: 'book' })) assert.equal(hub.shape(id), 'is-' + style);
 const saved = ['cuoti', 'moni', 'moni', 'gone', 'zhengzhi', 'gongji', 'chongci'];
 const sorted = plain(hub.orderedModules(modules, saved)).map(m => m.id);
-assert.deepEqual(sorted, ['cuoti', 'moni', 'zhengzhi', 'gongji', 'chongci', 'xingce']);
-assert.deepEqual(plain(hub.orderedModules(modules.slice(0, 5), sorted)).map(m => m.id), sorted.slice(0, 5));
+assert.deepEqual(sorted, ['cuoti', 'moni', 'zhengzhi', 'gongji', 'chongci', 'zhishiku', 'xingce']);
+const visibleOrder = sorted.filter(id => publicIds.includes(id));
+assert.deepEqual(plain(hub.orderedModules(modules.filter(m => publicIds.includes(m.id)), sorted)).map(m => m.id), visibleOrder);
 
 console.log('OK: metadata, 200 political questions, aggregation, permission isolation, writes, aliases and order');
 const require = createRequire(import.meta.url);
@@ -285,9 +290,10 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
     run('assets/js/hub-mix.js');
     w.ZZApi.requestJson = async path => ({ ok: true, data: await (await w.fetch(path)).json() });
   }
-  if (isHub) for (const m of visible) run('modules/' + m.id + '/progress.js');
+  if (isHub) for (const m of visible) if (m.id !== 'zhishiku') run('modules/' + m.id + '/progress.js');
   run(isHub ? 'assets/js/hub.js' : 'modules/cuoti/cuoti.js');
   await delay();
+  assert(!calls.some(s => s.includes('zhishiku')), calls.join(' '));
   if (!grant) {
     assert.doesNotMatch(doc.documentElement.outerHTML + w.location.href, /xingce|北宋行测文理|xc-l-001/i);
     assert(!calls.some(s => s.includes('xingce')), calls.join(' '));
@@ -338,6 +344,7 @@ if (JSDOM) {
       assert.deepEqual(drawKeys(), originalKeys);
     }
     assert.equal(!!doc.querySelector('[data-value="xingce"]'), grant);
+    assert(!doc.querySelector('[data-value="zhishiku"], [data-review-key^="zhishiku"]'));
     assert.equal(doc.querySelector('#sources button b')?.textContent, grant ? '7' : '5', doc.body.textContent);
     if (grant) {
       const layers = [...doc.querySelectorAll('#reviewPage .shell-draw-layer')];
@@ -392,7 +399,10 @@ if (JSDOM) {
     grid.releasePointerCapture = () => { capture = null; };
     const order = () => [...grid.querySelectorAll('.hub-card')].map(c => c.dataset.moduleId);
     const cached = () => JSON.parse(w.localStorage.getItem(signedIn ? 'zz.hub.homeOrder.1' : 'zz.hub.homeOrder'));
-    assert.deepEqual(order(), sorted.slice(0, 5));
+    assert.deepEqual(order(), visibleOrder);
+    const reference = grid.querySelector('.hub-card.is-book[data-module-id="zhishiku"]');
+    assert.match(reference.querySelector('.hub-reading').textContent, /6 卷 · 832 词条/);
+    assert(!reference.querySelector('.hub-retry, progress, [role="progressbar"]'));
     assert.equal(uploads.length, Number(signedIn));
     assert.equal(grid.querySelector('.hub-label strong').textContent, '5');
     assert(grid.querySelector('[data-hub-action="mix"]') && grid.querySelector('a[href="/moni"]'));
@@ -400,7 +410,7 @@ if (JSDOM) {
     await delay();
     const dialog = doc.querySelector('.hub-mix');
     assert(dialog.open && dialog.querySelector('.mix-list .mix-row'));
-    assert.doesNotMatch(dialog.outerHTML, /xingce|北宋行测文理/);
+    assert.doesNotMatch(dialog.outerHTML, /xingce|北宋行测文理|zhishiku|公基知识大全/);
     dialog.querySelector('[data-size="30"]').click();
     assert.match(dialog.querySelector('footer strong').textContent, /30/);
     dialog.querySelector('header button').click();
@@ -428,7 +438,7 @@ if (JSDOM) {
       assert(grid.querySelector('.hub-slot') && first.classList.contains('is-dragging'));
       if (action === 'Escape') doc.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape' }));
       else point(grid, action, 20);
-      if (action !== 'pointerup') assert.deepEqual(order(), sorted.slice(0, 5));
+      if (action !== 'pointerup') assert.deepEqual(order(), visibleOrder);
     }
     assert.equal(order()[0], 'moni');
     assert.deepEqual(cached(), order());

@@ -89,6 +89,15 @@
 .hub-card .foil { position:absolute; left:15%; top:13%; font:500 clamp(9px,4.2cqw,13px)/1.4 Georgia,var(--font-serif); color:#f4cf98; letter-spacing:.13em }
 .hub-card .bookname { position:absolute; left:15%; top:25%; font:700 clamp(15px,10.7cqw,34px)/1.5 var(--font-serif); letter-spacing:.055em }
 .hub-card .cover-art { position:absolute; left:8%; bottom:6%; width:91%; height:48%; color:#f5d39b }
+.hub-card[data-module-id="zhishiku"] .hub-reading {
+  color: var(--fill);
+  font: 600 clamp(12px, 5.6cqw, 16px)/1.5 var(--font-serif);
+  letter-spacing: .055em;
+}
+@container (max-width: 174px) {
+  .hub-card[data-module-id="zhishiku"] .hub-reading { letter-spacing: 0; }
+  .hub-card[data-module-id="zhishiku"] .bookname { font-size: 10.7cqw; }
+}
 .hub-card .rib { position:absolute; top:0; right:14%; background:#c59653; width:5%; height:14%; clip-path:polygon(0 0,100% 0,100% 100%,50% 82%,0 100%); box-shadow:inset 1px 0 #fff4 }
 .hub-card .paper { background:#fffdf6; color:var(--ink); border-radius:2px; box-shadow:0 2px #dacfb8,1px 4px #fffdf6,0 5px #d7cbb8,2px 11px 15px -4px #412b1830 }
 .hub-card .paper:before { inset:6% 7% 7% 8%; border-block:1px solid #aa9159; background:none }

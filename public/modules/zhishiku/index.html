@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>公基知识大全</title>
+  <script src="/assets/js/core/return-anchor.js"></script>
+  <link rel="stylesheet" href="/assets/css/tokens.css">
+  <link rel="stylesheet" href="/assets/css/text-annotator.css">
+  <link rel="stylesheet" href="/assets/css/shell.css">
+  <link rel="stylesheet" href="/assets/css/knowledge.css">
+  <link rel="stylesheet" href="/modules/zhishiku/zhishiku.css">
+</head>
+<body>
+<header class="module-bar topbar">
+  <div class="topbar-left">
+    <a class="topbar-back" aria-label="返回全部模块" href="/">←<span>全部模块</span></a>
+    <button type="button" class="btn-icon" id="zskToggleToc" aria-controls="zskSidebar" aria-label="展开或收起目录" aria-expanded="false">☰</button>
+    <div class="brand"><span class="brand-mark">典</span><span>公基知识大全</span></div>
+  </div>
+  <div class="topbar-controls">
+    <button type="button" class="bar-more" aria-label="搜索" aria-expanded="false" aria-controls="barActions">
+      <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg>
+    </button>
+    <div class="bar-actions" id="barActions">
+      <div class="gj-search-box">
+        <input class="gj-search-input" id="zskSearch" type="text" aria-label="搜索知识点" placeholder="搜索知识点或词条编号" autocomplete="off" disabled>
+        <button class="gj-search-clear" id="zskClear" type="button" aria-label="清除搜索">✕</button>
+      </div>
+    </div>
+    <div class="topbar-tools"></div>
+    <div class="auth-area" id="authArea">
+      <button class="btn-auth" id="btnOpenAuth" type="button">登录 / 注册</button>
+    </div>
+  </div>
+</header>
+
+<div class="shell zsk-shell">
+  <div id="zskShade" hidden></div>
+  <aside id="zskSidebar" aria-label="阅读导航" hidden>
+    <div class="zsk-toc-head"><b>全书目录</b><button type="button" id="zskCurrent">定位当前</button></div>
+    <details id="zskBookmarks">
+      <summary>星标收藏 <span id="zskCount"></span></summary>
+      <nav id="zskStars" aria-label="星标收藏"></nav>
+    </details>
+    <nav id="zskTree" aria-label="全书目录"></nav>
+  </aside>
+  <main id="zskMain">
+    <div id="zskMessage" role="status" aria-live="polite">正在打开《公基知识大全》…</div>
+    <div id="zskContent"></div>
+  </main>
+</div>
+<button type="button" id="zskBack" hidden>← 返回出处</button>
+<div id="zskSync" role="status" aria-live="polite"></div>
+
+<div class="modal-backdrop" id="authModal" role="dialog" aria-modal="true" aria-label="账号登录与注册">
+  <div class="auth-modal">
+    <div class="auth-modal-top">
+      <div class="auth-tabs">
+        <button class="auth-tab active" type="button" data-auth-tab="login">登录</button>
+        <button class="auth-tab" type="button" data-auth-tab="register">注册</button>
+      </div>
+      <button class="mini-btn" id="btnCloseAuth" type="button" aria-label="关闭">✕</button>
+    </div>
+    <form id="authForm" autocomplete="on">
+      <div class="auth-field">
+        <label class="auth-label" for="authUsername">账号</label>
+        <input class="auth-input" id="authUsername" name="username" type="text" autocomplete="username" required>
+      </div>
+      <div class="auth-field">
+        <label class="auth-label" for="authPassword">密码</label>
+        <input class="auth-input" id="authPassword" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="auth-field" id="authConfirmWrap" style="display:none">
+        <label class="auth-label" for="authConfirm">确认密码</label>
+        <input class="auth-input" id="authConfirm" name="confirmPassword" type="password" autocomplete="new-password">
+      </div>
+      <div class="auth-err" id="authErr"></div>
+      <button class="auth-submit" id="authSubmitBtn" type="submit">登录</button>
+    </form>
+  </div>
+</div>
+<script>
+  (() => {
+    const scripts = ['knowledge-search'];
+    if (!window.ZZReturnAnchor.reader) {
+      scripts.push('note-popover', 'text-annotator-pop', 'shell-timer', 'shell-draw', 'api', 'auth');
+    }
+    for (const src of [...scripts.map(name => '/assets/js/core/' + name + '.js'), '/modules/zhishiku/zhishiku.js']) {
+      const script = document.createElement('script');
+      script.async = false;
+      script.src = src;
+      document.body.append(script);
+    }
+  })();
+</script>
+</body>
+</html>

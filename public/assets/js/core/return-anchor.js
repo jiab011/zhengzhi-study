@@ -2,7 +2,7 @@
 (() => {
   'use strict';
   const key = 'zz.ks.return.v1';
-  const routes = new Set(['gongji','zhengzhi','cuoti','moni','chongci']);
+  const routes = new Set(['gongji','zhengzhi','zhishiku','cuoti','moni','chongci']);
   const id = s => typeof s === 'string' && /^[a-zA-Z0-9][\w-]{0,95}$/.test(s) && !(s in Object.prototype);
   const ticket = s => typeof s === 'string' && /^[a-f0-9]{32}$/.test(s);
   const random = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),v => v.toString(16).padStart(2,'0')).join('');
@@ -19,7 +19,7 @@
     if (p.has('kp') && p.has('kb') || p.has('kr') && !p.has('kb') ||
         p.has('kc') && (!p.has('kr') || !/^\d{1,2}$/.test(p.get('kc')))) return;
     const t = {source, unit:p.get('ku')};
-    if (page === 'gongji') {
+    if (page === 'gongji' || source === 'zhishiku' && p.has('section')) {
       if (!id(p.get('section'))) return;
       t.section = p.get('section');
     }
@@ -113,7 +113,7 @@
     const signal = ui.signal;
     const listen = (obj,type,fn,extra) => obj.addEventListener(type,fn,{ ...extra,signal });
     const cardSelector = host.card || 'article[data-qz-qid]';
-    const idOf = n => n?.dataset.gjMcqCard || n?.dataset.mcqCard || n?.dataset.reviewKey || n?.dataset.qzQid || n?.dataset.paper;
+    const idOf = n => host.cardId?.(n) || n?.dataset.gjMcqCard || n?.dataset.mcqCard || n?.dataset.reviewKey || n?.dataset.qzQid || n?.dataset.paper;
     const cards = () => [...document.querySelectorAll(cardSelector)];
     let last, locked, chip, returning, live, active, busy, restoration, interacted;
     let epoch = 0;
@@ -252,7 +252,12 @@
       chip = el(root,'div','','ks-return');
       chip.dataset.ksUi = '';
       const label = /^(?:单选 T\d+|多选 T\d+|原题|原位置|原单元|筛选列表|试卷列表|错题 \d+|第 \d+ 题)$/.test(f.from.label) ? f.from.label : '原位置';
-      button(chip,'← 返回 ' + label,() => goBack(f),'ks-back');
+      const question = f.to.source === 'zhishiku' && f.from.anchor && /^(?:单选 T|多选 T|原题|错题 |第 )/.test(label);
+      const back = button(chip,'← 返回 ' + (question ? '原题' : label),() => goBack(f),'ks-back');
+      if (question) {
+        back.title = '返回 ' + label;
+        back.setAttribute('aria-label',back.title);
+      }
       const x = button(chip,'×',() => {
         if (f === live) { removeChip(); return; }
         pop(f);
