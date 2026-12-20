@@ -903,7 +903,7 @@
   white-space: normal;
   user-select: text;
 }
-.gj-table .gj-nt:not(.is-stack) {
+:is(.gj-table, .gj-table-caption, .gj-tip) .gj-nt:not(.is-stack) {
   display: inline-block;
   box-sizing: border-box;
   max-width: min(16em, max(4em, calc(100% - 5em)));
@@ -914,8 +914,14 @@
   white-space: normal;
   word-break: normal;
 }
-.gj-table .gj-nt.is-long:not(.is-stack) {
+:is(.gj-table, .gj-table-caption, .gj-tip) .gj-nt.is-long:not(.is-stack) {
   display: -webkit-inline-box;
+}
+.gj-table-caption .gj-nt:not(.is-stack) {
+  max-width: min(22em, 50%);
+}
+.gj-tip .gj-nt:not(.is-stack) {
+  max-width: min(22em, calc(100% - 8px));
 }
 .gj-table .gj-nt:not(.is-stack):has(+ .gj-nt-more) {
   contain: inline-size;
