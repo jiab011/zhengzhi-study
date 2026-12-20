@@ -3,29 +3,21 @@
   'use strict';
   const shell = global.ZZShell ||= {};
   const storageKey = 'zz.shell.draw.v1';
-  const layers = new Map();
-  let drawToggleBtn, drawToolbarEl, drawClearUnitBtn, drawUndoBtn;
-  let lastDrawnUnitId = '';
-  var drawMode = false;
-  var drawTool = 'pen';               // 'pen' | 'eraser'
-  var drawColorId = 'red';            // 'red' | 'blue' | 'green' | 'amber'
-  var drawWidthId = 'medium';         // 'thin' | 'medium' | 'thick'
-  var drawUndoStack = [];             // [{ type, unitId, ... }]
-  var drawClearConfirmArmed = false;
-  var drawClearConfirmTimer = null;
-  var drawSession = null;
-  var SVG_NS = 'http://www.w3.org/2000/svg';
-  var DRAW_COLORS = {
-    red:   { id: 'red',   label: '朱砂红',   color: '#C24D3C', alpha: 1,    highlighter: false },
-    blue:  { id: 'blue',  label: '墨蓝',     color: '#2563EB', alpha: 1,    highlighter: false },
-    green: { id: 'green', label: '翡翠绿',   color: '#15803D', alpha: 1,    highlighter: false },
-    amber: { id: 'amber', label: '暖金荧光', color: '#F59E0B', alpha: 0.36, highlighter: true  },
+  const colors = { black: ['墨黑', '#1C1917'], blue: ['墨蓝', '#2563EB'], red: ['朱红', '#C24D3C'] };
+  const widths = { thin: 2, medium: 3.5, thick: 6 };
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const layers = new Map(), undo = [], pending = new Map();
+  let drawMode = false, tool = 'pen', color = 'black', width = 'medium';
+  let toggle, bar, session, lastKey, armed, clearTimer, frame, blockedClick;
+  const option = '.qz-opt,.mcq-opt,.gj-mcq-opt';
+  const slots = {
+    stem: '.qz-q-stem,.mcq-stem,.gj-mcq-stem',
+    exp: '.qz-exp,.mcq-exp,.gj-mcq-exp,.ct-feedback',
+    mat: '.qz-mat-body'
   };
-  var DRAW_WIDTHS = {
-    thin:   { normal: 2,   highlighter: 8  },
-    medium: { normal: 3.5, highlighter: 12 },
-    thick:  { normal: 6,   highlighter: 18 },
-  };
+  function optionKey(el) {
+    return el.dataset.qzOpt || el.dataset.opt || el.dataset.gjMcqOpt?.split('|').pop() || el.querySelector('input')?.value;
+  }
 
   function sanitizeStrokes(arr) {
     if (!Array.isArray(arr)) return [];
@@ -36,6 +28,9 @@
       if (!stItem || typeof stItem !== 'object' || !Array.isArray(stItem.pts) || stItem.pts.length === 0) continue;
       var sid = (typeof stItem.id === 'string' && stItem.id.trim()) ? stItem.id.trim().slice(0, 80) : ('gj-d-' + di);
       if (seenIds.has(sid)) continue;
+      const v2 = stItem.v === 2;
+      if (stItem.v != null && !v2 && stItem.v !== 1) continue;
+      if (v2 && !/^(R|stem|exp|mat|[A-H])$/.test(stItem.anchor || 'R')) continue;
       var ptsClean = [];
       for (var pi = 0; pi < stItem.pts.length && ptsClean.length < 600; pi++) {
         var pt = stItem.pts[pi];
@@ -43,6 +38,10 @@
         var px = Number(pt[0]);
         var py = Number(pt[1]);
         if (!isFinite(px) || !isFinite(py)) continue;
+        if (v2) {
+          if (Math.abs(px) <= 1000 && Math.abs(py) <= 1e6) ptsClean.push([px, py]);
+          continue;
+        }
         px = Math.round(Math.max(0, Math.min(1, px)) * 10000) / 10000;
         py = Math.round(Math.max(0, Math.min(1, py)) * 10000) / 10000;
         ptsClean.push([px, py]);
@@ -60,6 +59,11 @@
       seenIds.add(sid);
       var cleanStroke = { id: sid, color: colorStr, width: wNum, alpha: aNum, pts: ptsClean };
       if (typeof stItem.t === 'number' && isFinite(stItem.t) && stItem.t > 0) cleanStroke.t = stItem.t;
+      if (v2) {
+        cleanStroke.v = 2;
+        cleanStroke.anchor = stItem.anchor || 'R';
+        if (typeof stItem.group === 'string' && stItem.group.length <= 80) cleanStroke.group = stItem.group;
+      }
       cleanList.push(cleanStroke);
     }
     return cleanList;
@@ -73,150 +77,143 @@
     return {};
   }
 
-  function writePage(uid, strokes) {
+  let owner = '';
+  function pageKey(key) {
+    return owner && !key.startsWith('/') ? owner + ':' + key : key;
+  }
+
+  function writePage(key, strokes) {
+    const uid = pageKey(key);
     const pages = readPages();
     if (strokes.length) pages[uid] = strokes;
     else delete pages[uid];
-    try { localStorage.setItem(storageKey, JSON.stringify(pages)); } catch {}
+    localStorage.setItem(storageKey, JSON.stringify(pages));
   }
 
-  // On long political theory pages keep coordinates relative to the individual unit.
-  // Quiz sessions expose a stable page identifier even when the URL stays unchanged.
+  // Legacy keys are only mounted when they contain ink. A historical page
+  // coordinate cannot safely be assigned to any one of its questions.
   const defaultHost = {
-    id: 'default',
-    anchor: () => document.querySelector('[data-shell-page]:not(.qz-session)') ||
-      document.querySelector('.qz-session .qz-list') ||
-      document.querySelector('#content, #contentRoot') || document.querySelector('main'),
-    key: () => {
-      const page = document.querySelector('[data-shell-page]')?.dataset.shellPage;
-      return location.pathname + location.search + (page ? '#' + page : location.hash);
-    },
-    anchors() {
-      const units = document.querySelectorAll('#contentRoot .unit-card[data-unit-id]');
-      if (units.length) return Array.from(units, el => [location.pathname + '#' + el.dataset.unitId, el]);
-      return [[this.key(), this.anchor()]];
-    },
-    load: uid => readPages()[uid],
-    save: writePage,
-    clear: uid => writePage(uid, [])
+    id: 'default', save: writePage, clear: key => writePage(key, []),
+    anchors(pages) {
+      const result = [];
+      const bank = document.body.dataset.bank;
+      const root = document.querySelector('main');
+      if (!root) return result;
+      const legacy = (key, el) => {
+        if (el && pages[key]?.length) result.push([key, el, true]);
+      };
+      if (!bank) {
+        for (const el of root.querySelectorAll('.unit-card[data-unit-id]')) legacy(location.pathname + '#' + el.dataset.unitId, el);
+        for (const el of root.querySelectorAll('[data-xh-block],[data-pk-key],[data-mcq-card]')) {
+          result.push(['zhengzhi:' + (el.dataset.xhBlock || el.dataset.pkKey || el.dataset.mcqCard), el]);
+        }
+      } else {
+        const page = root.querySelector('[data-shell-page]');
+        const legacyKey = location.pathname + location.search +
+          (page?.dataset.shellPage ? '#' + page.dataset.shellPage : location.hash);
+        const legacyHost = root.querySelector('[data-shell-page]:not(.qz-session),.qz-session .qz-list') ||
+          root.querySelector('#content,#contentRoot') || root;
+        legacy(legacyKey, legacyHost);
+        for (const el of root.querySelectorAll('article.qz-card[data-qz-qid],section.qz-mat[data-qz-mat],.qz-card[data-edit-card]')) {
+          const row = el.closest('[data-review-key]')?.dataset.reviewKey;
+          if (bank === 'cuoti' && !row) continue;
+          const ctx = el.closest('[data-draw-context]')?.dataset.drawContext || 'practice';
+          const source = el.dataset.drawSource || bank;
+          const prefix = row ? bank + ':' + row : [bank, source, ctx].join(':');
+          const id = el.dataset.qzMat ? 'mat:' + el.dataset.qzMat : row ? 'q' : 'q:' + el.dataset.qzQid;
+          result.push([prefix + ':' + id, el]);
+        }
+      }
+      return result;
+    }
   };
   let host = defaultHost;
-  const resizeObserver = global.ResizeObserver && new ResizeObserver(entries => {
-    for (const { target } of entries) {
-      const svg = target.querySelector(':scope > .shell-draw-layer');
-      if (svg && svg !== drawSession?.svgEl) renderUnitDrawLayer(svg.dataset.drawKey, svg);
-    }
-  });
 
-  function strokesFor(uid) {
-    return layers.get(uid)?.strokes || [];
-  }
-
-  function commit(uid, strokes) {
-    if (host === defaultHost) {
-      // Keep newest strokes, accounting for UTF-8 bytes including array separators.
-      let bytes = 2;
-      let start = strokes.length;
-      const encoder = new TextEncoder();
-      while (start && strokes.length - start < 300) {
-        bytes += encoder.encode(JSON.stringify(strokes[start - 1])).length + 1;
-        if (bytes > 200 * 1024) break;
-        start--;
-      }
-      strokes = strokes.slice(start);
-    }
-    if (strokes.length) host.save(uid, strokes);
-    else host.clear(uid);
-    const layer = layers.get(uid);
-    if (layer) {
-      layer.strokes = strokes;
-      renderUnitDrawLayer(uid);
-    }
-    lastDrawnUnitId = uid;
-    updateDrawToolbarUI();
-  }
-
-  function detach(uid, layer) {
-    if (layer.svg === drawSession?.svgEl) cancelActiveDrawSession();
-    resizeObserver?.unobserve(layer.el);
-    layer.el.classList.remove('shell-draw-host');
-    layer.svg.remove();
-    layers.delete(uid);
-  }
-
-  // Custom hosts may expose several simultaneous anchors, e.g. expanded lecture units.
   function refresh() {
-    const anchors = new Map(host.anchors ? host.anchors() : [[host.key(), host.anchor()]]);
-    for (const [uid, layer] of layers) {
-      if (anchors.get(uid) !== layer.el || layer.svg.parentNode !== layer.el) detach(uid, layer);
+    const pages = host === defaultHost ? readPages() : null;
+    const anchors = host.anchors(pages);
+    // The last erasure removes a legacy key from storage. Its SVG must
+    // remain reachable for Undo until the page is replaced.
+    for (const l of layers.values()) {
+      if (l.legacy && l.el.isConnected && l.svg.parentNode === l.el && !anchors.some(([k]) => k === l.key) &&
+          (pending.has(l.key) || undo.some(a => a.key === l.key))) anchors.push([l.key, l.el, true]);
     }
-    // Never undo or confirm a clear on a hidden sheet after changing views.
-    drawUndoStack = drawUndoStack.filter(a => anchors.get(a.unitId));
-    if (drawClearConfirmArmed && !anchors.get(drawClearConfirmArmed)) disarmDrawClearConfirm();
-    let pages;
-    for (const [uid, el] of anchors) {
-      if (!uid || !el || layers.has(uid)) continue;
+    const next = new Map(anchors.map(([key, el]) => [key, el]));
+    for (const [key, layer] of layers) {
+      if (next.get(key) === layer.el && layer.svg.parentNode === layer.el) continue;
+      if (session?.layer === layer) cancel();
+      observer?.unobserve(layer.el);
+      layer.el.classList.remove('shell-draw-host', 'draw-legacy');
+      layer.svg.remove();
+      layers.delete(key);
+    }
+    for (const [key, el, legacy] of anchors) {
+      if (!key || !el || layers.has(key)) continue;
       const svg = document.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('class', 'shell-draw-layer');
+      svg.classList.add('shell-draw-layer');
       svg.setAttribute('aria-hidden', 'true');
-      svg.dataset.drawKey = uid;
-      svg.addEventListener('pointerdown', onDrawPointerDown);
+      svg.dataset.drawKey = key;
       el.classList.add('shell-draw-host');
+      if (legacy) el.classList.add('draw-legacy');
       el.appendChild(svg);
-      const raw = host === defaultHost ? (pages ||= readPages())[uid] : host.load(uid);
-      layers.set(uid, { el, svg, strokes: sanitizeStrokes(raw) });
-      renderUnitDrawLayer(uid, svg);
-      resizeObserver?.observe(el);
+      const strokes = pending.get(key) || sanitizeStrokes(pages ? pages[pageKey(key)] : host.load(key));
+      const layer = { key, el, svg, strokes, legacy };
+      layers.set(key, layer);
+      observer?.observe(el);
+      render(layer);
     }
-    updateDrawToolbarUI();
+    if (armed && !layers.has(armed)) disarm();
+    for (let i = undo.length - 1; i >= 0; i--) if (!layers.has(undo[i].key)) undo.splice(i, 1);
+    layout();
+    update();
   }
 
   function registerHost(next) {
     setOn(false);
-    layers.forEach((layer, uid) => detach(uid, layer));
-    drawUndoStack = [];
-    lastDrawnUnitId = '';
+    cancel();
+    undo.length = 0;
+    pending.clear();
+    lastKey = '';
     host = next;
+    for (const layer of layers.values()) layer.svg.remove();
     refresh();
   }
 
-  function resolveTargetDrawUnitId() {
-    if (host !== defaultHost) return host.key();
-    if (layers.size === 1) return layers.keys().next().value;
-    let target = '';
-    let best = Infinity;
-    for (const [uid, layer] of layers) {
+  function targetLayer() {
+    let best, min = Infinity;
+    for (const layer of layers.values()) {
       if (!layer.strokes.length) continue;
-      const rect = layer.el.getBoundingClientRect();
-      if (rect.bottom <= 0 || rect.top >= innerHeight) continue;
-      if (uid === lastDrawnUnitId) return uid;
-      const distance = Math.abs((rect.top + rect.bottom) / 2 - innerHeight * 0.4);
-      if (distance < best) { best = distance; target = uid; }
+      const r = layer.el.getBoundingClientRect();
+      if (r.bottom < 56 || r.top >= innerHeight) continue;
+      if (layer.key === lastKey) return layer;
+      const dist = Math.abs((r.top + r.bottom) / 2 - innerHeight * .4);
+      if (dist < min) { best = layer; min = dist; }
     }
-    return target;
+    return best;
   }
 
-  function round4(n) {
-    return Math.round(n * 10000) / 10000;
+  function save(key, strokes) {
+    try {
+      if (strokes.length > 400 ||
+          (host === defaultHost && (strokes.length > 300 || new Blob([JSON.stringify(strokes)]).size > 200 * 1024))) throw Error('笔迹超限');
+      if (strokes.length) host.save(key, strokes);
+      else host.clear(key);
+      pending.delete(key);
+    } catch {
+      pending.set(key, strokes);
+    }
   }
 
-  function r1(n) {
-    return Math.round(n * 10) / 10;
-  }
-
-  function clamp01(n) {
-    return n < 0 ? 0 : (n > 1 ? 1 : n);
-  }
-
-  function getActiveDrawStyle() {
-    var preset = DRAW_COLORS[drawColorId] || DRAW_COLORS.red;
-    var wPreset = DRAW_WIDTHS[drawWidthId] || DRAW_WIDTHS.medium;
-    return {
-      color: preset.color,
-      width: preset.highlighter ? wPreset.highlighter : wPreset.normal,
-      alpha: preset.alpha,
-      highlighter: !!preset.highlighter,
-    };
+  function commit(layer, strokes, remember = true) {
+    if (remember) {
+      undo.push({ key: layer.key, strokes: layer.strokes });
+      if (undo.length > 80) undo.shift();
+    }
+    lastKey = layer.key;
+    layer.strokes = strokes;
+    save(layer.key, strokes);
+    render(layer);
+    update();
   }
 
   function pointToSegDistSq(px, py, ax, ay, bx, by) {
@@ -258,469 +255,356 @@
     return Math.min(d1, d2, d3, d4);
   }
 
-  function simplifyPointsPx(pts, epsilon) {
-    if (!Array.isArray(pts) || pts.length <= 2) return pts ? pts.slice() : [];
-    var epsSq = epsilon * epsilon;
-    function rdp(list, startIdx, endIdx, out) {
-      var maxDistSq = -1;
-      var maxIdx = -1;
-      var ax = list[startIdx][0];
-      var ay = list[startIdx][1];
-      var bx = list[endIdx][0];
-      var by = list[endIdx][1];
-      for (var i = startIdx + 1; i < endIdx; i++) {
-        var dSq = pointToSegDistSq(list[i][0], list[i][1], ax, ay, bx, by);
-        if (dSq > maxDistSq) {
-          maxDistSq = dSq;
-          maxIdx = i;
-        }
-      }
-      if (maxDistSq > epsSq && maxIdx !== -1) {
-        rdp(list, startIdx, maxIdx, out);
-        rdp(list, maxIdx, endIdx, out);
-      } else {
-        out.push(list[endIdx]);
-      }
-    }
-    var simplified = [pts[0]];
-    rdp(pts, 0, pts.length - 1, simplified);
-    if (simplified.length > 500) {
-      var resampled = [];
-      var step = (simplified.length - 1) / 499;
-      for (var k = 0; k < 499; k++) resampled.push(simplified[Math.round(k * step)]);
-      resampled.push(simplified[simplified.length - 1]);
-      return resampled;
-    }
-    return simplified;
+  function anchorRect(layer, anchor) {
+    if (!anchor || anchor === 'R') return layer.svg.getBoundingClientRect();
+    const el = slots[anchor] ? layer.el.querySelector(slots[anchor])
+      : [...layer.el.querySelectorAll(option)].find(o => optionKey(o) === anchor);
+    const r = el?.getBoundingClientRect();
+    return r?.width && r.height ? r : null;
   }
 
-  function buildSmoothSvgPath(normPts, w, h) {
-    if (!Array.isArray(normPts) || normPts.length === 0) return '';
-    var len = normPts.length;
-    var p0x = normPts[0][0] * w;
-    var p0y = normPts[0][1] * h;
-    if (len === 1) {
-      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(p0x + 0.1) + ' ' + r1(p0y);
+  // Live and stored points both go through this path, including chunk boundaries.
+  const round = n => Math.round(n * 1000) / 1000;
+  const pair = (x, y) => round(x) + ' ' + round(y);
+  // Allow for subpixel rounding of both vectors at the 55° boundary.
+  const corner = Math.cos(55 * Math.PI / 180) + 1e-4;
+  function curve(points, legacy) {
+    const [x, y] = points[0];
+    let d = 'M' + pair(x, y);
+    for (let i = 1; i < points.length - 1; i++) {
+      const [a, b] = points[i - 1], [cx, cy] = points[i], [nx, ny] = points[i + 1];
+      const dot = (cx - a) * (nx - cx) + (cy - b) * (ny - cy);
+      const lengths = Math.hypot(cx - a, cy - b) * Math.hypot(nx - cx, ny - cy);
+      d += !legacy && dot <= corner * lengths + 1e-6
+        ? ' L' + pair(cx, cy)
+        : ' Q' + pair(cx, cy) + ' ' + pair((cx + nx) / 2, (cy + ny) / 2);
     }
-    if (len === 2) {
-      return 'M' + r1(p0x) + ' ' + r1(p0y) + ' L' + r1(normPts[1][0] * w) + ' ' + r1(normPts[1][1] * h);
-    }
-    var parts = ['M' + r1(p0x) + ' ' + r1(p0y)];
-    for (var i = 1; i < len - 1; i++) {
-      var cx = normPts[i][0] * w;
-      var cy = normPts[i][1] * h;
-      var nx = normPts[i + 1][0] * w;
-      var ny = normPts[i + 1][1] * h;
-      var mx = (cx + nx) * 0.5;
-      var my = (cy + ny) * 0.5;
-      parts.push('Q' + r1(cx) + ' ' + r1(cy) + ' ' + r1(mx) + ' ' + r1(my));
-    }
-    var last = normPts[len - 1];
-    parts.push('L' + r1(last[0] * w) + ' ' + r1(last[1] * h));
-    return parts.join(' ');
+    return d + ' L' + (points.length === 1 ? pair(x + .1, y) : pair(...points.at(-1)));
   }
 
-  function strokeHitsEraser(stroke, ax, ay, bx, by, w, h) {
-    if (!stroke || !Array.isArray(stroke.pts) || stroke.pts.length === 0) return false;
-    var hitRadius = Math.max(12, (Number(stroke.width) || 3.5) * 0.5 + 8);
-    var rSq = hitRadius * hitRadius;
-    var pts = stroke.pts;
-    if (pts.length === 1) {
-      return pointToSegDistSq(pts[0][0] * w, pts[0][1] * h, ax, ay, bx, by) <= rSq;
+  function pathFor(layer, st, base) {
+    const r = anchorRect(layer, st.anchor);
+    if (!r || !base.width) return;
+    const pts = st.pts.map(([u, y]) => [r.left - base.left + u * r.width, r.top - base.top + (st.v === 2 ? y : y * r.height)]);
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('class', 'shell-draw-path' + (st.alpha < .99 ? ' is-hl-stroke' : ''));
+    path.dataset.strokeId = st.group || st.id;
+    path.setAttribute('d', curve(pts, st.v !== 2));
+    path.setAttribute('stroke', st.color);
+    path.setAttribute('stroke-width', st.width);
+    path.setAttribute('stroke-opacity', st.alpha);
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    path.setAttribute('fill', 'none');
+    return path;
+  }
+
+  function render(layer) {
+    if (!layer.strokes.length && !layer.svg.firstChild) return;
+    const base = layer.svg.getBoundingClientRect();
+    const groups = new Map();
+    for (const st of layer.strokes) {
+      const key = st.group || st.id;
+      if (!groups.has(key)) groups.set(key, { ...st, pts: [] });
+      groups.get(key).pts.push(...st.pts);
     }
-    for (var i = 0; i < pts.length - 1; i++) {
-      var p0x = pts[i][0] * w;
-      var p0y = pts[i][1] * h;
-      var p1x = pts[i + 1][0] * w;
-      var p1y = pts[i + 1][1] * h;
-      if (segToSegDistSq(p0x, p0y, p1x, p1y, ax, ay, bx, by) <= rSq) {
-        return true;
-      }
+    layer.svg.replaceChildren(...Array.from(groups.values(), st => pathFor(layer, st, base)).filter(Boolean));
+  }
+
+  function hit(path, a, b) {
+    const r = 8 + Number(path.getAttribute('stroke-width')) / 2;
+    const box = path.getBoundingClientRect();
+    if (Math.max(a.x,b.x) < box.left-r || Math.min(a.x,b.x) > box.right+r ||
+        Math.max(a.y,b.y) < box.top-r || Math.min(a.y,b.y) > box.bottom+r) return false;
+    const svg = path.ownerSVGElement.getBoundingClientRect();
+    const len = path.getTotalLength();
+    let p = path.getPointAtLength(0);
+    for (let i = 0; i < len; i += 2) {
+      const q = path.getPointAtLength(Math.min(i + 2, len));
+      if (segToSegDistSq(a.x, a.y, b.x, b.y, svg.x+p.x, svg.y+p.y, svg.x+q.x, svg.y+q.y) <= r*r) return true;
+      p = q;
     }
     return false;
   }
 
-  function getLayerDimensions(svgEl) {
-    var rect = svgEl && svgEl.getBoundingClientRect ? svgEl.getBoundingClientRect() : null;
-    var parent = svgEl ? svgEl.parentElement : null;
-    var w = (rect && rect.width > 0) ? rect.width : (parent && parent.clientWidth > 0 ? parent.clientWidth : 800);
-    var h = (rect && rect.height > 0) ? rect.height : (parent && parent.clientHeight > 0 ? parent.clientHeight : 600);
-    return { w: Math.max(1, w), h: Math.max(1, h), left: rect ? rect.left : 0, top: rect ? rect.top : 0 };
-  }
-
-  function createStrokePathEl(stroke, w, h) {
-    var path = document.createElementNS(SVG_NS, 'path');
-    var alpha = typeof stroke.alpha === 'number' ? stroke.alpha : 1;
-    path.setAttribute('class', 'shell-draw-path' + (alpha < 0.99 ? ' is-hl-stroke' : ''));
-    path.setAttribute('data-stroke-id', stroke.id);
-    path.setAttribute('d', buildSmoothSvgPath(stroke.pts, w, h));
-    path.setAttribute('stroke', stroke.color || '#C24D3C');
-    path.setAttribute('stroke-width', String(stroke.width || 3.5));
-    path.setAttribute('stroke-opacity', String(alpha));
-    path.setAttribute('fill', 'none');
-    path.setAttribute('stroke-linecap', 'round');
-    path.setAttribute('stroke-linejoin', 'round');
-    return path;
-  }
-
-  function renderUnitDrawLayer(unitId, svgEl) {
-    var targetSvg = svgEl || layers.get(unitId)?.svg;
-    if (!targetSvg) return;
-    var dims = getLayerDimensions(targetSvg);
-    targetSvg.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
-    while (targetSvg.firstChild) targetSvg.removeChild(targetSvg.firstChild);
-    var strokes = strokesFor(unitId);
-    for (var i = 0; i < strokes.length; i++) {
-      targetSvg.appendChild(createStrokePathEl(strokes[i], dims.w, dims.h));
-    }
-  }
-
-  function disarmDrawClearConfirm() {
-    drawClearConfirmArmed = false;
-    clearTimeout(drawClearConfirmTimer);
-    drawClearConfirmTimer = null;
-    if (drawClearUnitBtn) {
-      drawClearUnitBtn.classList.remove('is-confirming');
-      drawClearUnitBtn.textContent = '清空当前涂鸦';
-    }
-  }
-
-  function pushDrawUndo(action) {
-    drawUndoStack.push(action);
-    if (drawUndoStack.length > 80) drawUndoStack.shift();
-  }
-
-  function cancelActiveDrawSession() {
-    if (!drawSession) return;
-    var s = drawSession;
-    drawSession = null;
-    if (s.svgEl) {
-      s.svgEl.removeEventListener('pointermove', onDrawPointerMove);
-      s.svgEl.removeEventListener('pointerup', onDrawPointerUp);
-      s.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
-      if (s.pointerId != null && s.svgEl.releasePointerCapture) {
-        try { s.svgEl.releasePointerCapture(s.pointerId); } catch (e) {}
-      }
-    }
-    if (s.pathEl && s.pathEl.parentNode) s.pathEl.parentNode.removeChild(s.pathEl);
-  }
-
-  function eraseAtSegment(sess, ax, ay, bx, by) {
-    var list = sess.remaining;
-    if (!list || list.length === 0) return;
-    for (var i = list.length - 1; i >= 0; i--) {
-      if (strokeHitsEraser(list[i], ax, ay, bx, by, sess.w, sess.h)) {
-        var removed = list.splice(i, 1)[0];
-        sess.erasedEntries.push({ index: i, stroke: removed });
-        var pEl = sess.svgEl.querySelector('[data-stroke-id="' + CSS.escape(removed.id) + '"]');
-        if (pEl && pEl.parentNode) pEl.parentNode.removeChild(pEl);
+  function erase(s, a, b) {
+    for (const layer of s.eraseLayers) {
+      for (const path of layer.svg.children) {
+        if (!path.style.visibility && hit(path, a, b)) {
+          path.style.visibility = 'hidden';
+          if (!s.removed.has(layer)) s.removed.set(layer, new Set());
+          s.removed.get(layer).add(path.dataset.strokeId);
+        }
       }
     }
   }
 
-  function getLocalDrawCoords(e, sess) {
-    var rect = sess.svgEl && sess.svgEl.getBoundingClientRect ? sess.svgEl.getBoundingClientRect() : null;
-    var left = rect ? rect.left : sess.left;
-    var top = rect ? rect.top : sess.top;
-    var px = Math.max(0, Math.min(sess.w, (e.clientX || 0) - left));
-    var py = Math.max(0, Math.min(sess.h, (e.clientY || 0) - top));
-    return [px, py];
+  function clickable(el) {
+    const target = el?.closest('label,button,a,[role=button],[role=checkbox],[data-gj-mcq-opt],.qz-hl,[data-qz-zoom]');
+    return target?.matches(':disabled,[aria-disabled=true]') ? null : target;
   }
 
-  function onDrawPointerDown(e) {
-    if (!drawMode) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
-    var svgEl = e.currentTarget;
-    if (!svgEl) return;
-    var unitId = svgEl.dataset.drawKey;
-    if (!unitId) return;
-
+  function down(e) {
+    blockedClick = null;
+    if (!drawMode || session || e.button !== 0 || (e.isTrusted && !e.isPrimary) || e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=true],.mcq-editor,.ta-note,.ta-pop')) return;
+    const el = e.target.closest('.shell-draw-host');
+    const key = el?.querySelector(':scope > .shell-draw-layer')?.dataset.drawKey;
+    const layer = layers.get(key);
+    if (!layer || (layer.legacy && tool !== 'eraser')) return;
+    const opt = e.target.closest(option);
+    const anchor = (opt && optionKey(opt)) || Object.keys(slots).find(k => e.target.closest(slots[k])) || 'R';
+    const rect = anchorRect(layer, anchor);
+    if (!rect?.width) return;
     e.preventDefault();
-    disarmDrawClearConfirm();
-    if (drawSession) return;
-
-    var dims = getLayerDimensions(svgEl);
-    svgEl.setAttribute('viewBox', '0 0 ' + r1(dims.w) + ' ' + r1(dims.h));
-    var px = Math.max(0, Math.min(dims.w, (e.clientX || 0) - dims.left));
-    var py = Math.max(0, Math.min(dims.h, (e.clientY || 0) - dims.top));
-    var pointerId = typeof e.pointerId === 'number' ? e.pointerId : null;
-
-    if (pointerId != null && svgEl.setPointerCapture) {
-      try { svgEl.setPointerCapture(pointerId); } catch (err) {}
-    }
-
-    if (drawTool === 'eraser') {
-      drawSession = {
-        mode: 'eraser',
-        pointerId: pointerId,
-        unitId: unitId,
-        svgEl: svgEl,
-        w: dims.w,
-        h: dims.h,
-        left: dims.left,
-        top: dims.top,
-        lastPx: [px, py],
-        remaining: strokesFor(unitId).slice(),
-        erasedEntries: [],
-      };
-      eraseAtSegment(drawSession, px, py, px, py);
-    } else {
-      var style = getActiveDrawStyle();
-      var nx = round4(clamp01(px / dims.w));
-      var ny = round4(clamp01(py / dims.h));
-      var stroke = {
-        id: 'gj-d-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-        color: style.color,
-        width: style.width,
-        alpha: style.alpha,
-        pts: [[nx, ny]],
-        t: Date.now(),
-      };
-      var pathEl = createStrokePathEl(stroke, dims.w, dims.h);
-      svgEl.appendChild(pathEl);
-      drawSession = {
-        mode: 'pen',
-        pointerId: pointerId,
-        unitId: unitId,
-        svgEl: svgEl,
-        w: dims.w,
-        h: dims.h,
-        left: dims.left,
-        top: dims.top,
-        stroke: stroke,
-        rawPxPts: [[px, py]],
-        pathEl: pathEl,
-      };
-    }
-
-    svgEl.addEventListener('pointermove', onDrawPointerMove);
-    svgEl.addEventListener('pointerup', onDrawPointerUp);
-    svgEl.addEventListener('pointercancel', onDrawPointerUp);
+    e.stopPropagation();
+    disarm();
+    const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
+    const st = { v: 2, id, anchor, color: colors[color][1], width: widths[width], alpha: 1, t: Date.now(), pts: [] };
+    session = {
+      pointer: e.pointerId, layer, rect, st, distance: 0, target: clickable(e.target),
+      eraser: tool === 'eraser', removed: new Map(), eraseLayers: [layer]
+    };
+    for (const old of layers.values()) if (old.legacy && old !== layer && old.el.contains(el)) session.eraseLayers.push(old);
+    if (e.isTrusted) el.setPointerCapture?.(e.pointerId);
+    sample(session, e);
   }
 
-  function onDrawPointerMove(e) {
-    if (!drawSession) return;
-    if (e.currentTarget === window && drawSession.svgEl && e.target && drawSession.svgEl.contains(e.target)) return;
-    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
-    e.preventDefault();
-    var pt = getLocalDrawCoords(e, drawSession);
-    var px = pt[0];
-    var py = pt[1];
-
-    if (drawSession.mode === 'eraser') {
-      eraseAtSegment(drawSession, drawSession.lastPx[0], drawSession.lastPx[1], px, py);
-      drawSession.lastPx = [px, py];
-      return;
-    }
-
-    var rawPts = drawSession.rawPxPts;
-    var prev = rawPts[rawPts.length - 1];
-    var dx = px - prev[0];
-    var dy = py - prev[1];
-    if (dx * dx + dy * dy < 3.24) return; // < 1.8px jitter filter
-    rawPts.push([px, py]);
-    drawSession.stroke.pts.push([
-      round4(clamp01(px / drawSession.w)),
-      round4(clamp01(py / drawSession.h)),
-    ]);
-    if (drawSession.pathEl) {
-      drawSession.pathEl.setAttribute('d', buildSmoothSvgPath(drawSession.stroke.pts, drawSession.w, drawSession.h));
-    }
+  function sample(s, e) {
+    const p = { x: e.clientX, y: e.clientY };
+    const prev = s.last || p;
+    const delta = Math.hypot(p.x - prev.x, p.y - prev.y);
+    if (s.last && !delta) return;
+    s.last = p;
+    s.distance += delta;
+    if (s.eraser) return erase(s, prev, p);
+    const pts = s.st.pts;
+    const u = Math.round((p.x - s.rect.left) / s.rect.width * 1e7) / 1e7;
+    const pt = [u, round(p.y - s.rect.top)];
+    if (pts.length > 1 && delta < .08) pts[pts.length - 1] = pt;
+    else pts.push(pt);
   }
 
-  function onDrawPointerUp(e) {
-    if (!drawSession) return;
-    if (drawSession.pointerId != null && typeof e.pointerId === 'number' && e.pointerId !== drawSession.pointerId) return;
-    var sess = drawSession;
-    drawSession = null;
+  function move(e) {
+    const s = session;
+    if (!s || e.pointerId !== s.pointer) return;
+    for (const point of e.getCoalescedEvents?.() || []) sample(s, point);
+    sample(s, e);
+    if (s.eraser || s.distance < 5) return;
+    const path = pathFor(s.layer, s.st, s.layer.svg.getBoundingClientRect());
+    s.preview?.remove();
+    if (path) s.layer.svg.append(path);
+    s.preview = path;
+  }
 
-    if (sess.svgEl) {
-      sess.svgEl.removeEventListener('pointermove', onDrawPointerMove);
-      sess.svgEl.removeEventListener('pointerup', onDrawPointerUp);
-      sess.svgEl.removeEventListener('pointercancel', onDrawPointerUp);
-      if (sess.pointerId != null && sess.svgEl.releasePointerCapture) {
-        try { sess.svgEl.releasePointerCapture(sess.pointerId); } catch (err) {}
-      }
-    }
+  function release() {
+    const s = session;
+    if (!s) return;
+    session = null;
+    blockedClick = { pointer: s.pointer, time: performance.now() };
+    if (s.layer.el.hasPointerCapture?.(s.pointer)) s.layer.el.releasePointerCapture(s.pointer);
+    s.preview?.remove();
+    return s;
+  }
 
-    if (sess.mode === 'eraser') {
-      if (sess.erasedEntries.length > 0) {
-        pushDrawUndo({ type: 'erase', unitId: sess.unitId, entries: sess.erasedEntries });
-        commit(sess.unitId, sess.remaining);
-      }
+  function cancel(e) {
+    if (!session || (e && e.pointerId !== session.pointer)) return;
+    const s = release();
+    for (const layer of s.removed.keys()) render(layer);
+  }
+
+  function up(e) {
+    if (!session || e.pointerId !== session.pointer) return;
+    move(e);
+    const s = release();
+    if (s.eraser) {
+      for (const [layer, ids] of s.removed) commit(layer, layer.strokes.filter(st => !ids.has(st.group || st.id)));
       return;
     }
-
-    var simplifiedPx = simplifyPointsPx(sess.rawPxPts, 1.5);
-    var normPts = simplifiedPx.map(function (p) {
-      return [round4(clamp01(p[0] / sess.w)), round4(clamp01(p[1] / sess.h))];
-    });
-    if (normPts.length === 0) {
-      if (sess.pathEl && sess.pathEl.parentNode) sess.pathEl.parentNode.removeChild(sess.pathEl);
+    if (s.distance < 5) {
+      const target = clickable(document.elementFromPoint(e.clientX, e.clientY));
+      if (target && target === s.target && target.isConnected) target.click();
       return;
     }
-    sess.stroke.pts = normPts;
-    const strokes = strokesFor(sess.unitId).slice(-399);
-    strokes.push(sess.stroke);
-    pushDrawUndo({ type: 'add', unitId: sess.unitId, stroke: sess.stroke });
-    commit(sess.unitId, strokes);
+    const strokes = s.layer.strokes.slice(), { pts, id } = s.st;
+    for (let i = 0; i < pts.length; i += 600) {
+      const chunk = { ...s.st, pts: pts.slice(i, i + 600) };
+      if (pts.length > 600) { chunk.group = id; chunk.id = id + '-' + i; }
+      strokes.push(chunk);
+    }
+    commit(s.layer, strokes);
   }
 
   function undoDrawAction() {
-    disarmDrawClearConfirm();
-    const act = drawUndoStack.pop();
-    const uid = act ? act.unitId : resolveTargetDrawUnitId();
-    if (!uid) return;
-    const strokes = layers.has(uid) ? strokesFor(uid).slice() : sanitizeStrokes(host.load(uid));
-    if (!act) {
-      if (!strokes.length) return;
-      strokes.pop();
-    } else if (act.type === 'add') {
-      const index = strokes.findIndex(s => s.id === act.stroke.id);
-      if (index !== -1) strokes.splice(index, 1);
-    } else if (act.type === 'erase') {
-      for (const entry of act.entries.slice().sort((a, b) => a.index - b.index)) {
-        strokes.splice(entry.index, 0, entry.stroke);
-      }
-    } else if (act.type === 'clear') {
-      strokes.push(...act.strokes);
-    }
-    commit(uid, strokes);
+    disarm();
+    const act = undo.pop();
+    const layer = act ? layers.get(act.key) : targetLayer();
+    if (!layer) return;
+    const last = layer.strokes.at(-1);
+    commit(layer, act ? act.strokes : layer.strokes.filter(st => (st.group || st.id) !== (last.group || last.id)), false);
+  }
+
+  function disarm() {
+    armed = null;
+    clearTimeout(clearTimer);
+    const btn = bar?.querySelector('[data-clear]');
+    if (btn) { btn.classList.remove('is-confirming'); btn.textContent = '清空'; }
   }
 
   function clearPage() {
-    const uid = resolveTargetDrawUnitId();
-    const strokes = strokesFor(uid);
-    if (!strokes.length) return disarmDrawClearConfirm();
-    if (drawClearConfirmArmed !== uid) {
-      disarmDrawClearConfirm();
-      drawClearConfirmArmed = uid;
-      drawClearUnitBtn.classList.add('is-confirming');
-      drawClearUnitBtn.textContent = '确认清空？';
-      drawClearConfirmTimer = setTimeout(disarmDrawClearConfirm, 4000);
+    const layer = targetLayer();
+    if (!layer) return disarm();
+    if (armed === layer.key) {
+      disarm();
+      commit(layer, []);
       return;
     }
-    disarmDrawClearConfirm();
-    pushDrawUndo({ type: 'clear', unitId: uid, strokes: strokes.slice() });
-    commit(uid, []);
+    const btn = bar.querySelector('[data-clear]');
+    armed = layer.key;
+    btn.classList.add('is-confirming');
+    const label = layer.el.closest('[data-review-key]')?.dataset.reviewKey || layer.key;
+    btn.textContent = '确认清空 ' + (layer.legacy ? '旧页' : label.split(':').pop()) + '？';
+    clearTimeout(clearTimer);
+    clearTimer = setTimeout(disarm, 5000);
   }
 
-  function updateDrawToolbarUI() {
-    if (!drawToolbarEl) return;
-    drawToggleBtn.setAttribute('aria-pressed', String(drawMode));
-    drawToolbarEl.hidden = !drawMode;
+  function update() {
+    if (!bar) return;
+    toggle.setAttribute('aria-pressed', drawMode);
+    bar.hidden = !drawMode;
     document.body.classList.toggle('shell-drawing', drawMode);
-    document.body.classList.toggle('shell-erasing', drawMode && drawTool === 'eraser');
+    document.body.classList.toggle('shell-erasing', drawMode && tool === 'eraser');
     if (!drawMode) return;
-    const active = { tool: drawTool, color: drawColorId, width: drawWidthId };
-    for (const el of drawToolbarEl.querySelectorAll('[data-draw]')) {
-      el.setAttribute('aria-pressed', String(active[el.dataset.draw] === el.value));
-    }
-    const hasInk = !!strokesFor(resolveTargetDrawUnitId()).length;
-    drawUndoBtn.disabled = !drawUndoStack.length && !hasInk;
-    drawClearUnitBtn.disabled = !hasInk;
+    const active = { tool, color: tool === 'pen' ? color : '', width };
+    for (const el of bar.querySelectorAll('[data-draw]')) el.setAttribute('aria-pressed', active[el.dataset.draw] === el.value);
+    const layer = targetLayer();
+    bar.querySelector('[data-undo]').disabled = !undo.length && !layer;
+    bar.querySelector('[data-clear]').disabled = !layer;
+    bar.querySelector('[data-retry]').hidden = !pending.size;
+    if (armed && layer?.key !== armed) disarm();
   }
 
-  function onKeyDown(e) {
-    if (e.key === 'Escape') return setOn(false);
-    if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'z') return;
-    if (e.target.isContentEditable || e.target.matches?.('input, textarea')) return;
-    e.preventDefault();
-    undoDrawAction();
+  function layout() {
+    if (!drawMode || !bar) return;
+    let top = 56;
+    for (const el of document.querySelectorAll('.gj-subbar,.qz-subbar,.qz-exam-bar')) {
+      if (getComputedStyle(el).position === 'sticky') top += el.offsetHeight;
+    }
+    bar.style.setProperty('--pen-top', top + 12 + 'px');
   }
+
+  function remeasure() {
+    if (frame) return;
+    frame = global.requestAnimationFrame?.(() => {
+      frame = 0;
+      layout();
+      for (const layer of layers.values()) if (layer.strokes.length && session?.layer !== layer) render(layer);
+    });
+  }
+  const observer = global.ResizeObserver && new ResizeObserver(remeasure);
 
   function setOn(on) {
-    if (drawMode === !!on) return;
+    if (!!on === drawMode) return;
+    const view = document.querySelector('body > :is(main,.shell,.gj-shell)');
+    const anchor = document.elementFromPoint?.(innerWidth * .55, innerHeight * .45)?.closest('.shell-draw-host,.gj-unit-card,.unit-card');
+    const before = anchor?.getBoundingClientRect().top;
+    if (on && view) view.style.setProperty('--draw-view-width', getComputedStyle(view).maxWidth);
+    cancel();
     drawMode = !!on;
-    disarmDrawClearConfirm();
-    if (drawMode) {
-      document.addEventListener('keydown', onKeyDown);
-      global.addEventListener('scroll', updateDrawToolbarUI, { passive: true });
-    } else {
-      document.removeEventListener('keydown', onKeyDown);
-      global.removeEventListener('scroll', updateDrawToolbarUI);
-      if (drawSession) {
-        const uid = drawSession.unitId;
-        cancelActiveDrawSession();
-        renderUnitDrawLayer(uid);
-      }
-    }
+    disarm();
     host.onModeChange?.(drawMode);
     document.dispatchEvent(new CustomEvent('zz:draw-mode', { detail: { on: drawMode, hostId: host.id } }));
     refresh();
+    if (anchor?.isConnected) global.scrollBy({ top: anchor.getBoundingClientRect().top - before, behavior: 'instant' });
+    remeasure();
   }
 
   function select(kind, value) {
-    if (kind === 'tool' && ['pen', 'eraser'].includes(value)) drawTool = value;
-    else if (kind === 'color' && Object.hasOwn(DRAW_COLORS, value)) {
-      drawColorId = value;
-      drawTool = 'pen';
-    } else if (kind === 'width' && Object.hasOwn(DRAW_WIDTHS, value)) {
-      drawWidthId = value;
-      drawTool = 'pen';
-    }
-    disarmDrawClearConfirm();
-    updateDrawToolbarUI();
+    if (kind === 'tool') tool = value === 'eraser' ? 'eraser' : 'pen';
+    if (kind === 'color' && Object.hasOwn(colors, value)) { color = value; tool = 'pen'; }
+    if (kind === 'width' && Object.hasOwn(widths, value)) { width = value; tool = 'pen'; }
+    disarm();
+    update();
   }
 
   function mount(topbar = document.querySelector('header.topbar')) {
-    if (!topbar || drawToggleBtn) return;
+    if (!topbar || toggle) return;
     shell.timer?.mount(topbar);
-    let tools = topbar.querySelector('.topbar-tools');
-    if (!tools) {
-      tools = document.createElement('div');
-      tools.className = 'topbar-tools';
-      topbar.insertBefore(tools, topbar.querySelector('.topbar-controls'));
-    }
-    drawToggleBtn = document.createElement('button');
-    drawToggleBtn.type = 'button';
-    drawToggleBtn.className = 'shell-draw-toggle';
-    drawToggleBtn.innerHTML = '✎<span> 画笔</span>';
-    drawToggleBtn.setAttribute('aria-label', '画笔');
-    drawToggleBtn.onclick = draw.toggle;
-    tools.appendChild(drawToggleBtn);
-    drawToolbarEl = document.createElement('div');
-    drawToolbarEl.className = 'shell-draw-bar';
-    drawToolbarEl.setAttribute('role', 'toolbar');
-    drawToolbarEl.setAttribute('aria-label', '画笔涂鸦');
-    drawToolbarEl.innerHTML = `
-      <button type="button" data-draw="tool" value="pen">✎ 画笔</button>
-      <button type="button" data-draw="tool" value="eraser">⌫ 橡皮擦</button>
-      ${Object.values(DRAW_COLORS).map(c => `<button type="button" data-draw="color" value="${c.id}"
-        title="${c.label}" aria-label="${c.label}" style="--ink-color:${c.color}"></button>`).join('')}
-      <button type="button" data-draw="width" value="thin">细</button>
-      <button type="button" data-draw="width" value="medium">中</button>
-      <button type="button" data-draw="width" value="thick">粗</button>
-      <button type="button" data-undo title="撤销上一笔 (Ctrl+Z)">↶ 撤销</button>
-      <button type="button" data-clear>清空当前涂鸦</button>
-      <button type="button" data-done>✓ 完成涂鸦</button>`;
-    topbar.after(drawToolbarEl);
-    drawUndoBtn = drawToolbarEl.querySelector('[data-undo]');
-    drawClearUnitBtn = drawToolbarEl.querySelector('[data-clear]');
-    drawToolbarEl.addEventListener('click', e => {
-      if (e.target.dataset.draw) select(e.target.dataset.draw, e.target.value);
+    const tools = topbar.querySelector('.topbar-tools') || topbar.appendChild(document.createElement('div'));
+    tools.className = 'topbar-tools';
+    toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'shell-draw-toggle';
+    toggle.setAttribute('aria-label', '画笔');
+    toggle.innerHTML = '<svg aria-hidden="true" viewBox="0 0 20 20"><path d="M3 13l10-10q2-2 4 0t0 4L7 17l-5 1zM12 5l3 3M3 13l4 4"/></svg><span>画笔</span>';
+    toggle.onclick = draw.toggle;
+    tools.append(toggle);
+    bar = document.createElement('div');
+    bar.className = 'shell-draw-bar';
+    bar.setAttribute('role', 'toolbar');
+    bar.setAttribute('aria-label', '画笔涂鸦');
+    bar.innerHTML = `
+      ${Object.entries(colors).map(([key,[label,ink]]) => `<button type="button" data-draw="color" value="${key}"
+        title="${label}" aria-label="${label}" style="--ink-color:${ink}"></button>`).join('')}
+      ${Object.entries(widths).map(([key,size],i) => `<button type="button" data-draw="width" value="${key}" style="--size:${size}px">${'细中粗'[i]}</button>`).join('')}
+      <button type="button" data-draw="tool" value="eraser">橡皮</button>
+      <button type="button" data-undo title="撤销上一笔 (Ctrl+Z)">撤销</button>
+      <button type="button" data-clear>清空</button>
+      <button type="button" data-retry hidden title="超限或存储失败，撤销或精简后重试">未保存 重试</button>
+      <button type="button" data-done>完成</button>`;
+    topbar.after(bar);
+    bar.onclick = e => { if (e.target.dataset.draw) select(e.target.dataset.draw, e.target.value); };
+    bar.querySelector('[data-done]').onclick = () => setOn(false);
+    bar.querySelector('[data-undo]').onclick = undoDrawAction;
+    bar.querySelector('[data-clear]').onclick = clearPage;
+    bar.querySelector('[data-retry]').onclick = () => {
+      pending.forEach((strokes, key) => save(key, strokes));
+      update();
+    };
+    document.addEventListener('keydown', e => {
+      if (!drawMode || e.target.closest?.('input,textarea,[contenteditable=true]')) return;
+      if (e.key === 'Escape' && !document.body.classList.contains('clock-open')) setOn(false);
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        undoDrawAction();
+      }
     });
-    drawToolbarEl.querySelector('[data-done]').onclick = () => setOn(false);
-    drawUndoBtn.onclick = undoDrawAction;
-    drawClearUnitBtn.onclick = clearPage;
-    global.addEventListener('pointermove', onDrawPointerMove);
-    global.addEventListener('pointerup', onDrawPointerUp);
-    global.addEventListener('pointercancel', onDrawPointerUp);
-    global.addEventListener('hashchange', refresh);
-    global.addEventListener('popstate', refresh);
-
-    // Modules replace their study views in place. Ignore mutations within our own SVGs.
-    const root = document.querySelector('main') || document.querySelector('#content');
+    document.addEventListener('pointerdown', down, true);
+    document.addEventListener('pointermove', move, true);
+    document.addEventListener('pointerup', up, true);
+    document.addEventListener('pointercancel', cancel, true);
+    document.addEventListener('lostpointercapture', cancel, true);
+    document.addEventListener('click', e => {
+      if (!e.isTrusted || !blockedClick || e.pointerId !== blockedClick.pointer || performance.now() - blockedClick.time > 500) return;
+      blockedClick = null;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, true);
+    global.addEventListener('scroll', () => { if (drawMode) update(); }, { passive: true });
+    global.addEventListener('resize', remeasure);
+    global.addEventListener('beforeunload', e => {
+      if (pending.size) { e.preventDefault(); e.returnValue = true; }
+    });
+    document.fonts?.ready.then(remeasure);
+    document.addEventListener('load', e => { if (e.target.tagName === 'IMG') remeasure(); }, true);
+    const root = document.querySelector('main');
     if (root && global.MutationObserver) {
-      // Also follow page keys when only the active question changes.
       new MutationObserver(records => {
-        if (host === defaultHost && records.some(r => !r.target.closest('.shell-draw-layer'))) refresh();
-      }).observe(root, { childList: true, subtree: true, attributeFilter: ['data-shell-page'] });
+        const changed = records.filter(r => !r.target.closest('.shell-draw-layer') &&
+          [ ...r.addedNodes, ...r.removedNodes ].some(n => !n.classList?.contains('shell-draw-layer')));
+        if (changed.length) refresh();
+        if (changed.length || records.some(r => r.type === 'attributes' && !r.target.closest('.shell-draw-layer'))) remeasure();
+      }).observe(root, { childList: true, subtree: true, attributeFilter: ['class','hidden','open'] });
     }
+    for (const el of document.querySelectorAll('.gj-subbar,.qz-subbar')) observer?.observe(el);
     refresh();
   }
-
   const draw = shell.draw = {
+    setUser(user) {
+      const id = user?.id ? 'user:' + user.id : '';
+      if (id === owner || host !== defaultHost) return;
+      owner = id;
+      registerHost(defaultHost);
+    },
     mount, registerHost, unregisterHost(id) { if (host.id === id) registerHost(defaultHost); },
     isOn: () => drawMode, setOn, toggle: () => setOn(!drawMode),
     setTool: t => select('tool', t), setColor: c => select('color', c), setWidth: w => select('width', w),

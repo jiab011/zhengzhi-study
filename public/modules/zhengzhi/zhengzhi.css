@@ -166,6 +166,7 @@ body.sidebar-collapsed .sidebar { display: none; }
 
 /* Study Unit Card */
 .unit-card {
+  position: relative;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
@@ -306,124 +307,9 @@ body.sidebar-collapsed .sidebar { display: none; }
   background: #FEF08A;
   color: #713F12;
 }
-.xh-notes-slot {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.xh-notes-slot:not(:empty) {
-  margin: 6px 0 14px;
-}
-.xh-note-card {
-  position: relative;
-  background: linear-gradient(135deg, #FFFDF5 0%, #FAF4E4 100%);
-  border: 1px solid #E6D5AC;
-  border-left: 3.5px solid #C27803;
-  border-radius: 10px;
-  padding: 10px 36px 12px 36px;
-  box-shadow: 0 2px 8px rgba(180, 83, 9, 0.06);
-  animation: noteExpand 0.16s ease-out;
-}
-@keyframes noteExpand {
-  from { opacity: 0; transform: translateY(-4px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.xh-note-card::before {
-  content: "“";
-  position: absolute;
-  left: 10px;
-  top: 2px;
-  font-family: Georgia, "Songti SC", serif;
-  font-size: 38px;
-  line-height: 1;
-  color: rgba(180, 83, 9, 0.28);
-  pointer-events: none;
-  user-select: none;
-}
-.xh-note-card::after {
-  content: "”";
-  position: absolute;
-  right: 12px;
-  bottom: -10px;
-  font-family: Georgia, "Songti SC", serif;
-  font-size: 38px;
-  line-height: 1;
-  color: rgba(180, 83, 9, 0.28);
-  pointer-events: none;
-  user-select: none;
-}
-.xh-note-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 5px;
-}
-.xh-note-quote {
-  display: inline-block;
-  font-family: var(--font-sans);
-  font-size: 12px;
-  font-weight: 600;
-  color: #92400E;
-  background: rgba(251, 191, 36, 0.22);
-  border: 1px solid rgba(217, 119, 6, 0.28);
-  padding: 1px 8px;
-  border-radius: 999px;
-  max-width: 78%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.xh-note-ops {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  opacity: 0.45;
-  transition: opacity 0.15s;
-  flex-shrink: 0;
-}
-.xh-note-card:hover .xh-note-ops,
-.xh-note-ops:focus-within { opacity: 1; }
-.xh-note-op {
-  border: none;
-  background: transparent;
-  color: #92400E;
-  font-size: 12px;
-  padding: 2px 6px;
-  border-radius: 5px;
-  cursor: pointer;
-  font-family: var(--font-sans);
-}
-.xh-note-op:hover { background: rgba(180, 83, 9, 0.12); color: #78350F; }
-.xh-note-op.del:hover { background: var(--red-soft); color: var(--red); }
-.xh-note-body {
-  font-family: var(--font-note);
-  font-size: 16.5px;
-  line-height: 1.82;
-  color: #3E2C14;
-  white-space: pre-wrap;
-  word-break: break-word;
-  letter-spacing: 0.02em;
-}
-
-/* Floating Expansion Note Editor Popover */
-.xh-note-pop-target {
-  color: #92400E;
-  font-weight: 700;
-  background: #FEF3C7;
-  padding: 1px 7px;
-  border-radius: 4px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  display: inline-block;
-}
-.study-note-popover .pop-quick-btn.mark-hl { flex: none; padding: 0 10px; }
+.xh-notes-slot { display: flex; flex-direction: column; }
 .xh-hl {
-  background: #FEF08A;
-  color: #713F12;
-  padding: 0 2px;
+  color: #44321f;
   border-radius: 3px;
   cursor: pointer;
   transition: background 0.12s;
@@ -925,28 +811,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   white-space: nowrap;
 }
 .pop-submit:hover { filter: brightness(0.92); }
-.pop-quick-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  margin-bottom: 6px;
-}
-.pop-quick-btn {
-  flex: 1;
-  height: 28px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: var(--surface-soft);
-  font-size: 12.5px;
-  font-weight: 600;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.12s;
-}
-.pop-quick-btn.mark-err { color: var(--red); border-color: var(--red-border); background: var(--red-soft); }
-.pop-quick-btn.mark-err:hover { background: #FEE2E2; }
-.pop-quick-btn.mark-hl { color: #A16207; border-color: #FDE047; background: #FEFCE8; }
-.pop-quick-btn.mark-hl:hover { background: #FEF08A; }
 
 /* ===== 讲义配套选择题 Cards ===== */
 .mcq-card {
@@ -1006,9 +870,9 @@ body.sidebar-collapsed .sidebar { display: none; }
   cursor: text;
   user-select: text;
 }
-.mcq-markable::selection {
-  background: #EDE9FE;
-  color: #5B21B6;
+.mcq-markable::selection, .mcq-markable ::selection {
+  background: #FEF08A;
+  color: #44321F;
 }
 .stmt-flag-btn {
   flex-shrink: 0;
@@ -1038,38 +902,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   border-color: var(--red-border);
   background: var(--red-soft);
   color: var(--red);
-}
-
-/* Personal private annotations inside MCQ text */
-.u-mark-err {
-  color: var(--red);
-  text-decoration: line-through;
-  text-decoration-thickness: 1.8px;
-  background: rgba(220, 38, 38, 0.1);
-  padding: 0 2px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-.u-mark-hl {
-  background: #FEF08A;
-  color: #713F12;
-  padding: 0 2px;
-  border-radius: 3px;
-  cursor: pointer;
-}
-.u-mark-note {
-  display: inline-block;
-  font-size: 12.5px;
-  line-height: 1.35;
-  color: var(--note);
-  background: var(--note-soft);
-  border: 1px solid var(--note-border);
-  padding: 0 5px;
-  margin: 0 2px;
-  border-radius: 4px;
-  font-weight: 600;
-  cursor: pointer;
-  vertical-align: baseline;
 }
 
 .mcq-options {
@@ -1242,24 +1074,6 @@ body.wrong-only .mcq-card.mcq-ok { display: none; }
     box-shadow: var(--shadow-float);
     background: #FBF9F5;
   }
-  .topbar-stats { display: none; }
-}
-@media (max-width: 860px) {
-  .topbar {
-    height: auto;
-    min-height: var(--topbar-h);
-    flex-wrap: wrap;
-    padding: 8px 12px;
-    gap: 8px;
-  }
-  .topbar-controls {
-    width: 100%;
-    margin-left: 0;
-    flex-wrap: wrap;
-    gap: 6px;
-  }
-  .search-box { flex: 1 1 150px; }
-  .search-input, .search-input:focus { width: 100%; }
 }
 @media (max-width: 720px) {
   .main { padding: 14px 12px 80px; }

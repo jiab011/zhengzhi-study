@@ -348,3 +348,9 @@
   .qz-search-input, .qz-search-input:focus { width: 100%; }
   .qz-subbar { position: static; }
 }
+
+body[data-bank="moni"] .qz-opt.is-locked.is-selected.is-correct:hover {
+  border-color: var(--green-bright);
+  background: var(--green-soft);
+  color: var(--green);
+}

@@ -14,10 +14,29 @@
   const bar = document.querySelector('.topbar');
   window.ZZShell?.timer?.mount?.(bar);
   window.ZZShell?.draw?.mount?.(bar);
-  function reloadForAccessChange() {
+  let disposed = false, accessSeq = 0;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    accessSeq++;
+    names.clear();
+    queue = [];
+    src = cat = '';
+    granted = false;
+    search.disabled = true;
+    search.value = '';
+    ZZQuizData.reset();
     book?.destroy();
+    book = null;
+    for (const id of ['list','single','sources','categories']) $(id).onclick = null;
+    sort.onchange = twice.onchange = search.oninput = null;
     sessions.splice(0).forEach(s => s.destroy());
     for (const id of ['content', 'sources', 'progress', 'categories', 'pager']) $(id).replaceChildren();
+    window.ZZShell?.draw?.setOn(false);
+    window.ZZShell?.draw?.refresh();
+  }
+  function reloadForAccessChange() {
+    dispose();
     history.replaceState(null, '', location.pathname);
     location.reload();
   }
@@ -34,6 +53,7 @@
   }
 
   function counts() {
+    if (disposed) return;
     const { total, twice, bySrc } = book.summary();
     $('progress').textContent = `共 ${total} 题 · 二次错题 ${twice} 题`;
     $('sources').innerHTML = chip('', '全部', src, total) + [...names].map(([id, name]) => {
@@ -57,6 +77,7 @@
   }
 
   function resetQueue() {
+    if (disposed) return;
     counts();
     updateUrl();
     for (const id of ['single', 'list']) $(id).setAttribute('aria-pressed', mode === id);
@@ -158,6 +179,7 @@
       guard(row.src);
       guard(row.bank);
       const section = document.createElement('section');
+      section.dataset.reviewKey = row.key;
       section.innerHTML = `<div class="ct-source">${esc(names.get(row.src))} · ${start + i + 1} / ${queue.length}</div><div></div>`;
       root.append(section);
       const host = section.lastElementChild;
@@ -169,6 +191,7 @@
         sessions.push(session);
       }
     }
+    window.ZZShell?.draw?.refresh();
     const unit = mode === 'list' ? '页' : '题';
     pager.innerHTML = `<button ${page === 0 ? 'disabled' : ''}>上一${unit}</button>
       <span>${page + 1} / ${pages}</span><button>${page + 1 < pages ? '下一' + unit : '重新整理错题'}</button>`;
@@ -183,13 +206,16 @@
 
   async function init() {
     const [modules, me] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
+    if (disposed) return;
     if (!modules.ok || !me.ok) throw Error('加载失败');
+    window.ZZShell?.draw?.setUser?.(me.user);
     auth.setUser(me.user);
     const ids = A.visibleSources(modules.data.map(m => m.id));
     granted = ids.includes('xingce');
     for (const id of ids) names.set(id, modules.data.find(m => m.id === id).title);
     src = names.has(params.get('src')) ? params.get('src') : '';
     book = await A.open(ids, me.user, notice, counts);
+    if (disposed) { book.destroy(); return; }
     cat = book.rows.some(r => r.cat === params.get('cat')) ? params.get('cat') : '';
     search.value = !granted && /xingce/i.test(params.get('q')) ? '' : params.get('q') || '';
     twice.checked = params.get('twice') === '1';
@@ -208,16 +234,20 @@
     sort.onchange = twice.onchange = resetQueue;
     search.oninput = resetQueue;
     resetQueue();
-    window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
     document.addEventListener('visibilitychange', async () => {
-      if (document.hidden) return;
+      if (document.hidden || disposed) return;
+      const seq = ++accessSeq;
       const [result, profile] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
+      if (seq !== accessSeq) return;
       if ((result.ok && granted !== result.data.some(m => m.id === 'xingce')) ||
           (profile.ok && profile.user?.id !== me.user?.id)) reloadForAccessChange();
     });
   }
 
+  window.addEventListener('pageshow', e => { if (e.persisted) reloadForAccessChange(); });
+  window.addEventListener('pagehide', e => { if (e.persisted) dispose(); });
   init().catch(() => {
+    if (disposed) return;
     $('progress').textContent = '加载失败';
     $('content').innerHTML = '<div class="ct-empty">暂时无法打开错题本。<a href="/cuoti">重新加载</a></div>';
   });

@@ -830,8 +830,10 @@ const server = http.createServer(async (req, res) => {
       if (req.method === 'GET') {
         const data = loadUserStudyState(user.id, id);
         if (id === 'moni' && !canAccessModule(user, 'xingce')) {
-          const edits = data.state?.mcqEdits;
-          for (const key of Object.keys(edits || {})) if (restrictedEdit(key)) delete edits[key];
+          for (const field of ['mcqEdits', 'expMarks']) {
+            const entries = data.state?.[field];
+            for (const key of Object.keys(entries || {})) if (restrictedEdit(key)) delete entries[key];
+          }
         }
         return sendJson(res, 200, data);
       }
@@ -844,10 +846,13 @@ const server = http.createServer(async (req, res) => {
       const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
       if (id === 'moni' && !canAccessModule(user, 'xingce')) {
-        for (const key of Object.keys(clean.mcqEdits || {})) if (restrictedEdit(key)) delete clean.mcqEdits[key];
-        const prior = loadUserStudyState(user.id, id).state?.mcqEdits;
-        for (const [key, value] of Object.entries(prior || {})) {
-          if (restrictedEdit(key)) (clean.mcqEdits ??= {})[key] = value;
+        const prior = loadUserStudyState(user.id, id).state;
+        for (const field of ['mcqEdits', 'expMarks']) {
+          if (!clean[field] || typeof clean[field] !== 'object' || Array.isArray(clean[field])) delete clean[field];
+          for (const key of Object.keys(clean[field] || {})) if (restrictedEdit(key)) delete clean[field][key];
+          for (const [key, value] of Object.entries(prior?.[field] || {})) {
+            if (restrictedEdit(key)) (clean[field] ??= {})[key] = value;
+          }
         }
       }
       const serialized = JSON.stringify(clean);

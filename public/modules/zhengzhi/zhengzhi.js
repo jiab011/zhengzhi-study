@@ -147,7 +147,7 @@
     return emptyState();
   }
   function saveLocalOnly() {
-    try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(state)); } catch (e) {}
+    try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(state)); } catch (e) { return false; }
   }
 
   let state = loadStateFromStorage(GUEST_KEY);
@@ -177,8 +177,8 @@
     }).catch(() => setSyncDot('err'));
   }
 
-  function saveState() {
-    saveLocalOnly();
+  function saveState(requireLocal = false) {
+    if (saveLocalOnly() === false && requireLocal) return false;
     if (IS_ONLINE && currentUser) {
       syncDirty = true;
       setSyncDot('syncing');
@@ -835,27 +835,9 @@
     }
 
     // ===== Render Personal Marked Text for MCQ =====
-    function renderMarkedText(text, marks, mcqId, slotKey) {
-      if (!marks || marks.length === 0) return esc(text);
-      const sorted = [...marks].sort((a, b) => a.start - b.start);
-      let out = '', pos = 0;
-      sorted.forEach((mk, idx) => {
-        if (mk.start < pos) return;
-        if (mk.start > pos) out += esc(text.slice(pos, mk.start));
-        const slice = esc(text.slice(mk.start, mk.end));
-        const rmAttr = ' data-rm-mark="' + mcqId + '|' + slotKey + '|' + idx + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
-        if (mk.kind === 'hl') {
-          out += '<span class="u-mark-hl"' + rmAttr + '>' + slice + '</span>';
-        } else if (mk.kind === 'note') {
-          out += '<span class="u-mark-err"' + rmAttr + '>' + slice + '</span>' +
-            '<span class="u-mark-note"' + rmAttr + '>' + esc(mk.note) + '</span>';
-        } else {
-          out += '<span class="u-mark-err"' + rmAttr + '>' + slice + '</span>';
-        }
-        pos = mk.end;
-      });
-      if (pos < text.length) out += esc(text.slice(pos));
-      return out;
+    const ta = window.ZZTextAnnotator;
+    function renderMarkedText(text, marks) {
+      return ta.render(text, marks);
     }
 
     // Compute which options A/B/C/D are auto-eliminated based on user's personal ✓/✗ flags on ①②③④ statements
@@ -986,7 +968,8 @@
       }
 
       const expHtml = showExp
-        ? '<div class="mcq-exp"><b>简要解析：</b>' + esc(m.explanation).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</div>'
+        ? '<div class="mcq-exp"><b>简要解析：</b><span data-mcq-mark-target="' + m.id + '|exp">' +
+          ta.render(m.explanation, spans.exp, true) + '</span></div>'
         : '';
 
       return '<div class="mcq-card' + cardCls + '" data-mcq-card="' + m.id + '">' +
@@ -1004,13 +987,13 @@
     function mergeHighlightRanges(ranges) {
       if (!ranges || ranges.length <= 1) return ranges ? [...ranges] : [];
       const sorted = [...ranges].sort((a, b) => a.start - b.start || a.end - b.end);
-      const merged = [{ start: sorted[0].start, end: sorted[0].end }];
+      const merged = [{ ...sorted[0] }];
       for (let i = 1; i < sorted.length; i++) {
         const last = merged[merged.length - 1];
-        if (sorted[i].start <= last.end) {
+        if (sorted[i].start <= last.end && sorted[i].c === last.c) {
           last.end = Math.max(last.end, sorted[i].end);
         } else {
-          merged.push({ start: sorted[i].start, end: sorted[i].end });
+          merged.push({ ...sorted[i] });
         }
       }
       return merged;
@@ -1026,7 +1009,7 @@
         const he = Math.max(hs, Math.min(sliceEnd, r.end));
         if (hs > pos) out += esc(fullSegText.slice(pos, hs));
         if (he > hs) {
-          out += '<span class="xh-hl" data-rm-xh-hl="' + esc(segKey) + '|' + idx + '" title="点击取消重点高亮">' + esc(fullSegText.slice(hs, he)) + '</span>';
+          out += '<span class="xh-hl" data-hl="' + (Number(r.c) || 0) + '" data-rm-xh-hl="' + esc(segKey) + '|' + idx + '" title="点击取消重点高亮">' + esc(fullSegText.slice(hs, he)) + '</span>';
         }
         pos = he;
       });
@@ -1171,18 +1154,8 @@
     function renderNotesForBlock(blockKey) {
       const list = state.notes?.[blockKey];
       if (!list || list.length === 0) return '';
-      return list.map(n =>
-        '<div class="xh-note-card" data-note-id="' + esc(n.id) + '">' +
-          '<div class="xh-note-head">' +
-            '<span class="xh-note-quote" title="' + esc(n.quote) + '">✎ ' + esc(n.quote) + '</span>' +
-            '<span class="xh-note-ops">' +
-              '<button type="button" class="xh-note-op" data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '">编辑</button>' +
-              '<button type="button" class="xh-note-op del" data-note-del="' + esc(blockKey) + '|' + esc(n.id) + '">删除</button>' +
-            '</span>' +
-          '</div>' +
-          '<div class="xh-note-body">' + esc(n.content) + '</div>' +
-        '</div>'
-      ).join('');
+      return list.map(n => ta.note(n.content, n.color,
+        'data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '"', '', n.quote)).join('');
     }
 
     function rerenderBlockNotes(blockKey) {
@@ -1278,7 +1251,7 @@
         tocParts.push('</div>');
       }
 
-      document.getElementById('tocSidebar').innerHTML = tocParts.join('');
+      document.getElementById('tocTree').innerHTML = tocParts.join('');
       document.getElementById('contentRoot').innerHTML = contentChunks.join('');
       updateAllStats();
     }
@@ -1408,24 +1381,6 @@
     const pkPopClose = document.getElementById('pkPopClose');
     let activePkSel = null;
 
-    // ===== Interaction 3: MCQ Personal Private Markup Popover =====
-    const mcqPopover = document.getElementById('mcqPopover');
-    const mcqPopInput = document.getElementById('mcqPopInput');
-    const mcqPopSubmit = document.getElementById('mcqPopSubmit');
-    const mcqPopClose = document.getElementById('mcqPopClose');
-    const mcqMarkErrBtn = document.getElementById('mcqMarkErrBtn');
-    const mcqMarkHlBtn = document.getElementById('mcqMarkHlBtn');
-    let activeMcqSel = null; // { mcqId, slotKey, start, end, orig }
-    let justFinishedDragSelect = false;
-
-    // ===== Interaction 4: 消化清单 Expansion Notes & Highlights Popover =====
-    const xhNotePopover = document.getElementById('xhNotePopover');
-    const xhNotePopTarget = document.getElementById('xhNotePopTarget');
-    const xhNoteInput = document.getElementById('xhNoteInput');
-    const xhNoteHlBtn = document.getElementById('xhNoteHlBtn');
-    const xhNoteSaveBtn = document.getElementById('xhNoteSaveBtn');
-    const xhNotePopDelete = document.getElementById('xhNotePopDelete');
-    const xhNotePopClose = document.getElementById('xhNotePopClose');
     let activeXhNote = null; // { blockKey, quote, editId?: string, hlTargets?: [{segKey, start, end}] }
 
     function getOffsetWithinElement(el, container, offset) {
@@ -1511,11 +1466,8 @@
 
     function closeAllPopovers() {
       pkPopover.classList.remove('show');
-      mcqPopover.classList.remove('show');
-      xhNotePopover.classList.remove('show');
+      ta.close();
       activePkSel = null;
-      activeMcqSel = null;
-      setMcqNoteEditing(false);
       activeXhNote = null;
     }
 
@@ -1727,50 +1679,25 @@
       evaluatePkEdits(pkKey, false);
     }
 
-    function getMcqSlotText(mcq, slotKey) {
-      if (slotKey === 'stem') return mcq.stem;
-      if (slotKey.startsWith('s')) return mcq.statements[parseInt(slotKey.slice(1), 10)] || '';
-      if (slotKey.startsWith('o')) return mcq.options[slotKey.slice(1)] || '';
-      return '';
-    }
-
-    function setMcqNoteEditing(editing) {
-      mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
-      mcqPopDelete.style.display = editing ? '' : 'none';
-    }
-
-    const mcqPopDelete = document.getElementById('mcqPopDelete');
-    mcqPopDelete.addEventListener('click', () => {
-      if (activeMcqSel?.editing) applyMcqMark('delete', '');
+    ta.bind(contentRoot, '[data-mcq-mark-target]', slot => {
+      const [mid, key] = slot.dataset.mcqMarkTarget.split('|');
+      return {
+        list: state.mcqMarks[mid]?.spans?.[key] || [],
+        set(list) {
+          const mark = state.mcqMarks[mid] ||= { flags: {}, spans: {} };
+          mark.spans ||= {};
+          const prior = mark.spans[key];
+          if (list.length) mark.spans[key] = list;
+          else delete mark.spans[key];
+          if (saveState(true) === false) {
+            if (prior) mark.spans[key] = prior;
+            else delete mark.spans[key];
+            return false;
+          }
+          rerenderMcqCard(mid);
+        }
+      };
     });
-
-    function applyMcqMark(kind, noteText) {
-      if (!activeMcqSel) return;
-      const { mcqId, slotKey, start, end } = activeMcqSel;
-      if (activeMcqSel.editing) {
-        const mark = activeMcqSel.editing;
-        const marks = state.mcqMarks[mcqId].spans[slotKey];
-        if (!marks?.includes(mark)) return;
-        if (kind === 'delete') {
-          marks.splice(marks.indexOf(mark), 1);
-          if (!marks.length) delete state.mcqMarks[mcqId].spans[slotKey];
-        } else if (noteText) mark.note = noteText;
-        else return mcqPopInput.focus();
-        closeAllPopovers();
-        saveState();
-        rerenderMcqCard(mcqId);
-        return;
-      }
-      if (!state.mcqMarks[mcqId]) state.mcqMarks[mcqId] = { flags: {}, spans: {} };
-      if (!state.mcqMarks[mcqId].spans) state.mcqMarks[mcqId].spans = {};
-      const list = state.mcqMarks[mcqId].spans[slotKey] || [];
-      list.push({ start, end, kind, note: noteText || '' });
-      state.mcqMarks[mcqId].spans[slotKey] = list;
-      saveState();
-      closeAllPopovers();
-      try { window.getSelection().removeAllRanges(); } catch (e) {}
-      rerenderMcqCard(mcqId);
-    }
 
     // Unified mouseup handler for BOTH 排坑手册 AND 选择题 personal markup!
     contentRoot.addEventListener('mouseup', (e) => {
@@ -1799,31 +1726,6 @@
         pkPopInput.value = '';
         positionPopover(pkPopover, range.getBoundingClientRect());
         setTimeout(() => pkPopInput.focus(), 10);
-        return;
-      }
-
-      // 2. Check 选择题 markable text (statements, stem, options!)
-      const mcqMarkEl = e.target.closest('[data-mcq-mark-target]');
-      if (mcqMarkEl) {
-        const [mcqId, slotKey] = mcqMarkEl.dataset.mcqMarkTarget.split('|');
-        const existing = state.mcqMarks[mcqId]?.spans?.[slotKey] || [];
-        const offsets = getOriginalOffsets(mcqMarkEl, range, existing, ['u-mark-err', 'u-mark-hl']);
-        if (!offsets) return;
-        const meta = mcqMap.get(mcqId);
-        if (!meta) return;
-        const fullText = getMcqSlotText(meta.mcq, slotKey);
-        const orig = fullText.slice(offsets.start, offsets.end);
-        if (!orig.trim()) return;
-
-        justFinishedDragSelect = true;
-        setTimeout(() => { justFinishedDragSelect = false; }, 220);
-
-        closeAllPopovers();
-        activeMcqSel = { mcqId, slotKey, start: offsets.start, end: offsets.end, orig };
-        mcqPopInput.maxLength = 2000;
-        mcqPopInput.value = '';
-        positionPopover(mcqPopover, range.getBoundingClientRect());
-        setTimeout(() => mcqPopInput.focus(), 10);
         return;
       }
 
@@ -1899,12 +1801,8 @@
 
         closeAllPopovers();
         activeXhNote = { blockKey, quote, editId: null, hlTargets };
-        xhNotePopDelete.style.display = 'none';
-        xhNotePopTarget.textContent = quote;
-        xhNoteInput.value = '';
-        xhNoteHlBtn.style.display = hlTargets.length > 0 ? '' : 'none';
-        positionPopover(xhNotePopover, range.getBoundingClientRect());
-        setTimeout(() => xhNoteInput.focus(), 10);
+        ta.open({ variant: 'lecture', rect: range.getBoundingClientRect(),
+          highlight: hlTargets.length ? applyXhHighlight : null, save: saveXhNote });
       }
     });
 
@@ -1919,57 +1817,44 @@
       }
     });
 
-    mcqMarkErrBtn.addEventListener('click', () => applyMcqMark('err', ''));
-    mcqMarkHlBtn.addEventListener('click', () => applyMcqMark('hl', ''));
-    mcqPopSubmit.addEventListener('click', () => {
-      const txt = mcqPopInput.value.trim();
-      if (txt) applyMcqMark('note', txt);
-      else mcqPopInput.focus();
-    });
-    mcqPopClose.addEventListener('click', closeAllPopovers);
-    mcqPopInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
-        e.preventDefault();
-        mcqPopSubmit.click();
-      } else if (e.key === 'Escape') {
-        closeAllPopovers();
-      }
-    });
-
-    function saveXhNote() {
-      if (!activeXhNote) return;
-      const content = xhNoteInput.value.trim();
-      if (!content) { xhNoteInput.focus(); return; }
+    function saveXhNote(content, color) {
+      if (!activeXhNote) return false;
       const { blockKey, quote, editId } = activeXhNote;
       if (!state.notes) state.notes = {};
-      if (!state.notes[blockKey]) state.notes[blockKey] = [];
+      const prior = state.notes[blockKey];
+      state.notes[blockKey] = (prior || []).map(n => ({ ...n }));
       if (editId) {
         const target = state.notes[blockKey].find(n => n.id === editId);
         if (target) {
           target.content = content;
+          target.color = color;
           target.updatedAt = Date.now();
         }
       } else {
         state.notes[blockKey].push({
           id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-          quote,
+          quote, color, targets: activeXhNote.hlTargets,
           content,
           updatedAt: Date.now(),
         });
       }
-      saveState();
+      if (saveState(true) === false) {
+        if (prior) state.notes[blockKey] = prior;
+        else delete state.notes[blockKey];
+        return false;
+      }
       closeAllPopovers();
       try { window.getSelection().removeAllRanges(); } catch (e) {}
       rerenderBlockNotes(blockKey);
     }
 
-    function applyXhHighlight() {
+    function applyXhHighlight(c) {
       if (!activeXhNote || !activeXhNote.hlTargets || activeXhNote.hlTargets.length === 0) return;
       if (!state.xhHighlights) state.xhHighlights = {};
       const blockKey = activeXhNote.blockKey;
       for (const t of activeXhNote.hlTargets) {
         const existing = state.xhHighlights[t.segKey] || [];
-        state.xhHighlights[t.segKey] = mergeHighlightRanges(existing.concat([{ start: t.start, end: t.end }]));
+        state.xhHighlights[t.segKey] = mergeHighlightRanges(existing.concat([{ start: t.start, end: t.end, c }]));
       }
       saveState();
       closeAllPopovers();
@@ -1977,38 +1862,17 @@
       rerenderXhBlock(blockKey);
     }
 
-    xhNoteHlBtn.addEventListener('click', applyXhHighlight);
-    xhNoteSaveBtn.addEventListener('click', saveXhNote);
     function deleteXhNote(blockKey, noteId) {
       const list = state.notes?.[blockKey];
       if (!list) return;
       state.notes[blockKey] = list.filter(n => n.id !== noteId);
       if (!state.notes[blockKey].length) delete state.notes[blockKey];
-      saveState();
+      if (saveState(true) === false) { state.notes[blockKey] = list; return false; }
       rerenderBlockNotes(blockKey);
     }
-    xhNotePopDelete.addEventListener('click', () => {
-      if (activeXhNote?.editId) deleteXhNote(activeXhNote.blockKey, activeXhNote.editId);
-      closeAllPopovers();
-    });
-    xhNotePopClose.addEventListener('click', closeAllPopovers);
-    xhNoteInput.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposingInput) {
-        e.preventDefault();
-        saveXhNote();
-      } else if (e.key === 'Escape') {
-        closeAllPopovers();
-      }
-    });
 
     document.addEventListener('mousedown', (e) => {
       if (pkPopover.classList.contains('show') && !pkPopover.contains(e.target) && !e.target.closest('.pk-text')) {
-        closeAllPopovers();
-      }
-      if (mcqPopover.classList.contains('show') && !mcqPopover.contains(e.target) && !e.target.closest('[data-mcq-mark-target]')) {
-        closeAllPopovers();
-      }
-      if (xhNotePopover.classList.contains('show') && !xhNotePopover.contains(e.target) && !e.target.closest('[data-xh-block]')) {
         closeAllPopovers();
       }
     });
@@ -2103,7 +1967,7 @@
       const rmXhHl = e.target.closest('[data-rm-xh-hl]');
       if (rmXhHl) {
         if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-        if (xhNotePopover.classList.contains('show')) return;
+        if (ta.isOpen()) return;
         const blockEl = rmXhHl.closest('[data-xh-block]');
         const parts = rmXhHl.dataset.rmXhHl.split('|');
         const idx = parseInt(parts.pop(), 10);
@@ -2128,56 +1992,19 @@
         if (note) {
           closeAllPopovers();
           activeXhNote = { blockKey, quote: note.quote, editId: noteId, hlTargets: [] };
-          xhNotePopDelete.style.display = '';
-          xhNotePopTarget.textContent = note.quote;
-          xhNoteInput.value = note.content;
-          xhNoteHlBtn.style.display = 'none';
-          positionPopover(xhNotePopover, noteEditBtn.getBoundingClientRect());
-          setTimeout(() => xhNoteInput.focus(), 10);
+          ta.open({ variant: 'lecture', value: note.content, color: note.color,
+            rect: noteEditBtn.getBoundingClientRect(), focus: noteEditBtn, save: saveXhNote,
+            remove: () => deleteXhNote(blockKey, noteId) });
         }
         return;
       }
 
-      const noteDelBtn = e.target.closest('[data-note-del]');
-      if (noteDelBtn) {
-        const [blockKey, noteId] = noteDelBtn.dataset.noteDel.split('|');
-        deleteXhNote(blockKey, noteId);
-        return;
-      }
-
-      // 0. Click on personal MCQ mark -> remove that single mark!
-      const rmMark = e.target.closest('[data-rm-mark]');
-      if (rmMark) {
-        e.stopPropagation();
-        const [mcqId, slotKey, idxStr] = rmMark.dataset.rmMark.split('|');
-        const idx = parseInt(idxStr, 10);
-        const list = state.mcqMarks[mcqId]?.spans?.[slotKey];
-        if (list) {
-          const sorted = [...list].sort((a, b) => a.start - b.start);
-          const mark = sorted[idx];
-          if (mark?.kind === 'note') {
-            closeAllPopovers();
-            activeMcqSel = { mcqId, slotKey, editing: mark };
-            setMcqNoteEditing(true);
-            mcqPopInput.maxLength = Math.max(2000, mark.note?.length || 0);
-            mcqPopInput.value = mark.note;
-            positionPopover(mcqPopover, rmMark.getBoundingClientRect());
-            mcqPopInput.focus();
-            return;
-          }
-          sorted.splice(idx, 1);
-          state.mcqMarks[mcqId].spans[slotKey] = sorted;
-          saveState();
-          rerenderMcqCard(mcqId);
-        }
-        return;
-      }
 
       // 1. Click on graded/revealed blank -> re-edit in black text (ignore if user was drag-selecting for notes!)
       const reedit = e.target.closest('[data-blank-reedit]');
       if (reedit) {
         if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
-        if (xhNotePopover.classList.contains('show')) return;
+        if (ta.isOpen()) return;
         const id = reedit.dataset.blankReedit;
         const curVal = state.blanks[id]?.val || '';
         state.blanks[id] = { val: curVal, graded: false, ok: false };
@@ -2385,6 +2212,8 @@
       if (clearMarksBtn) {
         const mid = clearMarksBtn.dataset.mcqClearMarks;
         if (state.mcqMarks[mid]) {
+          const notes = Object.values(state.mcqMarks[mid].spans || {}).flat().some(m => m.kind === 'note');
+          if (notes && !ta.confirmClear(clearMarksBtn)) return;
           state.mcqMarks[mid].flags = {};
           state.mcqMarks[mid].spans = {};
         }
@@ -2441,7 +2270,6 @@
       // 6. MCQ option click (LOCKED once answered! Ignore if user was drag-selecting text!)
       const optBtn = e.target.closest('[data-mcq-id][data-opt]');
       if (optBtn) {
-        if (justFinishedDragSelect) return;
         const selStr = window.getSelection ? window.getSelection().toString().trim() : '';
         if (selStr.length > 0) return;
 
@@ -2793,11 +2621,30 @@
 
     function applyLoggedInUser(user, serverState) {
       currentUser = user;
+      window.ZZShell?.draw?.setUser?.(user);
       syncStatus = 'ok';
       syncDirty = false;
       state = normalizeStateObj(serverState);
       const guest = loadStateFromStorage(GUEST_KEY);
       let merged = ZZQuizState.mergeEdits(state, guest.mcqEdits);
+      // Imports are a union. Keep the account's existing flags and every distinct guest note.
+      function combine(dst, src) {
+        for (const [key, items] of Object.entries(src || {})) {
+          if (!Array.isArray(items)) continue;
+          const list = dst[key] ||= [];
+          for (const it of items) {
+            if (list.some(old => it.id ? it.id === old.id : JSON.stringify(old) === JSON.stringify(it))) continue;
+            list.push(it);
+            merged = true;
+          }
+        }
+      }
+      combine(state.notes, guest.notes);
+      combine(state.xhHighlights, guest.xhHighlights);
+      for (const [mid, mark] of Object.entries(guest.mcqMarks)) {
+        const own = state.mcqMarks[mid] ||= { flags: mark.flags || {}, spans: {} };
+        combine(own.spans ||= {}, mark.spans);
+      }
       const editedIds = Object.keys(guest.mcqEdits);
       for (const id of editedIds) {
         const original = mcqMap.get(id)?.mcq;
@@ -2813,8 +2660,11 @@
         saveState();
         flushCloudSync(false);
       } else saveLocalOnly();
-      if (editedIds.length) {
+      if (editedIds.length || merged) {
         guest.mcqEdits = {};
+        guest.notes = {};
+        guest.xhHighlights = {};
+        guest.mcqMarks = {};
         try {
           if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
             localStorage.setItem(GUEST_KEY, JSON.stringify(guest));
@@ -2844,6 +2694,7 @@
           try { localStorage.removeItem(LOCAL_CUR_USER_KEY); } catch (err) {}
         }
         currentUser = null;
+        window.ZZShell?.draw?.setUser?.(null);
         syncDirty = false;
         const adminModal = document.getElementById('adminUsersModal');
         if (adminModal) adminModal.classList.remove('show');
@@ -3017,9 +2868,12 @@
       document.querySelectorAll('.unit-card').forEach(el => io.observe(el));
     }
 
-    if (window.innerWidth <= 1080) {
-      document.body.classList.add('sidebar-collapsed');
-    }
+    const compact = window.matchMedia('(max-width: 1080px)');
+    compact.addEventListener('change', () => document.body.classList.toggle('sidebar-collapsed', compact.matches));
+    if (compact.matches) document.body.classList.add('sidebar-collapsed');
+    document.addEventListener('zz:draw-mode', e => {
+      if (e.detail.on && compact.matches) document.body.classList.add('sidebar-collapsed');
+    });
   }
 
   function showLoading() {

@@ -198,6 +198,18 @@ revoked.destroy();
     [native.qid]: { answer: 'B', updatedAt: 55 }
   } }, 'guest');
   assert(changed && merged.ans[native.qid].ok && merged.wrong[native.qid].cleared);
+  const note = { kind: 'note', q: '解析', start: 1, end: 3, note: '旧注', noteColor: 'wis', id: 'note-1', t: 1 };
+  const hl = { kind: 'hl', q: '解析', start: 1, end: 3, c: 2, id: 'hl-1', t: 1 };
+  const marks = S.mergeStates({ expMarks: { [native.qid]: [note] } }, { expMarks: {
+    [native.qid]: [hl, { ...note, note: '修改', t: 2 }, { ...hl, kind: 'err' }, { ...note, start: -1 }]
+  } }, 'guest');
+  assert(marks.changed);
+  const savedMarks = marks.merged.expMarks[native.qid];
+  assert.equal(savedMarks.length, 2);
+  assert.equal(savedMarks[0].note, '修改');
+  assert.equal(savedMarks[0].noteColor, 'wis');
+  assert.equal(savedMarks[1].c, 2);
+  assert(!S.mergeStates(marks.merged, { mix: marks.merged.mix, expMarks: { [native.qid]: [hl] } }, 'guest').changed);
   review.destroy();
   console.log('OK: source edits, regrading, guest merge, counts and restore without extra attempts');
 }
@@ -288,9 +300,53 @@ if (JSDOM) {
   for (const grant of [false, true, false]) {
     const { w, doc, errors } = await page(false, grant);
     assert(doc.querySelector('.topbar-tools .shell-draw-toggle'));
-    assert(doc.querySelector('#reviewPage > .shell-draw-layer'));
+    assert(!doc.querySelector('#reviewPage > .shell-draw-layer'));
+    const strokes = w.ZZShell.draw.sanitizeStrokes([
+      { id: 'v1', color: '#15803D', alpha: .36, pts: [[.1, .35]] },
+      { id: 'v2', v: 2, anchor: 'B', color: '#1C1917', pts: [[.3, 23.125]] },
+      { id: 'invalid', v: 2, anchor: 'missing', pts: [[0, 0]] }
+    ]);
+    assert.equal(strokes.length, 2);
+    assert.equal(strokes[0].color, '#15803D');
+    assert.equal(strokes[0].alpha, .36);
+    assert.equal(strokes[0].pts[0][1], .35);
+    assert.equal(strokes[1].anchor, 'B');
+    assert.equal(strokes[1].pts[0][1], 23.125);
+    function drawKeys() {
+      const cards = [...doc.querySelectorAll('#reviewPage .qz-card, #reviewPage .qz-mat')];
+      assert(cards.length);
+      const keys = cards.map(card => {
+        const layer = card.querySelector(':scope > .shell-draw-layer');
+        assert(layer && layer.dataset.drawKey.includes(card.closest('[data-review-key]').dataset.reviewKey));
+        return layer.dataset.drawKey;
+      });
+      assert.equal(keys.length, new Set(keys).size);
+      return keys;
+    }
+    const originalKeys = drawKeys();
+    if (grant) {
+      assert(originalKeys.some(k => k.includes('xingce')));
+    } else {
+      assert(originalKeys.some(k => k.includes(':mat:')));
+      assert(doc.querySelector('[data-edit-card] > .shell-draw-layer'));
+      assert(!originalKeys.some(k => k.includes('xingce')));
+      doc.getElementById('single').click();
+      const firstPage = drawKeys();
+      doc.querySelector('#pager button:last-child').click();
+      assert(!drawKeys().some(k => firstPage.includes(k)), 'next page must not reuse a different row’s strokes');
+      doc.getElementById('list').click();
+      assert.deepEqual(drawKeys(), originalKeys);
+    }
     assert.equal(!!doc.querySelector('[data-value="xingce"]'), grant);
     assert.equal(doc.querySelector('#sources button b')?.textContent, grant ? '7' : '5', doc.body.textContent);
+    if (grant) {
+      const layers = [...doc.querySelectorAll('#reviewPage .shell-draw-layer')];
+      w.ZZShell.draw.setOn(true);
+      w.dispatchEvent(new w.PageTransitionEvent('pagehide', { persisted: true }));
+      assert(!w.ZZShell.draw.isOn());
+      assert(layers.every(layer => !layer.isConnected));
+      assert(!doc.querySelector('[data-value="xingce"], [data-draw-key*="xingce"]'));
+    }
     if (!grant) {
       assert(doc.querySelector('.qz-mat'));
       assert(doc.querySelector('.qz-q-stem').textContent.includes('①') || doc.querySelector('#content').textContent.includes('①'));
@@ -335,7 +391,7 @@ if (JSDOM) {
     grid.hasPointerCapture = id => capture === id;
     grid.releasePointerCapture = () => { capture = null; };
     const order = () => [...grid.querySelectorAll('.hub-card')].map(c => c.dataset.moduleId);
-    const cached = () => JSON.parse(w.localStorage.getItem('zz.hub.homeOrder'));
+    const cached = () => JSON.parse(w.localStorage.getItem(signedIn ? 'zz.hub.homeOrder.1' : 'zz.hub.homeOrder'));
     assert.deepEqual(order(), sorted.slice(0, 5));
     assert.equal(uploads.length, Number(signedIn));
     assert.equal(grid.querySelector('.hub-label strong').textContent, '5');
@@ -355,14 +411,17 @@ if (JSDOM) {
       el.dispatchEvent(e);
     };
     doc.elementFromPoint = () => second;
-    for (const [el, type] of [[first, 'touch'], [second.querySelector('button.hub-secondary'), 'mouse'], [first.querySelector('a'), 'mouse']]) {
+    for (const [el, type] of [
+      [first, 'touch'], [first.querySelector('.face'), 'touch'],
+      [second.querySelector('button.hub-secondary'), 'mouse'], [second.querySelector('.hub-enter-btn'), 'mouse']
+    ]) {
       point(el, 'pointerdown', 0, type);
       point(grid, 'pointermove', 50, type);
       assert(!grid.querySelector('.hub-slot'));
       point(grid, 'pointerup', 50, type);
     }
     for (const action of ['pointercancel', 'Escape', 'pointerup']) {
-      point(first, 'pointerdown', 0);
+      point(action === 'Escape' ? first.querySelector('.face') : first, 'pointerdown', 0);
       point(grid, 'pointermove', 6);
       assert(!grid.querySelector('.hub-slot'));
       point(grid, 'pointermove', 20);

@@ -10,17 +10,21 @@
 <link rel="stylesheet" href="/modules/chongci/chongci.css">
 </head>
 <body data-bank="chongci">
-<header class="topbar">
+<header class="module-bar topbar">
   <div class="topbar-left">
-    <a class="topbar-back" href="/">← 全部模块</a>
+    <a class="topbar-back" aria-label="返回全部模块" href="/">←<span>全部模块</span></a>
     <div class="brand"><span class="brand-mark">冲</span><span>全真模考冲刺</span></div>
     <span class="qz-stat-pill" id="progress">已刷 …</span>
   </div>
   <div class="topbar-controls">
+    <button type="button" class="bar-more" aria-label="搜索与筛选" aria-expanded="false" aria-controls="barActions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg></button>
+    <div class="bar-actions" id="barActions">
     <div class="qz-search-box">
       <input class="qz-search-input" id="search" type="text" placeholder="搜索题干、选项、解析或材料…" aria-label="全局搜索" autocomplete="off" disabled>
       <button class="qz-search-clear" id="searchClear" type="button" title="清除搜索">✕</button>
     </div>
+    </div>
+    <div class="topbar-tools"></div>
     <div class="auth-area" id="authArea"><button class="btn-auth" id="btnOpenAuth" type="button">登录 / 注册</button></div>
   </div>
 </header>

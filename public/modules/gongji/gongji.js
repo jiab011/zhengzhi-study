@@ -12,7 +12,6 @@
 
   var MODULE_ID = 'gongji';
   var GUEST_KEY = 'gongji_study_guest';
-  var NOTE_COLOR_KEY = 'gongji_note_color';
   var DEFAULT_NOTE_COLOR = 'amber';
   var VALID_NOTE_COLORS = { amber: true, clay: true, ink: true, moss: true, wis: true };
   var BLANK_OVERRIDES_CACHE_KEY = 'gongji_blank_overrides_cache';
@@ -60,32 +59,12 @@
   var btnReset = document.getElementById('gjBtnReset');
   var authArea = document.getElementById('authArea');
   var authModal = document.getElementById('authModal');
-  var hlPopover = document.getElementById('gjHlPopover');
-  var hlBarSep = document.getElementById('gjHlBarSep');
-  var hlPopQuote = document.getElementById('gjHlPopQuote');
-  var hlPopSwatches = document.getElementById('gjHlPopSwatches');
-  var noteOpenBtn = document.getElementById('gjNoteOpenBtn');
-  var noteBarDots = document.getElementById('gjNoteBarDots');
-  var noteEditorDots = document.getElementById('gjNoteEditorDots');
-  if (noteBarDots && noteEditorDots && !noteEditorDots.innerHTML.trim()) {
-    noteEditorDots.innerHTML = noteBarDots.innerHTML;
-  }
-  var noteQuoteInput = document.getElementById('gjNoteQuoteInput');
-  var noteInput = document.getElementById('gjNoteInput');
-  var noteDelBtn = document.getElementById('gjNoteDelBtn');
-  var noteSaveBtn = document.getElementById('gjNoteSaveBtn');
-  var hlPopClose = document.getElementById('gjHlPopClose');
+  const ta = window.ZZTextAnnotator;
   var pkPopover = document.getElementById('gjPkPopover');
   var pkPopTarget = document.getElementById('gjPkPopTarget');
   var pkPopInput = document.getElementById('gjPkPopInput');
   var pkPopSubmit = document.getElementById('gjPkPopSubmit');
   var pkPopClose = document.getElementById('gjPkPopClose');
-  var mcqPopover = document.getElementById('gjMcqPopover');
-  var mcqMarkErrBtn = document.getElementById('gjMcqMarkErrBtn');
-  var mcqMarkHlBtn = document.getElementById('gjMcqMarkHlBtn');
-  var mcqPopInput = document.getElementById('gjMcqPopInput');
-  var mcqPopSubmit = document.getElementById('gjMcqPopSubmit');
-  var mcqPopClose = document.getElementById('gjMcqPopClose');
   var fabTop = document.getElementById('gjFabTop');
   var toastEl = document.getElementById('gjToast');
 
@@ -118,7 +97,6 @@
   // Transient UI state (not persisted)
   var openUnits = new Set();          // expanded unitIds in current section
   var globalEditMode = false;         // global 调挖空 & 文字编辑 toggle
-  var lastDrawnUnitId = '';
   var editingTextSlots = new Set();   // slotKeys currently in inline text edit mode
   var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
@@ -148,15 +126,8 @@
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
   var activeNote = null;              // { mode, targetKey, slotKey, blockId, anchorScope, anchorStart, anchorEnd, quote, hlQuote, hlStart, hlEnd, editId, color, rect, isEditing }
-  var expandedNotes = new Set();      // noteId -> expanded long note capsules
   var hotNoteId = null;               // hovered noteId for bidirectional .is-hot sync
-  var lastNoteColor = DEFAULT_NOTE_COLOR;
-  try {
-    var savedColor = localStorage.getItem(NOTE_COLOR_KEY);
-    if (savedColor && VALID_NOTE_COLORS[savedColor]) lastNoteColor = savedColor;
-  } catch (e) {}
   var activePkSel = null;             // { pkId, start, end, orig }
-  var activeMcqSel = null;            // { mcqId, markKey, start, end, orig }
   var justFinishedDragSelect = false;
   var dragSelectTimer = null;
 
@@ -570,16 +541,6 @@
     return (typeof c === 'string' && VALID_NOTE_COLORS[c]) ? c : DEFAULT_NOTE_COLOR;
   }
 
-  function setLastNoteColor(c) {
-    lastNoteColor = normNoteColor(c);
-    try { localStorage.setItem(NOTE_COLOR_KEY, lastNoteColor); } catch (e) {}
-  }
-
-  function isLongNoteText(txt) {
-    var s = String(txt == null ? '' : txt);
-    return s.length > 60 || s.indexOf('\n') !== -1;
-  }
-
   function emptyState() {
     return {
       v: 1,
@@ -710,17 +671,15 @@
           var kind = mk.kind === 'hl' ? 'hl' : (mk.kind === 'note' ? 'note' : 'err');
           var noteTxt = typeof mk.note === 'string' ? mk.note.trim().slice(0, 2000) : '';
           if (kind === 'note' && !noteTxt) kind = 'err';
-          parsed.push({ start: s, end: e, kind: kind, note: kind === 'note' ? noteTxt : '' });
+          parsed.push({
+            start: s, end: e, kind, note: kind === 'note' ? noteTxt : '',
+            c: [1, 2].includes(mk.c) ? mk.c : 0, noteColor: normNoteColor(mk.noteColor),
+            q: typeof mk.q === 'string' ? mk.q : '', id: typeof mk.id === 'string' ? mk.id : '',
+            t: Number.isFinite(mk.t) ? mk.t : 0
+          });
         }
         parsed.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
-        var nonOverlap = [];
-        var lastEnd = -1;
-        for (var k = 0; k < parsed.length; k++) {
-          if (parsed[k].start < lastEnd) continue;
-          nonOverlap.push(parsed[k]);
-          lastEnd = parsed[k].end;
-        }
-        if (nonOverlap.length > 0) mcqMarksClean[mkKey] = nonOverlap;
+        if (parsed.length) mcqMarksClean[mkKey] = parsed;
       });
     }
     var tipEditsClean = {};
@@ -771,6 +730,7 @@
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
         unitId: typeof ui.unitId === 'string' ? ui.unitId : '',
+        sidebar: { unit: ui.sidebar?.unit !== false, quiz: ui.sidebar?.quiz === true },
       },
     };
   }
@@ -882,7 +842,9 @@
       var addedAny = false;
       for (var i = 0; i < gMarks.length; i++) {
         var gm = gMarks[i];
-        var overlaps = uMarks.some(function (um) { return um.start < gm.end && um.end > gm.start; });
+        var overlaps = uMarks.some(function (um) {
+          return gm.id ? gm.id === um.id : (um.start === gm.start && um.end === gm.end && um.kind === gm.kind && um.note === gm.note);
+        });
         if (!overlaps) {
           uMarks.push(Object.assign({}, gm));
           addedAny = true;
@@ -915,27 +877,26 @@
       }
     });
 
+    const deferredInk = {};
     Object.keys(guestSt.drawings).forEach(function (uid) {
       var gStrokes = guestSt.drawings[uid];
       if (!Array.isArray(gStrokes) || gStrokes.length === 0) return;
       var uStrokes = Array.isArray(merged.drawings[uid]) ? merged.drawings[uid].slice() : [];
       var seen = new Set(uStrokes.map(function (st) { return st.id; }));
       var addedAny = false;
-      for (var di = 0; di < gStrokes.length && uStrokes.length < 400; di++) {
+      for (var di = 0; di < gStrokes.length; di++) {
         var gs = gStrokes[di];
         if (!gs || seen.has(gs.id)) continue;
         seen.add(gs.id);
-        uStrokes.push({
-          id: gs.id,
-          color: gs.color,
-          width: gs.width,
-          alpha: gs.alpha,
-          pts: gs.pts.map(function (p) { return [p[0], p[1]]; }),
-          t: gs.t || 0,
-        });
+        uStrokes.push({ ...gs, pts: gs.pts.map(p => p.slice()) });
         addedAny = true;
       }
-      if (addedAny) {
+      if (addedAny && (uStrokes.length > 400 || utf8ByteLength(JSON.stringify({
+        ...merged, drawings: { ...merged.drawings, [uid]: uStrokes }
+      })) > MAX_STATE_BYTES)) {
+        // Defer the whole page so an over-budget merge cannot split a long stroke.
+        deferredInk[uid] = gStrokes;
+      } else if (addedAny) {
         merged.drawings[uid] = uStrokes;
         changed = true;
       }
@@ -945,7 +906,7 @@
       merged.ui = Object.assign({}, guestSt.ui);
     }
 
-    return { merged: merged, changed: changed };
+    return { merged, changed, deferredInk };
   }
 
   var state = loadLocalState(GUEST_KEY);
@@ -1041,7 +1002,10 @@
     try {
       localStorage.setItem(getActiveStorageKey(), serialized);
       if (currentUser && !skipCloud) localStorage.setItem(getActiveStorageKey() + '_pending', '1');
-    } catch (e) {}
+    } catch (e) {
+      showToast('本机存储失败，请精简后重试');
+      return false;
+    }
     updateGlobalStats();
     updateSectionBar();
     if (!skipCloud && IS_ONLINE && currentUser && cloudReady) {
@@ -1907,22 +1871,10 @@
     return out;
   }
 
-  function renderNoteCapsuleHtml(noteEntry, isStack, showQuotePrefix) {
-    var color = normNoteColor(noteEntry.color);
-    var text = String(noteEntry.text || '');
-    var isLong = isLongNoteText(text) || (noteEntry.inMultiSlotBlock && text.length > 16);
-    var isExpanded = isLong && expandedNotes.has(noteEntry.id);
-    var cls = 'gj-nt' + (isLong && !isExpanded ? ' is-long' : '') + (isStack ? ' is-stack' : '');
-    if (hotNoteId && hotNoteId === noteEntry.id) cls += ' is-hot';
-    var attrs = ' data-c="' + esc(color) + '" data-gj-note-id="' + esc(noteEntry.id) + '" data-gj-note-key="' + esc(noteEntry.noteKey) + '" data-gj-ignore-offset="1"';
-    var prefix = (showQuotePrefix && noteEntry.anchorText)
-      ? '<span class="gj-nt-tag">' + esc(noteEntry.anchorText) + '</span>'
-      : '';
-    var html = '<span class="' + cls + '"' + attrs + '>' + prefix + (noteEntry.inMultiSlotBlock ? esc(text).replace(/\r?\n/g, '<br>') : esc(text)) + '</span>';
-    if (isLong) {
-      html += '<button type="button" class="gj-nt-more" data-c="' + esc(color) + '" data-gj-note-toggle="' + esc(noteEntry.id) + '" data-gj-ignore-offset="1">' + (isExpanded ? '收起 ▴' : '展开 ▾') + '</button>';
-    }
-    return html;
+  function renderNoteCapsuleHtml(entry, isStack, showQuote) {
+    var attrs = 'data-gj-note-id="' + esc(entry.id) + '" data-gj-note-key="' + esc(entry.noteKey) + '"';
+    var prefix = showQuote && entry.anchorText ? entry.anchorText + ' · ' : '';
+    return ta.note(prefix + entry.text, entry.color, attrs, 'gj-nt', entry.anchorText);
   }
 
   function emitCapsulesEndingInRange(anchoredNotes, rangeStart, rangeEnd, emittedSet) {
@@ -2921,23 +2873,6 @@
     return m ? ('T' + m[1]) : String(id || '');
   }
 
-  function getRenderedMcqMarks(marks, textLen) {
-    if (!Array.isArray(marks) || marks.length === 0) return [];
-    var sorted = marks.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
-    var out = [];
-    var pos = 0;
-    for (var i = 0; i < sorted.length; i++) {
-      var mk = sorted[i];
-      if (!mk) continue;
-      var s = Math.max(0, Math.min(textLen, mk.start));
-      var e = Math.max(0, Math.min(textLen, mk.end));
-      if (e <= s || s < pos) continue;
-      out.push({ index: i, start: s, end: e, kind: mk.kind, note: mk.note || '' });
-      pos = e;
-    }
-    return out;
-  }
-
   function parseExplanationBold(raw) {
     var src = String(raw == null ? '' : raw);
     var re = /\*\*((?:(?!\*\*|\n).)+?)\*\*/g;
@@ -2969,77 +2904,12 @@
     return { plainText: plainParts.join(''), boldRanges: boldRanges };
   }
 
-  function renderExpSliceWithBold(plainText, boldRanges, segStart, segEnd) {
-    if (segEnd <= segStart) return '';
-    if (!boldRanges || boldRanges.length === 0) return esc(plainText.slice(segStart, segEnd));
-    var out = '';
-    var pos = segStart;
-    for (var i = 0; i < boldRanges.length; i++) {
-      var br = boldRanges[i];
-      if (br.end <= pos) continue;
-      if (br.start >= segEnd) break;
-      var s = Math.max(pos, br.start);
-      var e = Math.min(segEnd, br.end);
-      if (s > pos) out += esc(plainText.slice(pos, s));
-      if (e > s) out += '<strong class="gj-exp-kw">' + esc(plainText.slice(s, e)) + '</strong>';
-      pos = e;
-    }
-    if (pos < segEnd) out += esc(plainText.slice(pos, segEnd));
-    return out;
+  function renderMcqExplanationText(raw, key) {
+    return ta.render(raw, state.mcqMarks[key], true, 'gj-exp-kw');
   }
 
-  function renderMcqExplanationText(rawExp, markKey) {
-    var parsed = parseExplanationBold(rawExp);
-    var str = parsed.plainText;
-    var boldRanges = parsed.boldRanges;
-    var rawMarks = state.mcqMarks && state.mcqMarks[markKey];
-    var rendered = getRenderedMcqMarks(rawMarks, str.length);
-    if (rendered.length === 0) return renderExpSliceWithBold(str, boldRanges, 0, str.length);
-    var out = '';
-    var pos = 0;
-    for (var i = 0; i < rendered.length; i++) {
-      var mk = rendered[i];
-      if (mk.start > pos) out += renderExpSliceWithBold(str, boldRanges, pos, mk.start);
-      var sliceHtml = renderExpSliceWithBold(str, boldRanges, mk.start, mk.end);
-      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + mk.index + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
-      if (mk.kind === 'hl') {
-        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + sliceHtml + '</span>';
-      } else if (mk.kind === 'note') {
-        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + sliceHtml + '</span>' +
-          '<span class="gj-u-mark-note" data-gj-ignore-offset="1"' + rmAttr + '>' + esc(mk.note) + '</span>';
-      } else {
-        out += '<span class="gj-u-mark-err"' + rmAttr + '>' + sliceHtml + '</span>';
-      }
-      pos = mk.end;
-    }
-    if (pos < str.length) out += renderExpSliceWithBold(str, boldRanges, pos, str.length);
-    return out;
-  }
-
-  function renderMcqMarkedText(text, markKey) {
-    var str = String(text == null ? '' : text);
-    var rawMarks = state.mcqMarks && state.mcqMarks[markKey];
-    var rendered = getRenderedMcqMarks(rawMarks, str.length);
-    if (rendered.length === 0) return esc(str);
-    var out = '';
-    var pos = 0;
-    for (var i = 0; i < rendered.length; i++) {
-      var mk = rendered[i];
-      if (mk.start > pos) out += esc(str.slice(pos, mk.start));
-      var slice = esc(str.slice(mk.start, mk.end));
-      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + mk.index + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
-      if (mk.kind === 'hl') {
-        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + slice + '</span>';
-      } else if (mk.kind === 'note') {
-        out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + slice + '</span>' +
-          '<span class="gj-u-mark-note" data-gj-ignore-offset="1"' + rmAttr + '>' + esc(mk.note) + '</span>';
-      } else {
-        out += '<span class="gj-u-mark-err"' + rmAttr + '>' + slice + '</span>';
-      }
-      pos = mk.end;
-    }
-    if (pos < str.length) out += esc(str.slice(pos));
-    return out;
+  function renderMcqMarkedText(text, key) {
+    return ta.render(text, state.mcqMarks[key]);
   }
 
   function mcqHasAnyMarks(mcqId) {
@@ -3052,29 +2922,6 @@
       }
     }
     return false;
-  }
-
-  function getMcqMarkSlotText(markKey) {
-    var colonIdx = String(markKey || '').indexOf(':');
-    if (colonIdx === -1) return '';
-    var mcqId = markKey.slice(0, colonIdx);
-    var slot = markKey.slice(colonIdx + 1);
-    var q = mcqMap.get(mcqId);
-    if (!q) return '';
-    if (slot === 'stem') return String(q.stem || '');
-    if (slot === 'exp') return parseExplanationBold(ZZQuizState.effective(q, state.mcqEdits[q.id]).explanation || '').plainText;
-    if (slot.indexOf('stmt:') === 0) {
-      var idx = parseInt(slot.slice(5), 10);
-      return (Array.isArray(q.statements) && q.statements[idx] != null) ? String(q.statements[idx]) : '';
-    }
-    if (slot.indexOf('opt:') === 0) {
-      var optKey = slot.slice(4);
-      var opts = getMcqOptionsList(q);
-      for (var i = 0; i < opts.length; i++) {
-        if (opts[i].key === optKey) return opts[i].text;
-      }
-    }
-    return '';
   }
 
   function renderMcqCardHtml(original) {
@@ -3326,6 +3173,150 @@
       btn.classList.toggle('active', btn.dataset.gjView === activeView);
     });
   }
+
+  // The directory and search share sectionCache. Only selectSection activates a
+  // section, so a background index fetch can never switch the reader's view.
+  const sidebar = document.getElementById('gjSidebar');
+  const tree = document.getElementById('gjTree');
+  const tocButton = document.getElementById('gjToggleToc');
+  const narrow = matchMedia('(max-width: 960px)');
+  const subbar = document.getElementById('gjSubbar');
+  let drawerOpen = false;
+  const stack = () => document.querySelector('header.topbar').offsetHeight + subbar.offsetHeight;
+
+  function sizeSidebar() {
+    sidebar.style.setProperty('--gj-stack', stack() + 'px');
+    sidebar.hidden = narrow.matches ? !drawerOpen : !(state.ui.sidebar?.[activeView] ?? (activeView === 'unit'));
+    tocButton.setAttribute('aria-expanded', String(!sidebar.hidden));
+    document.querySelector('.gj-shell').classList.toggle('is-quiz', activeView === 'quiz');
+    ta.schedule();
+  }
+
+  function hideDrawer() {
+    drawerOpen = false;
+    sizeSidebar();
+  }
+  tocButton.onclick = () => {
+    if (narrow.matches) drawerOpen = !drawerOpen;
+    else {
+      (state.ui.sidebar ||= {})[activeView] = sidebar.hidden;
+      saveState(true);
+    }
+    sizeSidebar();
+  };
+  document.addEventListener('pointerdown', e => {
+    if (drawerOpen && !sidebar.contains(e.target) && !tocButton.contains(e.target)) hideDrawer();
+  });
+  narrow.addEventListener('change', hideDrawer);
+  if (window.ResizeObserver) new ResizeObserver(sizeSidebar).observe(subbar);
+
+  function totals(s) {
+    return [s.blanksDone + s.pkDone + s.mcqsDone, s.blanksTotal + s.pkTotal + s.mcqsTotal];
+  }
+
+  function unitProgress(u) {
+    if (unitMap.has(u.id)) return totals(getUnitStats(u));
+    const blanks = u.blocks.flatMap(b => (b.blanks || []).filter(it => !isOrigBlankDisabled(it.id)));
+    for (const [key, added] of Object.entries(blankOverrides.added)) if (key.startsWith(u.id + '-')) blanks.push(...added);
+    const items = (u.paikengGroups || []).flatMap(g => g.items || []).filter(p => !p.deprecated);
+    const questions = u.mcqIds || [];
+    const done = blanks.filter(b => state.blanks[b.id]?.graded && state.blanks[b.id].ok).length +
+      items.filter(p => state.pk[p.id]?.status === 'ok').length +
+      questions.filter(id => isMcqResolved(state.mcqs[id])).length;
+    return [done, blanks.length + items.length + questions.length];
+  }
+
+  function updateDot(btn, done, total) {
+    if (!btn) return;
+    btn.dataset.progress = !done ? 'empty' : done >= total ? 'full' : 'partial';
+    btn.title = btn.textContent + ' · 已完成 ' + done + '/' + total;
+    btn.setAttribute('aria-label', btn.title);
+  }
+
+  function currentInTree(key) {
+    const btn = tree.querySelector('[data-toc-id="' + cssEsc(key) + '"]');
+    if (!btn || btn.hasAttribute('aria-current')) return;
+    tree.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    btn.setAttribute('aria-current', 'true');
+    if (sidebar.hidden) return;
+    const r = btn.getBoundingClientRect(), bounds = sidebar.getBoundingClientRect();
+    if (r.bottom > bounds.bottom || r.top < bounds.top) sidebar.scrollTop += r.top - bounds.top - bounds.height / 3;
+  }
+
+  function renderTree() {
+    if (!manifest) return;
+    sizeSidebar();
+    const list = document.createDocumentFragment();
+    function line(cls, label) {
+      const node = document.createElement('div');
+      node.className = cls;
+      node.textContent = label;
+      list.append(node);
+    }
+    function item(key, sec, label, stats) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.dataset.tocId = key;
+      btn.dataset.tocSection = sec;
+      btn.append(Object.assign(document.createElement('span'), { textContent: label }));
+      updateDot(btn, ...stats);
+      list.append(btn);
+    }
+    if (activeView === 'quiz') {
+      line('gj-toc-section', getSectionMetaInfo(activeSectionId).title + ' · 题号索引');
+      for (const el of contentRoot.querySelectorAll('[data-gj-mcq-card]')) {
+        const id = el.dataset.gjMcqCard, q = mcqMap.get(id);
+        item(id, activeSectionId, formatMcqDisplayNum(id) + '　' + q.stem, [Number(isMcqResolved(state.mcqs[id])), 1]);
+      }
+    } else {
+      for (const sec of manifest.sections) {
+        line('gj-toc-section', sec.title);
+        let part = '';
+        for (const u of sectionCache.get(sec.id)?.units || []) {
+          if (u.deprecated) continue;
+          if (u.partTitle && u.partTitle !== part) line('gj-toc-part', u.partTitle);
+          part = u.partTitle;
+          item(u.id, sec.id, u.title, unitProgress(u));
+        }
+        if (sec.id === activeSectionId) {
+          const extra = getOrphanMcqs();
+          if (extra.length) item('__orphan__', sec.id, '本板块拓展 / 通用题组',
+            [extra.filter(q => isMcqResolved(state.mcqs[q.id])).length, extra.length]);
+        }
+      }
+    }
+    tree.replaceChildren(list);
+    currentInTree(activeView === 'unit' && unitMap.has(state.ui.unitId) ? state.ui.unitId :
+      contentRoot.querySelector('[data-gj-unit],[data-gj-mcq-card]')?.getAttribute(activeView === 'unit' ? 'data-gj-unit' : 'data-gj-mcq-card') || '');
+  }
+
+  tree.addEventListener('click', async e => {
+    const btn = e.target.closest('[data-toc-id]');
+    if (!btn) return;
+    const { tocId: key, tocSection: sectionId } = btn.dataset;
+    hideDrawer();
+    if (key === '__orphan__') {
+      openUnits.add(key);
+      renderUnitView();
+      applyJumpFlash(contentRoot.querySelector('[data-gj-unit="__orphan__"]'));
+    } else {
+      const hit = activeView === 'quiz' ? { targetType: 'mcq', mcqId: key } : { targetType: 'unit', unitId: key };
+      await jumpToSearchResult({ ...hit, sectionId });
+    }
+  });
+
+  let scrollFrame;
+  window.addEventListener('scroll', () => {
+    if (scrollFrame || !activeSectionData || sidebar.hidden) return;
+    scrollFrame = requestAnimationFrame(() => {
+      scrollFrame = 0;
+      const attr = activeView === 'unit' ? 'data-gj-unit' : 'data-gj-mcq-card';
+      const line = stack() + 20;
+      for (const el of contentRoot.querySelectorAll('[' + attr + ']')) {
+        if (el.getBoundingClientRect().bottom > line) { currentInTree(el.getAttribute(attr)); break; }
+      }
+    });
+  }, { passive: true });
 
   function updateSectionBar() {
     if (!sectionBarEl || !manifest) return;
@@ -4507,7 +4498,14 @@
     targetEl.classList.add('gj-jump-flash');
     lastJumpFlashEl = targetEl;
     if (typeof targetEl.scrollIntoView === 'function') {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const key = activeView === 'quiz' ? targetEl.closest('[data-gj-mcq-card]')?.dataset.gjMcqCard
+        : targetEl.closest('[data-gj-unit]')?.dataset.gjUnit;
+      if (key) {
+        currentInTree(key);
+        if (activeView === 'unit' && key !== '__orphan__') { state.ui.unitId = key; saveState(true); }
+      }
+      const offset = stack() + 12;
+      window.scrollTo({ top: window.scrollY + targetEl.getBoundingClientRect().top - offset, behavior: 'instant' });
     }
     jumpFlashTimer = setTimeout(function () {
       if (targetEl) targetEl.classList.remove('gj-jump-flash');
@@ -4709,63 +4707,41 @@
     }
   }
 
-  function hasUnitDrawings(uid) {
-    return !!(uid && state && state.drawings && Array.isArray(state.drawings[uid]) && state.drawings[uid].length > 0);
-  }
-
   function isMcqResolved(m) {
     return !!m && (m.ok || m.fixed === true);
   }
 
-  function resolveTargetDrawUnitId() {
-    if (activeView === 'quiz') return 'quiz:' + activeSectionId;
-    if (lastDrawnUnitId && openUnits.has(lastDrawnUnitId) && hasUnitDrawings(lastDrawnUnitId)) {
-      return lastDrawnUnitId;
-    }
-    if (contentRoot) {
-      var layers = contentRoot.querySelectorAll('.gj-unit-card.is-open .gj-unit-body');
-      var bestUid = '';
-      var bestDist = Infinity;
-      var midY = (window.innerHeight || 800) * 0.4;
-      for (var i = 0; i < layers.length; i++) {
-        var uid = layers[i].dataset.gjUnitBody;
-        if (!uid || !hasUnitDrawings(uid)) continue;
-        var rect = layers[i].getBoundingClientRect ? layers[i].getBoundingClientRect() : null;
-        var dist = rect ? Math.abs((rect.top + rect.bottom) * 0.5 - midY) : i;
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestUid = uid;
-        }
-      }
-      if (bestUid) return bestUid;
-    }
-    if (lastDrawnUnitId && openUnits.has(lastDrawnUnitId)) return lastDrawnUnitId;
-    var firstOpen = openUnits.values().next();
-    return firstOpen.done ? '' : firstOpen.value;
-  }
-
   var drawHost = {
     id: 'gongji',
-    anchor: function () {
-      if (activeView === 'quiz') return contentRoot.querySelector('.gj-quiz-list');
-      return contentRoot.querySelector('[data-gj-unit-body="' + cssEsc(resolveTargetDrawUnitId()) + '"]');
-    },
     anchors: function () {
-      if (activeView === 'quiz') return [[this.key(), this.anchor()]];
-      return Array.from(contentRoot.querySelectorAll('.gj-unit-card.is-open .gj-unit-body'), function (el) {
-        return [el.dataset.gjUnitBody, el];
+      var list = [];
+      contentRoot.querySelectorAll('[data-gj-mcq-card],[data-gj-block],[data-gj-pk-card]').forEach(function (el) {
+        var d = el.dataset;
+        var key = d.gjMcqCard ? 'q:' + activeSectionId + ':' + d.gjMcqCard
+          : d.gjPkCard ? 'pk:' + d.gjPkCard : 'b:' + d.gjBlock;
+        list.push([key, el]);
       });
+      contentRoot.querySelectorAll('.gj-quiz-list,.gj-unit-body').forEach(function (el) {
+        var key = el.dataset.gjUnitBody || 'quiz:' + activeSectionId;
+        if (state?.drawings[key]?.length) list.push([key, el, true]);
+      });
+      return list;
     },
-    key: resolveTargetDrawUnitId,
     load: function (uid) { return state.drawings[uid] || []; },
     save: function (uid, strokes) {
-      state.drawings[uid] = strokes;
-      lastDrawnUnitId = uid;
-      saveState();
+      const next = { ...state, drawings: { ...state.drawings, [uid]: strokes } };
+      if (strokes.length && utf8ByteLength(JSON.stringify(next)) > MAX_STATE_BYTES) throw Error('笔迹未保存，请精简后重试');
+      const prior = state.drawings[uid];
+      if (strokes.length) state.drawings[uid] = strokes;
+      else delete state.drawings[uid];
+      if (saveState() === false) {
+        if (prior) state.drawings[uid] = prior;
+        else delete state.drawings[uid];
+        throw Error('笔迹未保存');
+      }
     },
     clear: function (uid) {
-      delete state.drawings[uid];
-      saveState();
+      this.save(uid, []);
     },
   };
   draw.registerHost(drawHost);
@@ -4833,16 +4809,7 @@
     var isEditing = globalEditMode;
     var stats = getUnitStats(u);
 
-    var miniStats = '';
-    if (stats.blanksTotal > 0) {
-      miniStats += '<span class="gj-mini-pill' + (stats.blanksDone >= stats.blanksTotal ? ' is-done' : '') + '">挖空 ' + stats.blanksDone + '/' + stats.blanksTotal + '</span>';
-    }
-    if (stats.pkTotal > 0) {
-      miniStats += '<span class="gj-mini-pill' + (stats.pkDone >= stats.pkTotal ? ' is-done' : '') + '">排坑 ' + stats.pkDone + '/' + stats.pkTotal + '</span>';
-    }
-    if (stats.mcqsTotal > 0) {
-      miniStats += '<span class="gj-mini-pill' + (stats.mcqsDone >= stats.mcqsTotal ? ' is-done' : '') + '">选择 ' + stats.mcqsDone + '/' + stats.mcqsTotal + '</span>';
-    }
+    var miniStats = totals(stats).join('/');
 
     var bodyHtml = '';
     if (isOpen) {
@@ -4922,9 +4889,9 @@
       var prefix = '';
       var pt = typeof u.partTitle === 'string' ? u.partTitle.trim() : '';
       if (pt && pt !== lastPartTitle) {
-        prefix = '<div class="gj-part-banner" data-gj-part-unit="' + esc(u.id) + '"><h1 class="gj-part-title">' + esc(pt) + '</h1></div>';
-        lastPartTitle = pt;
+        prefix = '<div class="gj-part-banner" data-gj-part-unit="' + esc(u.id) + '"><div>' + esc(getSectionMetaInfo(activeSectionId).title) + '</div><h1 class="gj-part-title">' + esc(pt) + '</h1></div>';
       }
+      lastPartTitle = pt;
       return prefix + renderUnitCardHtml(u);
     }).join('');
 
@@ -4955,6 +4922,7 @@
     }
 
     contentRoot.innerHTML = html;
+    renderTree();
     draw.refresh();
   }
 
@@ -5005,6 +4973,7 @@
       : '<div class="gj-state-card"><div class="gj-state-title">当前筛选条件下没有题目</div><div class="gj-state-desc">切换上方筛选项或清除搜索条件即可查看其他题目。</div></div>';
 
     contentRoot.innerHTML = filterBar + '<div class="gj-quiz-list">' + cardsHtml + '</div>';
+    renderTree();
     draw.refresh();
   }
 
@@ -5103,8 +5072,10 @@
     if (!q) return;
     var card = contentRoot.querySelector('[data-gj-mcq-card="' + cssEsc(mcqId) + '"]');
     if (card) card.outerHTML = renderMcqCardHtml(q);
+    draw.refresh();
     if (activeView === 'quiz') {
       updateQuizFilterCounts();
+      updateDot(tree.querySelector('[data-toc-id="' + cssEsc(mcqId) + '"]'), Number(isMcqResolved(state.mcqs[mcqId])), 1);
       return;
     }
     if (q.unitId && unitMap.has(q.unitId)) refreshUnitMiniStats(q.unitId);
@@ -5112,28 +5083,12 @@
   }
 
   function refreshUnitMiniStats(unitId) {
-    var slot = contentRoot.querySelector('[data-gj-unit-stats="' + cssEsc(unitId) + '"]');
-    if (!slot) return;
-    if (unitId === '__orphan__') {
-      var orphans = getOrphanMcqs();
-      var orphanDone = orphans.filter(function (q) { return isMcqResolved(state.mcqs[q.id]); }).length;
-      slot.innerHTML = '<span class="gj-mini-pill' + (orphanDone >= orphans.length ? ' is-done' : '') + '">选择 ' + orphanDone + '/' + orphans.length + '</span>';
-      return;
-    }
-    var u = unitMap.get(unitId);
-    if (!u) return;
-    var stats = getUnitStats(u);
-    var html = '';
-    if (stats.blanksTotal > 0) {
-      html += '<span class="gj-mini-pill' + (stats.blanksDone >= stats.blanksTotal ? ' is-done' : '') + '">挖空 ' + stats.blanksDone + '/' + stats.blanksTotal + '</span>';
-    }
-    if (stats.pkTotal > 0) {
-      html += '<span class="gj-mini-pill' + (stats.pkDone >= stats.pkTotal ? ' is-done' : '') + '">排坑 ' + stats.pkDone + '/' + stats.pkTotal + '</span>';
-    }
-    if (stats.mcqsTotal > 0) {
-      html += '<span class="gj-mini-pill' + (stats.mcqsDone >= stats.mcqsTotal ? ' is-done' : '') + '">选择 ' + stats.mcqsDone + '/' + stats.mcqsTotal + '</span>';
-    }
-    slot.innerHTML = html;
+    const slot = contentRoot.querySelector('[data-gj-unit-stats="' + cssEsc(unitId) + '"]');
+    const u = unitMap.get(unitId);
+    const extra = u ? [] : getOrphanMcqs();
+    const count = u ? totals(getUnitStats(u)) : [extra.filter(q => isMcqResolved(state.mcqs[q.id])).length, extra.length];
+    if (slot) slot.textContent = count.join('/');
+    updateDot(tree.querySelector('[data-toc-id="' + cssEsc(unitId) + '"]'), ...count);
   }
 
   // ===== Lazy Section Loader =====
@@ -5163,6 +5118,7 @@
     var secMeta = manifest.sections.find(function (s) { return s.id === sectionId; }) || manifest.sections[0];
     if (!secMeta) return;
 
+    if (!opts?.skipInitialRender) jumpSeq++;
     activeSectionId = secMeta.id;
     state.ui.section = activeSectionId;
     saveState(true); // UI navigation saved locally without hammering cloud PUT
@@ -5225,21 +5181,8 @@
   }
 
   // ===== Popovers & Unified Selection Handling =====
-  function syncPopoverColorUI(color) {
-    var c = normNoteColor(color);
-    if (!hlPopover) return;
-    hlPopover.setAttribute('data-c', c);
-    var dots = hlPopover.querySelectorAll('[data-gj-note-color]');
-    for (var i = 0; i < dots.length; i++) {
-      dots[i].classList.toggle('active', dots[i].dataset.gjNoteColor === c);
-    }
-  }
-
   function closeHlPopover() {
-    if (hlPopover) {
-      hlPopover.classList.remove('show');
-      hlPopover.classList.remove('is-editing');
-    }
+    ta.close();
     activeNote = null;
   }
 
@@ -5248,16 +5191,9 @@
     activePkSel = null;
   }
 
-  function closeMcqPopover() {
-    if (mcqPopover) mcqPopover.classList.remove('show');
-    activeMcqSel = null;
-    setMcqNoteEditing(false);
-  }
-
   function closeAllPopovers() {
     closeHlPopover();
     closePkPopover();
-    closeMcqPopover();
   }
 
   function markJustFinishedDragSelect() {
@@ -5269,10 +5205,8 @@
   }
 
   function openNotePopover(opts) {
-    if (!hlPopover) return;
     closePkPopover();
-    closeMcqPopover();
-    var color = normNoteColor(opts.color || lastNoteColor);
+    var color = normNoteColor(opts.color || DEFAULT_NOTE_COLOR);
     var startEditing = !!opts.startEditing || !!opts.editId || opts.mode === 'unit' || opts.mode === 'edit';
     activeNote = {
       mode: opts.mode || 'selection',
@@ -5292,82 +5226,36 @@
       rect: opts.rect || { left: 16, top: 80, bottom: 100, width: 40, height: 20 },
       isEditing: startEditing,
     };
-    var useEditableQuote = !!activeNote.editableQuote;
-    if (hlPopQuote) {
-      hlPopQuote.style.display = useEditableQuote ? 'none' : '';
-      hlPopQuote.textContent = '✎ ' + (activeNote.quote || '手账笔记');
-      hlPopQuote.title = activeNote.quote || '';
-    }
-    if (noteQuoteInput) {
-      noteQuoteInput.style.display = useEditableQuote ? '' : 'none';
-      noteQuoteInput.value = useEditableQuote ? activeNote.quote : '';
-    }
-    var showHl = activeNote.mode === 'selection' && !!activeNote.hlQuote && !!(activeNote.slotKey || activeNote.blockId);
-    if (hlPopSwatches) hlPopSwatches.style.display = showHl ? '' : 'none';
-    if (hlBarSep) hlBarSep.style.display = showHl ? '' : 'none';
-    if (noteDelBtn) {
-      noteDelBtn.style.display = activeNote.editId ? '' : 'none';
-    }
-    if (noteInput) {
-      noteInput.value = opts.content || '';
-    }
-    if (noteSaveBtn) {
-      noteSaveBtn.textContent = '保存';
-    }
-    syncPopoverColorUI(color);
-    hlPopover.classList.toggle('is-editing', startEditing);
-    positionPopover(hlPopover, activeNote.rect);
-    if (startEditing && noteInput) {
-      setTimeout(function () {
-        if (noteInput && activeNote && activeNote.isEditing) noteInput.focus();
-      }, 15);
-    }
+    ta.open({
+      variant: 'lecture', rect: activeNote.rect, value: opts.content, color,
+      editableQuote: activeNote.editableQuote, quote: activeNote.quote,
+      highlight: activeNote.hlQuote ? applyHighlightColor : null,
+      remove: activeNote.editId ? deleteActiveJournalNote : null,
+      save: saveJournalNote
+    });
   }
 
-  function enterNoteEditMode(optionalColor) {
-    if (!activeNote || !hlPopover) return;
-    if (optionalColor) {
-      activeNote.color = normNoteColor(optionalColor);
-      setLastNoteColor(activeNote.color);
-      syncPopoverColorUI(activeNote.color);
-    }
-    activeNote.isEditing = true;
-    hlPopover.classList.add('is-editing');
-    positionPopover(hlPopover, activeNote.rect);
-    if (noteInput) {
-      setTimeout(function () {
-        if (noteInput && activeNote && activeNote.isEditing) noteInput.focus();
-      }, 15);
-    }
-  }
-
-  function saveJournalNote() {
-    if (!activeNote) return;
-    var content = noteInput ? noteInput.value.trim() : '';
-    if (!content) {
-      showToast('请先输入笔记内容');
-      if (noteInput) noteInput.focus();
-      return;
-    }
+  function saveJournalNote(content, color, title) {
+    if (!activeNote) return false;
     var targetKey = activeNote.targetKey;
     var blockId = activeNote.blockId;
     var slotKey = activeNote.slotKey || '';
     var anchorScope = activeNote.anchorScope || (unitMap.has(targetKey) ? 'unit' : 'para');
     var anchorStart = typeof activeNote.anchorStart === 'number' ? activeNote.anchorStart : -1;
     var anchorEnd = typeof activeNote.anchorEnd === 'number' ? activeNote.anchorEnd : -1;
-    var anchorText = activeNote.editableQuote && noteQuoteInput
-      ? (noteQuoteInput.value.trim() || activeNote.quote || '单元手账笔记').slice(0, 160)
+    var anchorText = activeNote.editableQuote
+      ? (title || activeNote.quote || '单元手账笔记').slice(0, 160)
       : (activeNote.quote || '').slice(0, 160);
     if (anchorStart >= 0 && anchorEnd <= anchorStart && anchorText) {
       anchorEnd = anchorStart + anchorText.length;
     }
     var editId = activeNote.editId;
-    var color = normNoteColor(activeNote.color);
-    setLastNoteColor(color);
+    color = normNoteColor(color);
     var now = Date.now();
 
     if (!state.notes || typeof state.notes !== 'object') state.notes = {};
-    if (!Array.isArray(state.notes[targetKey])) state.notes[targetKey] = [];
+    const prior = state.notes[targetKey];
+    state.notes[targetKey] = (prior || []).map(n => ({ ...n }));
 
     if (editId) {
       var existing = state.notes[targetKey].find(function (n) { return n.id === editId; });
@@ -5408,9 +5296,13 @@
       state.notes[targetKey].push(newItem);
     }
 
+    if (utf8ByteLength(JSON.stringify(state)) > MAX_STATE_BYTES || saveState() === false) {
+      if (prior) state.notes[targetKey] = prior;
+      else delete state.notes[targetKey];
+      return false;
+    }
     closeHlPopover();
     try { window.getSelection().removeAllRanges(); } catch (e) {}
-    saveState();
     if (blockId && blockMap.has(blockId)) {
       rerenderBlock(blockId);
     } else if (unitMap.has(targetKey)) {
@@ -5448,11 +5340,14 @@
       }
     }
 
-    expandedNotes.delete(editId);
+    if (!removed) return false;
+    if (saveState() === false) {
+      if (list) state.notes[targetKey] = list;
+      if (sList) state.notes[slotKey] = sList;
+      return false;
+    }
     if (hotNoteId === editId) hotNoteId = null;
     closeHlPopover();
-    if (!removed) return;
-    saveState();
     if (blockId && blockMap.has(blockId)) {
       rerenderBlock(blockId);
     } else if (unitMap.has(targetKey)) {
@@ -5508,7 +5403,7 @@
   function isOffsetIgnoredNode(node) {
     if (!node || node.nodeType !== 1) return false;
     if (node.getAttribute && node.getAttribute('data-gj-ignore-offset') === '1') return true;
-    if (node.classList && (node.classList.contains('gj-nt') || node.classList.contains('gj-nt-more') || node.classList.contains('gj-u-mark-note'))) return true;
+    if (node.classList && (node.classList.contains('gj-nt'))) return true;
     return false;
   }
 
@@ -5618,7 +5513,7 @@
       try {
         var frag = range.cloneContents();
         if (frag && typeof frag.querySelectorAll === 'function') {
-          var ignored = frag.querySelectorAll('[data-gj-ignore-offset="1"], .gj-nt, .gj-nt-more, .gj-blank-peek, .gj-blank-ans-pill, .gj-d-check');
+          var ignored = frag.querySelectorAll('[data-gj-ignore-offset="1"], .gj-nt, .gj-blank-peek, .gj-blank-ans-pill, .gj-d-check');
           for (var i = 0; i < ignored.length; i++) {
             if (ignored[i].parentNode) ignored[i].parentNode.removeChild(ignored[i]);
           }
@@ -5635,103 +5530,24 @@
     return String(fallbackStr || '');
   }
 
-  function getMcqOriginalOffsets(containerEl, range, existingMarks, fullText) {
-    if (!containerEl.contains(range.startContainer) || !containerEl.contains(range.endContainer)) return null;
-    var startEl = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-    var endEl = range.endContainer.nodeType === 1 ? range.endContainer : range.endContainer.parentElement;
-    var markSel = '.gj-u-mark-err, .gj-u-mark-hl, .gj-u-mark-note';
-    if ((startEl && startEl.closest && startEl.closest(markSel)) || (endEl && endEl.closest && endEl.closest(markSel))) return null;
-
-    var rendered = getRenderedMcqMarks(existingMarks, fullText.length);
-    var startOffset = getOffsetWithinElement(containerEl, range.startContainer, range.startOffset);
-    var endOffset = getOffsetWithinElement(containerEl, range.endContainer, range.endOffset);
-
-    if (startOffset < 0 || endOffset <= startOffset) return null;
-    var s = Math.max(0, Math.min(fullText.length, startOffset));
-    var e = Math.max(s, Math.min(fullText.length, endOffset));
-    while (s < e && /\s/.test(fullText[s])) s++;
-    while (e > s && /\s/.test(fullText[e - 1])) e--;
-    if (e <= s) return null;
-
-    for (var j = 0; j < rendered.length; j++) {
-      if (Math.max(s, rendered[j].start) < Math.min(e, rendered[j].end)) return null;
-    }
-    return { start: s, end: e };
-  }
-
-  function handleMcqDragSelection(mcqMarkEl, range) {
-    var markKey = mcqMarkEl.dataset.gjMcqMark;
-    if (!markKey) return;
-    var colonIdx = markKey.indexOf(':');
-    if (colonIdx === -1) return;
-    var mcqId = markKey.slice(0, colonIdx);
-    if (!mcqMap.has(mcqId)) return;
-
-    var fullText = getMcqMarkSlotText(markKey);
-    if (!fullText) return;
-    var existing = (state.mcqMarks && state.mcqMarks[markKey]) || [];
-    var offsets = getMcqOriginalOffsets(mcqMarkEl, range, existing, fullText);
-    if (!offsets) return;
-    var orig = fullText.slice(offsets.start, offsets.end);
-    if (!orig.trim()) return;
-
-    markJustFinishedDragSelect();
-    closeAllPopovers();
-    activeMcqSel = { mcqId: mcqId, markKey: markKey, start: offsets.start, end: offsets.end, orig: orig };
-    if (mcqPopInput) mcqPopInput.value = '';
-    if (mcqPopover) positionPopover(mcqPopover, range.getBoundingClientRect());
-    if (mcqPopInput) setTimeout(function () { mcqPopInput.focus(); }, 15);
-  }
-
-  function setMcqNoteEditing(editing) {
-    mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
-    mcqPopDelete.style.display = editing ? '' : 'none';
-  }
-
-  const mcqPopDelete = document.getElementById('gjMcqPopDelete');
-  mcqPopDelete.addEventListener('click', () => {
-    if (activeMcqSel?.editing) applyMcqMark('delete', '');
+  ta.bind(contentRoot, '[data-gj-mcq-mark]', function (slot) {
+    const key = slot.dataset.gjMcqMark;
+    return {
+      list: state.mcqMarks[key] || [],
+      set(list) {
+        const prior = state.mcqMarks[key];
+        if (list.length) state.mcqMarks[key] = list;
+        else delete state.mcqMarks[key];
+        if (utf8ByteLength(JSON.stringify(state)) > MAX_STATE_BYTES || saveState() === false) {
+          if (prior) state.mcqMarks[key] = prior;
+          else delete state.mcqMarks[key];
+          return false;
+        }
+        rerenderMcq(key.split(':')[0]);
+      }
+    };
   });
 
-  function applyMcqMark(kind, noteText) {
-    if (!activeMcqSel) return;
-    var mcqId = activeMcqSel.mcqId;
-    var markKey = activeMcqSel.markKey;
-    var start = activeMcqSel.start;
-    var end = activeMcqSel.end;
-    if (activeMcqSel.editing) {
-      const mark = activeMcqSel.editing;
-      const marks = state.mcqMarks[markKey];
-      if (!marks?.includes(mark)) return;
-      if (kind === 'delete') {
-        marks.splice(marks.indexOf(mark), 1);
-        if (!marks.length) delete state.mcqMarks[markKey];
-      } else if (noteText) mark.note = noteText.slice(0, 2000);
-      else return mcqPopInput.focus();
-      closeAllPopovers();
-      saveState();
-      rerenderMcq(mcqId);
-      return;
-    }
-    var cleanNote = String(noteText || '').trim().slice(0, 2000);
-    var finalKind = kind === 'hl' ? 'hl' : (kind === 'note' && cleanNote ? 'note' : 'err');
-
-    if (!state.mcqMarks || typeof state.mcqMarks !== 'object') state.mcqMarks = {};
-    var list = Array.isArray(state.mcqMarks[markKey]) ? state.mcqMarks[markKey].slice() : [];
-    var overlaps = list.some(function (mk) { return mk.start < end && mk.end > start; });
-    if (!overlaps) {
-      list.push({ start: start, end: end, kind: finalKind, note: finalKind === 'note' ? cleanNote : '' });
-      list.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
-      state.mcqMarks[markKey] = list;
-    }
-
-    closeMcqPopover();
-    try { window.getSelection().removeAllRanges(); } catch (e) {}
-    saveState();
-    rerenderMcq(mcqId);
-  }
-
-  const positionPopover = window.ZZPositionPopover;
 
   function handlePkDragSelection(pkTextEl, range) {
     var pkId = pkTextEl.dataset.gjPkText;
@@ -5759,7 +5575,7 @@
     activePkSel = { pkId: pkId, start: start, end: end, orig: orig };
     if (pkPopTarget) pkPopTarget.textContent = orig;
     if (pkPopInput) pkPopInput.value = '';
-    if (pkPopover) positionPopover(pkPopover, range.getBoundingClientRect());
+    if (pkPopover) window.ZZPositionPopover(pkPopover, range.getBoundingClientRect());
     if (pkPopInput) setTimeout(function () { pkPopInput.focus(); }, 15);
   }
 
@@ -5875,7 +5691,7 @@
       : range.startContainer.parentElement;
     if (!anchorEl || !startEl) return;
     if (!contentRoot.contains(startEl)) return;
-    var guardSel = 'input, textarea, button, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-be-btn, .gj-nt, .gj-nt-more, .gj-text-editor, .gj-slot-edit-btn';
+    var guardSel = 'input, textarea, button, .ta-pop, .gj-pk-popover, .gj-be-btn, .gj-nt, .gj-text-editor, .gj-slot-edit-btn';
     if (anchorEl.closest(guardSel) || startEl.closest(guardSel)) return;
 
     // 1. 排坑手册 drag-select replacement (strictly isolated from notes & MCQ popovers!)
@@ -5893,12 +5709,6 @@
       return;
     }
 
-    // 3. 选择题 personal markup popover (stem, statements, options, explanation)
-    var mcqMarkEl = anchorEl.closest('[data-gj-mcq-mark]') || startEl.closest('[data-gj-mcq-mark]');
-    if (mcqMarkEl) {
-      handleMcqDragSelection(mcqMarkEl, range);
-      return;
-    }
     if (anchorEl.closest('.gj-mcq-card, .gj-sub-mcq') || startEl.closest('.gj-mcq-card, .gj-sub-mcq')) return;
 
     // 4. 消化清单 highlight + inline journal note popover (paused when unit is in 调挖空 mode)
@@ -5923,22 +5733,14 @@
     var slotKey = slotEl ? (slotEl.dataset.gjSlot || '') : (entry.parsed && entry.parsed.slotKey ? entry.parsed.slotKey : '');
     if (!slotKey || !slotMap.has(slotKey)) return;
     var anchorScope = entry.block.type === 'table' ? (slotKey === entry.parsed.titleKey ? 'table' : 'cell') : 'para';
-    var crossesSlots = !!(startSlotEl && endSlotEl && startSlotEl !== endSlotEl);
-
-    // If selection is on an existing .gj-nm note mark, open directly in edit mode!
-    var existingNmEl = anchorEl.closest('.gj-nm[data-gj-note-id]') || startEl.closest('.gj-nm[data-gj-note-id]');
-    if (existingNmEl && existingNmEl.contains(range.startContainer) && existingNmEl.contains(range.endContainer)) {
-      markJustFinishedDragSelect();
-      if (openExistingNoteEditor(existingNmEl.dataset.gjNoteKey, existingNmEl.dataset.gjNoteId, range.getBoundingClientRect())) {
-        return;
-      }
-    }
+    var crossesSlots = startSlotEl !== endSlotEl;
+    if (!slotEl || !slotEl.contains(range.endContainer) || crossesSlots) return;
 
     var slotMeta = slotKey ? slotMap.get(slotKey) : null;
     var selStart = -1;
     var selEnd = -1;
     var matchedSlotQuote = '';
-    if (!crossesSlots && slotEl && slotMeta && slotEl.contains(range.startContainer)) {
+    if (slotMeta && slotEl.contains(range.startContainer)) {
       var plain = slotMeta.plainText || '';
       var rawStart = getSlotPlainOffset(slotEl, range.startContainer, range.startOffset);
       var rawEnd = slotEl.contains(range.endContainer)
@@ -5982,7 +5784,7 @@
     var hlQuote = '';
     var hlStart = -1;
     var hlEnd = -1;
-    if (!crossesSlots && slotMeta) {
+    if (slotMeta) {
       if (matchedSlotQuote && matchedSlotQuote.length <= 120 && selStart >= 0 && selEnd > selStart) {
         hlQuote = matchedSlotQuote;
         hlStart = selStart;
@@ -5995,10 +5797,6 @@
     }
 
     var noteQuote = (hlQuote || matchedSlotQuote || cleanSelStr).slice(0, 120);
-    if (crossesSlots && !slotMeta.plainText.includes(noteQuote)) {
-      showToast('请在同一段文字或单元格内划词');
-      return;
-    }
     markJustFinishedDragSelect();
     openNotePopover({
       mode: 'selection',
@@ -6014,7 +5812,7 @@
       hlEnd: hlEnd,
       editId: null,
       editableQuote: false,
-      color: lastNoteColor,
+      color: DEFAULT_NOTE_COLOR,
       content: '',
       rect: range.getBoundingClientRect(),
       startEditing: false,
@@ -6108,7 +5906,10 @@
       if (!tab) return;
       var secId = tab.dataset.gjSection;
       if (secId && secId !== activeSectionId) {
-        selectSection(secId, false);
+        state.ui.unitId = '';
+        selectSection(secId, false).then(() => {
+          if (secId === activeSectionId) window.scrollTo({ top: 0, behavior: 'instant' });
+        });
       }
     });
   }
@@ -6126,6 +5927,8 @@
       var v = btn.dataset.gjView;
       if (v !== 'unit' && v !== 'quiz') return;
       if (v === activeView) return;
+      jumpSeq++;
+      drawerOpen = false;
       activeView = v;
       state.ui.view = v;
       saveState(true);
@@ -6320,70 +6123,8 @@
     });
   }
 
-  // Highlight & Journal Note popover events (stop mousedown propagation so document closer never clears activeNote!)
-  if (hlPopover) {
-    hlPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-    hlPopover.addEventListener('click', function (e) {
-      var sw = e.target.closest('[data-gj-hl-color]');
-      if (sw) {
-        applyHighlightColor(Number(sw.dataset.gjHlColor) || 0);
-        return;
-      }
-      var openBtn = e.target.closest('#gjNoteOpenBtn');
-      if (openBtn) {
-        enterNoteEditMode();
-        return;
-      }
-      var colorDot = e.target.closest('[data-gj-note-color]');
-      if (colorDot && activeNote) {
-        var nextColor = normNoteColor(colorDot.dataset.gjNoteColor);
-        if (!activeNote.isEditing) {
-          enterNoteEditMode(nextColor);
-        } else {
-          activeNote.color = nextColor;
-          setLastNoteColor(nextColor);
-          syncPopoverColorUI(nextColor);
-        }
-      }
-    });
-  }
   if (pkPopover) {
     pkPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-  }
-  if (mcqPopover) {
-    mcqPopover.addEventListener('mousedown', function (e) { e.stopPropagation(); });
-  }
-  if (noteSaveBtn) noteSaveBtn.addEventListener('click', saveJournalNote);
-  if (hlPopClose) hlPopClose.addEventListener('click', closeHlPopover);
-  if (noteDelBtn) {
-    noteDelBtn.addEventListener('click', function () {
-      if (!activeNote || !activeNote.editId) return;
-      deleteActiveJournalNote();
-    });
-  }
-  if (noteInput) {
-    noteInput.addEventListener('compositionstart', function () { isComposing = true; });
-    noteInput.addEventListener('compositionend', function () { isComposing = false; });
-    noteInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        saveJournalNote();
-      } else if (e.key === 'Escape') {
-        closeHlPopover();
-      }
-    });
-  }
-  if (noteQuoteInput) {
-    noteQuoteInput.addEventListener('compositionstart', function () { isComposing = true; });
-    noteQuoteInput.addEventListener('compositionend', function () { isComposing = false; });
-    noteQuoteInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && !e.isComposing && !isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        if (noteInput) noteInput.focus();
-      } else if (e.key === 'Escape') {
-        closeHlPopover();
-      }
-    });
   }
 
   // Paikeng replacement popover events
@@ -6402,29 +6143,6 @@
     });
   }
 
-  // MCQ personal markup popover events
-  if (mcqMarkErrBtn) mcqMarkErrBtn.addEventListener('click', function () { applyMcqMark('err', ''); });
-  if (mcqMarkHlBtn) mcqMarkHlBtn.addEventListener('click', function () { applyMcqMark('hl', ''); });
-  if (mcqPopSubmit) {
-    mcqPopSubmit.addEventListener('click', function () {
-      var txt = mcqPopInput ? mcqPopInput.value.trim() : '';
-      if (txt) applyMcqMark('note', txt);
-      else mcqPopInput.focus();
-    });
-  }
-  if (mcqPopClose) mcqPopClose.addEventListener('click', closeMcqPopover);
-  if (mcqPopInput) {
-    mcqPopInput.addEventListener('compositionstart', function () { isComposing = true; });
-    mcqPopInput.addEventListener('compositionend', function () { isComposing = false; });
-    mcqPopInput.addEventListener('keydown', function (e) {
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isComposing && e.keyCode !== 229) {
-        e.preventDefault();
-        mcqPopSubmit.click();
-      } else if (e.key === 'Escape') {
-        closeMcqPopover();
-      }
-    });
-  }
 
   document.addEventListener('mousedown', function (e) {
     if (searchDropdownOpen && searchDropdown) {
@@ -6433,22 +6151,14 @@
         closeSearchDropdown();
       }
     }
-    if (hlPopover && hlPopover.classList.contains('show')) {
-      if (!hlPopover.contains(e.target)) closeHlPopover();
-    }
     if (pkPopover && pkPopover.classList.contains('show')) {
       if (!pkPopover.contains(e.target) && !e.target.closest('.gj-pk-text')) closePkPopover();
-    }
-    if (mcqPopover && mcqPopover.classList.contains('show')) {
-      if (!mcqPopover.contains(e.target) && !e.target.closest('[data-gj-mcq-mark]')) closeMcqPopover();
     }
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape') {
       var hadPopup = searchDropdownOpen ||
-        (hlPopover && hlPopover.classList.contains('show')) ||
-        (pkPopover && pkPopover.classList.contains('show')) ||
-        (mcqPopover && mcqPopover.classList.contains('show'));
+        ta.isOpen() || pkPopover?.classList.contains('show');
       closeSearchDropdown();
       closeAllPopovers();
       if (!hadPopup && draw.isOn()) {
@@ -6456,12 +6166,6 @@
       }
     }
   });
-  window.addEventListener('scroll', function (e) {
-    if (hlPopover && hlPopover.classList.contains('show')) {
-      if (e.target && hlPopover.contains(e.target)) return;
-      closeHlPopover();
-    }
-  }, { passive: true, capture: true });
 
   // Bidirectional hover sync between .gj-nm and .gj-nt
   function setHotNote(noteId) {
@@ -6494,11 +6198,11 @@
   contentRoot.addEventListener('compositionend', function () { isComposing = false; });
 
   document.addEventListener('mouseup', function (e) {
-    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-hl-popover, .gj-pk-popover, .gj-mcq-popover, .gj-search-dropdown, .gj-text-editor, .gj-slot-edit-btn')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .ta-pop, .gj-pk-popover, .gj-search-dropdown, .gj-text-editor, .gj-slot-edit-btn')) return;
     handleContentSelection();
   });
   contentRoot.addEventListener('touchend', function (e) {
-    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-nt-more, .gj-text-editor, .gj-slot-edit-btn')) return;
+    if (e.target && e.target.closest && e.target.closest('button, input, textarea, .gj-nt, .gj-text-editor, .gj-slot-edit-btn')) return;
     setTimeout(handleContentSelection, 120);
   });
 
@@ -6718,8 +6422,8 @@
         closeAllPopovers();
         editingTipBlocks.add(tipBid);
         rerenderBlock(tipBid);
-        var ta = contentRoot.querySelector('[data-gj-tip-text-input="' + cssEsc(tipBid) + '"]');
-        if (ta && typeof ta.focus === 'function') ta.focus();
+        var tipField = contentRoot.querySelector('[data-gj-tip-text-input="' + cssEsc(tipBid) + '"]');
+        tipField?.focus();
       }
       return;
     }
@@ -6882,29 +6586,11 @@
           hlQuote: '',
           editId: null,
           editableQuote: true,
-          color: lastNoteColor,
+          color: DEFAULT_NOTE_COLOR,
           content: '',
           rect: addUnitNoteBtn.getBoundingClientRect(),
           startEditing: true,
         });
-      }
-      return;
-    }
-
-    // Expand / collapse long note capsule
-    var noteToggleBtn = e.target.closest('[data-gj-note-toggle]');
-    if (noteToggleBtn) {
-      if (noteToggleBtn.closest('.gj-mode-blank')) return;
-      var toggleId = noteToggleBtn.dataset.gjNoteToggle;
-      var capsuleEl = noteToggleBtn.previousElementSibling;
-      if (expandedNotes.has(toggleId)) {
-        expandedNotes.delete(toggleId);
-        if (capsuleEl && capsuleEl.classList.contains('gj-nt')) capsuleEl.classList.add('is-long');
-        noteToggleBtn.textContent = '展开 ▾';
-      } else {
-        expandedNotes.add(toggleId);
-        if (capsuleEl && capsuleEl.classList.contains('gj-nt')) capsuleEl.classList.remove('is-long');
-        noteToggleBtn.textContent = '收起 ▴';
       }
       return;
     }
@@ -6925,43 +6611,6 @@
         if (linkedNm) anchorEl = linkedNm;
       }
       openExistingNoteEditor(nkey, nid, anchorEl.getBoundingClientRect());
-      return;
-    }
-
-    // Text notes open for editing. Plain marks still toggle off.
-    var rmMcqMark = e.target.closest('[data-gj-rm-mcq-mark]');
-    if (rmMcqMark) {
-      if (justFinishedDragSelect) return;
-      var selMk = window.getSelection && window.getSelection();
-      if (selMk && !selMk.isCollapsed && selMk.toString().trim().length > 0) return;
-      e.stopPropagation();
-      var rmMkVal = rmMcqMark.dataset.gjRmMcqMark;
-      var pipeIdx = rmMkVal.lastIndexOf('|');
-      if (pipeIdx === -1) return;
-      var rmMkKey = rmMkVal.slice(0, pipeIdx);
-      var rmMkIdx = parseInt(rmMkVal.slice(pipeIdx + 1), 10);
-      var rmMkList = state.mcqMarks && state.mcqMarks[rmMkKey];
-      if (Array.isArray(rmMkList)) {
-        var sortedMk = rmMkList.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
-        if (rmMkIdx >= 0 && rmMkIdx < sortedMk.length) {
-          const mark = sortedMk[rmMkIdx];
-          if (mark.kind === 'note') {
-            closeAllPopovers();
-            activeMcqSel = { mcqId: rmMkKey.split(':')[0], markKey: rmMkKey, editing: mark };
-            setMcqNoteEditing(true);
-            mcqPopInput.value = mark.note;
-            positionPopover(mcqPopover, rmMcqMark.getBoundingClientRect());
-            mcqPopInput.focus();
-            return;
-          }
-          sortedMk.splice(rmMkIdx, 1);
-          if (sortedMk.length === 0) delete state.mcqMarks[rmMkKey];
-          else state.mcqMarks[rmMkKey] = sortedMk;
-          saveState();
-          var mkMcqId = rmMkKey.slice(0, rmMkKey.indexOf(':'));
-          if (mkMcqId) rerenderMcq(mkMcqId);
-        }
-      }
       return;
     }
 
@@ -7028,7 +6677,7 @@
     // Blank click to re-edit (ignore when drag-selecting for notes/highlights!)
     var reeditEl = e.target.closest('[data-gj-blank-reedit]');
     if (reeditEl) {
-      if (justFinishedDragSelect || (hlPopover && hlPopover.classList.contains('show'))) return;
+      if (justFinishedDragSelect || ta.isOpen()) return;
       var selBlank = window.getSelection && window.getSelection();
       if (selBlank && selBlank.toString().trim().length > 0) return;
       var rBid = reeditEl.dataset.gjBlankReedit;
@@ -7202,10 +6851,10 @@
     if (clearMcqMarksBtn) {
       var cmMid = clearMcqMarksBtn.dataset.gjMcqClearMarks;
       if (cmMid && state.mcqMarks) {
-        var cmPrefix = cmMid + ':';
-        Object.keys(state.mcqMarks).forEach(function (k) {
-          if (k.indexOf(cmPrefix) === 0) delete state.mcqMarks[k];
-        });
+        const keys = Object.keys(state.mcqMarks).filter(k => k.startsWith(cmMid + ':'));
+        const notes = keys.some(k => state.mcqMarks[k].some(m => m.kind === 'note'));
+        if (notes && !ta.confirmClear(clearMcqMarksBtn)) return;
+        for (const k of keys) delete state.mcqMarks[k];
         saveState();
         rerenderMcq(cmMid);
       }
@@ -7360,7 +7009,6 @@
     mcqPeekExp.clear();
     stmtFlags.clear();
     draw.registerHost(drawHost);
-    lastDrawnUnitId = '';
     setGlobalEditMode(false, { silent: true });
     closeAllPopovers();
     syncDirty = false;
@@ -7406,6 +7054,10 @@
       try {
         if (localStorage.getItem(getActiveStorageKey() + '_pending')) {
           var recovery = mergeGuestIntoUser(serverState, localUserState);
+          if (Object.keys(recovery.deferredInk).length) {
+            localStorage.setItem(getActiveStorageKey() + '_unsynced_ink', JSON.stringify(recovery.deferredInk));
+            showToast('笔迹合并超限，未同步的笔迹已单独保存在本机', 4500);
+          }
           baseUserState = recovery.merged;
           recovered = recovery.changed;
         }
@@ -7429,7 +7081,10 @@
     if (cloudReady && hasProgressEntries(guestState)) {
       try {
         if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
-          localStorage.removeItem(GUEST_KEY);
+          if (Object.keys(mergeRes.deferredInk).length) {
+            localStorage.setItem(GUEST_KEY, JSON.stringify({ drawings: mergeRes.deferredInk }));
+            showToast('笔迹合并超限，未同步的笔迹已保留在游客记录中，请精简后重试', 4500);
+          } else localStorage.removeItem(GUEST_KEY);
         }
       } catch (e) {}
     }
@@ -7498,6 +7153,10 @@
       updateViewButtons();
       updateGlobalEditButtonUI();
       await selectSection(initialSec, false);
+      if (activeView === 'unit' && unitMap.has(state.ui.unitId)) {
+        applyJumpFlash(contentRoot.querySelector('[data-gj-unit="' + cssEsc(state.ui.unitId) + '"]'));
+      }
+      ensureAllSectionsLoaded().then(renderTree);
     } catch (err) {
       contentRoot.innerHTML =
         '<div class="gj-state-card is-error" role="alert">' +

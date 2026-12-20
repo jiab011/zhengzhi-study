@@ -589,7 +589,7 @@
       }
     }
     var count = o.count > 1 ? '<span class="qz-mat-count">本材料共 ' + o.count + ' 问</span>' : '';
-    return '<section class="qz-mat" data-qz-mat="' + esc(id) + '">' +
+    return '<section class="qz-mat" data-qz-mat="' + esc(id) + '" data-draw-source="' + esc(env?.cfg?.drawSource?.(m) || env?.cfg?.moduleId || '') + '">' +
       '<header class="qz-mat-head">' +
       '<span class="qz-mat-tag">材料</span>' +
       (str(m.title) ? '<h4 class="qz-mat-title">' + esc(m.title) + '</h4>' : '') +
@@ -771,14 +771,55 @@
         '</div>';
       if (str(q.explain)) {
         exp = '<div class="qz-exp"><span class="qz-exp-label">解析</span>' +
-          '<div class="qz-exp-body"' + slotAttrs(id, 'exp') + '>' + explainHtml(q.explain, rangesOf(env, id, 'exp')) + '</div>' +
+          explanationSlot(q, env) +
           imagesHtml(q.explainImages, 'qz-img qz-img-sm') + '</div>';
       }
     }
 
     var stateCls = v.revealed ? (v.ok ? ' is-ok' : ' is-err') : (picked ? ' is-picked' : '');
-    return '<article class="qz-card qz-q' + stateCls + '" data-qz-qid="' + esc(id) + '" tabindex="-1">' +
+    return '<article class="qz-card qz-q' + stateCls + '" data-qz-qid="' + esc(id) + '" data-draw-source="' + esc(env?.cfg?.drawSource?.(q) || q.pool || env?.cfg?.moduleId || '') + '" tabindex="-1">' +
       head + stem + figs + opts + tip + foot + exp + '</article>';
+  }
+
+  // This slot deliberately has no data-qz-hl-slot. Automatic yellow
+  // highlighting keeps its original event delegation on all other slots.
+  function explanationSlot(q, env) {
+    const id = q.id, raw = normText(q.explain);
+    if (!env?.cfg?.enableExpAnnotator || !global.ZZTextAnnotator) {
+      return '<div class="qz-exp-body"' + slotAttrs(id, 'exp') + '>' + explainHtml(raw, rangesOf(env, id, 'exp')) + '</div>';
+    }
+    env.explanations.set(id, raw);
+    return '<div class="qz-exp-body" data-ta-exp="' + esc(id) + '">' + expData(env, id).html() + '</div>';
+  }
+
+  function expData(env, id, slot) {
+    const raw = env.explanations.get(id), st = stateOf(env.cfg);
+    const text = HL.parseBold(raw).text;
+    const legacy = HL.locate(text, rangesOf(env, id, 'exp')).map(({s, e}) =>
+      ({ start: s, end: e, kind: 'hl', legacy: true, q: text.slice(s,e) }));
+    const list = [...(st.expMarks?.[id] || []), ...legacy];
+    return {
+      list,
+      html: () => global.ZZTextAnnotator.render(raw, list, true, 'qz-exp-kw'),
+      set(next) {
+        if (!slot?.isConnected || env.explanations.get(id) !== raw) return false;
+        const marks = st.expMarks ||= Object.create(null);
+        const prior = marks[id], priorHl = st.hl?.[id]?.exp;
+        for (const m of legacy) if (!next.includes(m)) HL.removeRangeAt(st, id, 'exp', text, m.start, m.end);
+        marks[id] = next.filter(m => !m.legacy);
+        if (!marks[id].length) delete marks[id];
+        // Avoid writing a rejected draft into local storage before rolling back.
+        const tooLarge = new Blob([JSON.stringify(st)]).size > global.ZZQuizState.HARD_LIMIT;
+        const result = tooLarge ? { overHard: true } : env.cfg.save();
+        if (result?.overHard || result?.localError) {
+          if (prior) marks[id] = prior;
+          else delete marks[id];
+          if (priorHl) (st.hl[id] ||= {}).exp = priorHl;
+          return false;
+        }
+        slot.innerHTML = expData(env, id).html();
+      }
+    };
   }
 
   // ---------- 成绩单 ----------
@@ -947,6 +988,12 @@
       });
     }
 
+    if (cfg.enableExpAnnotator && global.ZZTextAnnotator) {
+      env.explanations = new Map();
+      env.detachAnnotations = global.ZZTextAnnotator.bind(container, '.qz-exp [data-ta-exp]',
+        slot => expData(env, slot.dataset.taExp, slot), 'lecture');
+    }
+
     var lightboxEl = null;
     var lightboxTrigger = null;
 
@@ -1079,6 +1126,7 @@
       container.removeEventListener('click', onClickCapture, true);
       container.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey, true);
+      env.detachAnnotations?.();
       if (HL) HL.detach(container);
       delete container.__qzEnv;
     };
@@ -1897,6 +1945,7 @@
       if (o.title) cfg.title = o.title;
       if (root.dataset) {
         var first = questions[0] || {};
+        root.dataset.drawContext = cfg.paperId || mode;
         root.dataset.shellPage = [mode, cfg.paperId, first.cat, first.id, questions.length].join(':');
       }
       resetState();

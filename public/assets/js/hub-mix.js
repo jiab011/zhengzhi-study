@@ -51,7 +51,7 @@
   async function save(user, mix) {
     const session = await ZZAuth.me();
     if (!session.ok || session.user?.id !== user?.id) throw new Error('登录状态已变化，请刷新主页');
-    if (mix.include.xingce && !(session.user?.isAdmin || session.user?.grants?.includes('xingce'))) {
+    if (mix.include.xingce && !(await ZZApi.getModules()).data?.some(m => m.id === 'xingce')) {
       throw new Error('题库权限已变化，请刷新主页');
     }
     if (user) {
@@ -89,7 +89,10 @@
       const data = await manifest('moni');
       cats = await categories('moni', data);
       politics = amount(data.pools?.zhengzhi) ?? 200;
-      if (user?.isAdmin || user?.grants?.includes('xingce')) {
+      if (!dialog.open) return;
+      const visible = await ZZApi.getModules();
+      if (!dialog.open) return;
+      if (visible.ok && visible.data.some(m => m.id === 'xingce')) {
         pool = await manifest('xingce').then(data => categories('xingce', data)).catch(() => null);
         if (pool) mergePool(cats, pool);
       }

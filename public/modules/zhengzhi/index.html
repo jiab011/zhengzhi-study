@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>小黑政治理论 · 互动学习手账（消化清单 + 排坑手册 + 讲义选择题）</title>
 <link rel="stylesheet" href="/assets/css/tokens.css" data-file-href="../../assets/css/tokens.css" />
+<link rel="stylesheet" href="/assets/css/text-annotator.css" data-file-href="../../assets/css/text-annotator.css" />
 <link rel="stylesheet" href="/assets/css/shell.css" data-file-href="../../assets/css/shell.css" />
 <link rel="stylesheet" href="/modules/zhengzhi/zhengzhi.css" data-file-href="zhengzhi.css" />
 <script>
@@ -22,30 +23,29 @@
 </head>
 <body>
 
-<header class="topbar">
+<header class="module-bar topbar">
   <div class="topbar-left">
-    <a class="topbar-back" id="hubBackLink" href="/" title="返回总主页与全部学科模块">← 全部模块</a>
+    <a class="topbar-back" aria-label="返回全部模块" id="hubBackLink" href="/" title="返回总主页与全部学科模块">←<span>全部模块</span></a>
     <button class="btn-icon" id="btnToggleToc" title="展开/收起左侧目录">☰</button>
     <div class="brand">
       <span class="brand-mark">政</span>
       <span>小黑政治理论</span>
     </div>
-    <div class="topbar-stats">
-      <span class="stat-pill">挖空 <span class="ok" id="statBlankOk">0</span>/<b id="statBlankTotal">836</b></span>
-      <span class="stat-pill">排坑 <span class="ok" id="statPkOk">0</span>/<b id="statPkTotal">519</b></span>
-      <span class="stat-pill">选择 <span class="ok" id="statMcqOk">0</span>/<b id="statMcqTotal">200</b></span>
-    </div>
   </div>
   <div class="topbar-controls">
+    <button type="button" class="bar-more" aria-label="搜索与筛选" aria-expanded="false" aria-controls="barActions"><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="8" cy="8" r="6"/><path d="M13 13l5 5"/></svg></button>
+    <div class="bar-actions" id="barActions">
     <div class="search-box">
       <input class="search-input" id="searchInput" type="text" placeholder="搜索知识点 / 关键词..." />
       <button class="search-clear" id="searchClear" title="清除搜索">✕</button>
     </div>
-    <button class="chip active" id="chipXh" data-toggle="xh">消化清单</button>
-    <button class="chip active" id="chipPk" data-toggle="pk">排坑手册</button>
-    <button class="chip active" id="chipMcq" data-toggle="mcq">选择题</button>
-    <button class="chip" id="chipWrong" title="隐藏已做对的排坑题与选择题">仅看未对</button>
-    <button class="chip chip-danger" id="btnResetAll" title="清空当前账号的作答与标记记录">重置进度</button>
+    <button class="chip active" id="chipXh" data-toggle="xh" data-short="消化">消化清单</button>
+    <button class="chip active" id="chipPk" data-toggle="pk" data-short="排坑">排坑手册</button>
+    <button class="chip active" id="chipMcq" data-toggle="mcq" data-short="选择">选择题</button>
+    <button class="chip" id="chipWrong" title="隐藏已做对的排坑题与选择题" data-short="未对">仅看未对</button>
+    <button class="chip chip-danger" id="btnResetAll" title="清空当前账号的作答与标记记录" data-short="重置">重置进度</button>
+    </div>
+    <div class="topbar-tools"></div>
     <div class="auth-area" id="authArea">
       <button class="btn-auth" id="btnOpenAuth" type="button">登录 / 注册</button>
     </div>
@@ -53,7 +53,14 @@
 </header>
 
 <div class="shell">
-  <aside class="sidebar" id="tocSidebar"></aside>
+  <aside class="sidebar" id="tocSidebar">
+    <div class="topbar-stats">
+      <span class="stat-pill">挖空 <span class="ok" id="statBlankOk">0</span>/<b id="statBlankTotal">836</b></span>
+      <span class="stat-pill">排坑 <span class="ok" id="statPkOk">0</span>/<b id="statPkTotal">519</b></span>
+      <span class="stat-pill">选择 <span class="ok" id="statMcqOk">0</span>/<b id="statMcqTotal">200</b></span>
+    </div>
+    <div id="tocTree"></div>
+  </aside>
   <main class="main">
     <div id="contentRoot">
       <div class="zz-state-card" role="status" aria-live="polite">
@@ -75,34 +82,6 @@
   <div class="pop-row">
     <input class="pop-input" id="pkPopInput" type="text" autocomplete="off" aria-label="输入替换词" />
     <button class="pop-submit" id="pkPopSubmit" type="button">替换</button>
-  </div>
-</div>
-
-<!-- Floating Personal Markup Popover for 选择题 (Private Self-Study Notes Only) -->
-<div class="float-popover study-note-popover" id="mcqPopover" role="dialog" aria-label="个人标记">
-  <div class="pop-quick-bar">
-    <button class="pop-quick-btn mark-err" id="mcqMarkErrBtn" type="button">✕ 标错划线</button>
-    <button class="pop-quick-btn mark-hl" id="mcqMarkHlBtn" type="button">★ 重点高亮</button>
-  </div>
-  <textarea id="mcqPopInput" rows="5" maxlength="2000" placeholder="输入个人批注，Ctrl / ⌘ + Enter 保存" aria-label="输入个人批注"></textarea>
-  <div class="study-note-actions">
-    <button id="mcqPopDelete" class="note-delete" type="button" style="display:none">删除</button>
-    <button id="mcqPopClose" class="note-cancel" type="button">取消</button>
-    <button id="mcqPopSubmit" class="note-save" type="button" title="Ctrl / ⌘ + Enter">保存</button>
-  </div>
-</div>
-
-<!-- Floating Expansion Note Popover for 消化清单 -->
-<div class="float-popover study-note-popover" id="xhNotePopover" role="dialog" aria-label="添加拓展笔记或高亮">
-  <div class="pop-head">
-    <span class="xh-note-pop-target" id="xhNotePopTarget"></span>
-    <button class="pop-quick-btn mark-hl" id="xhNoteHlBtn" type="button">★ 重点高亮</button>
-  </div>
-  <textarea id="xhNoteInput" rows="5" aria-label="输入笔记内容" placeholder="写下笔记，Ctrl / ⌘ + Enter 保存"></textarea>
-  <div class="study-note-actions">
-    <button id="xhNotePopDelete" class="note-delete" type="button" style="display:none">删除</button>
-    <button id="xhNotePopClose" class="note-cancel" type="button">取消</button>
-    <button id="xhNoteSaveBtn" class="note-save" type="button" title="Ctrl / ⌘ + Enter">保存</button>
   </div>
 </div>
 
@@ -164,7 +143,7 @@
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
-    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'shell-timer.js', core + 'shell-draw.js');
+    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'shell-timer.js', core + 'shell-draw.js');
     scripts.forEach(function (src) {
       var s = document.createElement('script');
       s.src = src;

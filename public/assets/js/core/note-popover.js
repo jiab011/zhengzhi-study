@@ -1,4 +1,4 @@
-// 两本讲义共用的划词浮窗。长笔记、手动拉高或缩放视口后重新校正边界。
+// 两本讲义与模拟题解析共用的划词浮窗。长笔记、手动拉高或缩放视口后重新校正边界。
 (function (global) {
   'use strict';
   const anchors = new Map();
@@ -15,8 +15,9 @@
     el.style.maxHeight = Math.max(0, h - 2 * edge) + 'px';
     const width = el.offsetWidth, height = el.offsetHeight;
     const left = rect.left + rect.width / 2 - width / 2;
-    const above = rect.top - height - 10;
-    const top = above >= y + 64 ? above : rect.bottom + 10;
+    const gap = el.classList.contains('ta-pop') ? 8 : 10;
+    const above = rect.top - height - gap;
+    const top = above >= y + 64 ? above : rect.bottom + gap;
     el.style.left = Math.max(x + edge, Math.min(x + w - width - edge, left)) + 'px';
     el.style.top = Math.max(y + edge, Math.min(y + h - height - edge, top)) + 'px';
   }

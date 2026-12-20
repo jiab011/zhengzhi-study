@@ -507,7 +507,11 @@ async function quizAccess(admin, member) {
   await exercise('xingce', member.id);
   const mixed = '/api/modules/moni/state';
   const mcqEdits = { 'xc-l-001': { answer: 'D', explanation: '不可见' }, 'moni.BS01.25': { answer: 'B' } };
-  await api(mixed, 'PUT', { state: { ...(await api(mixed)).state, mcqEdits } });
+  const expMarks = {
+    'xc-l-001': [{ kind: 'note', note: '授权前不可见' }],
+    'moni.BS01.25': [{ kind: 'hl', c: 2, start: 0, end: 1, q: '甲' }]
+  };
+  await api(mixed, 'PUT', { state: { ...(await api(mixed)).state, mcqEdits, expMarks } });
   assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
@@ -515,11 +519,13 @@ async function quizAccess(admin, member) {
   await check(false);
   const visible = (await api(mixed)).state;
   assert.deepEqual(visible.mcqEdits, { 'moni.BS01.25': { answer: 'B' } });
+  assert.deepEqual(visible.expMarks, { 'moni.BS01.25': expMarks['moni.BS01.25'] });
   await api(mixed, 'PUT', { state: visible });
   cookie = admin;
   await api(endpoint, 'PUT', { modules: ['xingce'] });
   cookie = regular;
   assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
+  assert.deepEqual((await api(mixed)).state.expMarks, expMarks);
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
   cookie = regular;

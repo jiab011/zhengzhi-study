@@ -141,7 +141,7 @@
     wrap.className = 'shell-timer';
     wrap.innerHTML = `
       <button type="button" class="shell-clock" aria-expanded="false" aria-controls="shellClockPanel">
-        <span class="shell-clock-icon">⏱</span> <span role="timer">00:00</span> ▾
+        <svg aria-hidden="true" viewBox="0 0 20 20"><circle cx="10" cy="11" r="7"/><path d="M8 1h4M10 1v3M10 7v4l3 1M15 6l2-2"/></svg><span role="timer">00:00</span>
       </button>
       <div class="shell-clock-panel" id="shellClockPanel" hidden>
         <strong></strong>
@@ -163,6 +163,7 @@
     input = panel.querySelector('input');
     function open(value) {
       panel.hidden = !value;
+      document.body.classList.toggle('clock-open', value);
       trigger.setAttribute('aria-expanded', String(value));
       if (value) {
         panel.style.left = '0px';
@@ -184,11 +185,24 @@
       trigger.focus();
       open(false);
     };
-    document.addEventListener('click', e => { if (!wrap.contains(e.target)) open(false); });
-    document.addEventListener('keydown', e => {
-      if (!panel.hidden && e.key === 'Escape') { open(false); trigger.focus(); }
+    const more = topbar.querySelector('.bar-more');
+    function menu(show) {
+      more?.setAttribute('aria-expanded', String(show));
+    }
+    if (more) more.onclick = () => menu(more.getAttribute('aria-expanded') !== 'true');
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.bar-more,.bar-actions,.gj-search-dropdown')) menu(false);
+      if (!panel.hidden && !wrap.contains(e.target)) {
+        open(false);
+        if (document.activeElement === document.body || panel.contains(document.activeElement)) trigger.focus({ preventScroll: true });
+      }
     });
-    // Wrapped controls can change the sticky offset after login or resize.
+    document.addEventListener('keydown', e => {
+      if (e.key !== 'Escape') return;
+      if (!panel.hidden) { e.stopImmediatePropagation(); open(false); trigger.focus(); }
+      else if (more?.getAttribute('aria-expanded') === 'true') { menu(false); more.focus(); }
+    });
+    // Keep sticky offsets in sync even when the module is embedded.
     function measure() {
       document.documentElement.style.setProperty('--topbar-h', topbar.offsetHeight + 'px');
       if (!panel.hidden) open(true);

@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="assets/css/shell.css" />
 <link rel="stylesheet" href="assets/css/hub.css" />
 </head>
-<body>
+<body class="hub-desk">
 
 <header class="topbar">
   <div class="hub-topbar-inner">
@@ -30,9 +30,8 @@
 <main class="hub-main">
   <section class="hub-hero" aria-label="学习总览">
     <div class="hub-intro">
-      <div class="hub-kicker">STUDY JOURNAL</div>
+      <div class="hub-kicker">学习手账　·　<span id="hubModuleCount"></span></div>
       <h1 class="hub-title">我的书桌</h1>
-      <p class="hub-subtitle">读讲义、做试卷，也别忘了回头看看错题。</p>
     </div>
     <div class="hub-overview" id="hubOverview">
       <div class="hub-overview-guest">
@@ -46,10 +45,6 @@
   </section>
 
   <section aria-label="全部学习模块">
-    <div class="hub-section-head">
-      <h2 class="hub-section-title">学习资料</h2>
-      <span class="hub-section-count" id="hubModuleCount"></span>
-    </div>
     <div class="hub-live" id="hubLive" aria-live="polite" aria-atomic="true"></div>
     <div class="hub-grid" id="hubGrid">
       <div class="hub-card-empty">正在加载学习模块…</div>

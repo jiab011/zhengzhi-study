@@ -375,10 +375,36 @@
     return changed;
   }
 
+  function cleanExpMarks(raw) {
+    const out = Object.create(null);
+    if (!isObj(raw)) return out;
+    for (const [qid, marks] of Object.entries(raw)) {
+      if (!qid || qid.length > 180 || !Array.isArray(marks)) continue;
+      const byId = new Map();
+      for (const m of marks) {
+        if (!isObj(m) || !['hl', 'note'].includes(m.kind)) continue;
+        const { start, end, kind } = m;
+        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start) continue;
+        if (typeof m.q !== 'string' || end - start !== m.q.length || !m.q.trim()) continue;
+        const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : kind + '-' + start + '-' + end;
+        const mark = { start, end, kind, id, q: m.q, t: Number.isFinite(m.t) ? m.t : 0 };
+        if (kind === 'note') {
+          if (typeof m.note !== 'string' || !m.note.trim()) continue;
+          mark.note = m.note.trim().slice(0, 2000);
+          mark.noteColor = ['clay','ink','moss','wis'].includes(m.noteColor) ? m.noteColor : 'amber';
+        } else mark.c = [1,2].includes(m.c) ? m.c : 0;
+        if (!byId.has(id) || byId.get(id).t < mark.t) byId.set(id, mark);
+      }
+      if (byId.size) out[qid] = [...byId.values()];
+    }
+    return out;
+  }
+
   function emptyState() {
     return {
       v: 1,
       mcqEdits: Object.create(null),
+      expMarks: Object.create(null),
       ans: Object.create(null),
       wrong: Object.create(null),
       hl: Object.create(null),
@@ -393,6 +419,7 @@
     var st = emptyState();
     if (!isObj(raw)) return st;
     st.mcqEdits = cleanEdits(raw.mcqEdits);
+    st.expMarks = cleanExpMarks(raw.expMarks);
     if (isObj(raw.ans)) {
       Object.keys(raw.ans).forEach(function (k) {
         var a = normalizeAnswer(raw.ans[k], k);
@@ -621,7 +648,12 @@
     var ui = Object.assign(Object.create(null), B.ui, A.ui);
     var uiChanged = JSON.stringify(ui) !== JSON.stringify(A.ui);
 
+    const expMarks = Object.assign(Object.create(null), A.expMarks);
+    for (const [id, list] of Object.entries(B.expMarks)) {
+      expMarks[id] = [...(expMarks[id] || []), ...list];
+    }
     var merged = normalizeState({
+      expMarks,
       v: 1,
       mcqEdits: A.mcqEdits,
       ans: ans.value,
@@ -639,7 +671,7 @@
     });
     return {
       merged: merged,
-      changed: edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
+      changed: JSON.stringify(merged.expMarks) !== JSON.stringify(A.expMarks) || edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
     };
   }
 
@@ -795,6 +827,7 @@
         storage.setItem(activeKey(), res.json);
         if (user && !skipCloud) storage.setItem(activeKey() + PENDING_SUFFIX, '1');
       } catch (e) {
+        res.localError = true;
         notice('本机存储写入失败（可能是浏览器隐私模式或空间已满），本次进度可能未保存', 4200);
       }
       if (res.overHard) {
@@ -926,7 +959,7 @@
 
     /** 清空本身份下的全部记录（重置进度）。登录状态下会把空 state 同步到云端。 */
     function resetAll() {
-      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, expMarks: state.expMarks });
       save(false);
       return state;
     }

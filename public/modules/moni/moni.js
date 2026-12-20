@@ -10,11 +10,56 @@
   const params = new URLSearchParams(location.search);
   const store = ZZQuizState.createStore(bank, { onNotice: msg => $('notice').textContent = msg });
   const auth = ZZAuth.mountAuthUI({
-    authArea: $('authArea'), modal: $('authModal'), onAuthChange: () => location.reload()
+    authArea: $('authArea'), modal: $('authModal'), onAuthChange: invalidateAccess
   });
   let current, questions, user, cat, sub, special, allowed;
+  let disposed = false, accessSeq = 0;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    accessSeq++;
+    current?.destroy();
+    store.destroy();
+    D.reset();
+    questions = [];
+    current = special = null;
+    allowed = false;
+    search.oninput = null;
+    for (const key of Object.keys(pools)) delete pools[key];
+    for (const node of [content, subbarMain, modes, filters, $('progress')]) node?.replaceChildren();
+    search.value = '';
+    search.disabled = true;
+    document.querySelector('.hub-mix')?.close();
+    window.ZZShell?.draw?.setOn(false);
+    window.ZZShell?.draw?.refresh();
+  }
+
+  function invalidateAccess() {
+    dispose();
+    if (bank === 'xingce') location.replace('/');
+    else location.reload();
+  }
+
+  async function recheck() {
+    const seq = ++accessSeq;
+    const [modules, me] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
+    if (seq !== accessSeq) return;
+    const granted = modules.ok && modules.data.some(m => m.id === 'xingce');
+    if (disposed || me.user?.id !== user?.id || (bank === 'moni' && granted !== allowed) || (bank === 'xingce' && !granted)) {
+      dispose();
+      if (bank === 'xingce' && !granted) location.replace('/');
+      else location.reload();
+    }
+  }
+  window.addEventListener('pagehide', e => { if (e.persisted) dispose(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) recheck(); });
+
   const pools = {}, material = mid => D.getMaterial(bank, mid) || (allowed && D.getMaterial('xingce', mid));
   const cfg = {
+    drawSource(item) {
+      return item.pool || (allowed && /^xc-/.test(item.id) ? 'xingce' : bank);
+    },
+    enableExpAnnotator: bank === 'moni',
     moduleId: bank, getState: store.get, sourceState: store.get, save: store.save,
     onEdited() { progress(); store.flush(); },
     record(id, pick, ok, ctx) {
@@ -265,18 +310,26 @@
 
   window.ZZQuizPage = async (kind, adapter) => {
     try {
-      user = (await ZZAuth.me()).user;
+      const [profile, modules] = await Promise.all([ZZAuth.me(), ZZApi.getModules()]);
+      if (disposed) return;
+      user = profile.user;
+      window.ZZShell?.draw?.setUser?.(user);
+      const granted = modules.ok && modules.data.some(m => m.id === 'xingce');
       auth.setUser(user);
-      allowed = bank === 'moni' && (user?.isAdmin || user?.grants?.includes('xingce'));
-      if (bank === 'xingce' && !user?.isAdmin && !user?.grants?.includes('xingce')) {
+      allowed = bank === 'moni' && granted;
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && !disposed) recheck(); });
+      if (bank === 'xingce' && !granted) {
         if (subbar) subbar.hidden = true;
         content.textContent = '请登录有访问权限的账号。';
         return;
       }
       const [manifest] = await Promise.all([D.loadManifest(bank), store.hydrate(user)]);
+      if (disposed) return;
       const index = kind ? await D.loadList(bank, kind) : [];
+      if (disposed) return;
       // Only the merged mock bank has an external aliases.json.
       const [data] = await Promise.all([load(bank, manifest, index), bank === 'moni' && D.loadAliases(bank)]);
+      if (disposed) return;
       questions = pools.main = data.rows;
       if (!questions.length) throw Error('empty');
       if (bank === 'moni') {
@@ -284,16 +337,23 @@
         const hasExtras = ZZQuizState.getActiveWrongIds(store.get()).some(id => !D.getQuestion(bank, id));
         if (mix.include.zhengzhi || hasExtras) {
           await D.loadPool(bank, 'zhengzhi');
+          if (disposed) return;
           pools.zhengzhi = D.allQuestions(bank).filter(q => q.pool === 'zhengzhi');
         }
+        if (disposed) return;
         if (allowed && (mix.include.xingce || hasExtras)) {
           try {
             const extra = await D.loadManifest('xingce');
-            pools.xingce = (await load('xingce', extra, await D.loadList('xingce', 'books'))).rows;
-          } catch { $('notice').textContent = '行测附加题库暂不可用，已保留主库。'; }
+            if (disposed) return;
+            const books = await D.loadList('xingce', 'books');
+            if (disposed) return;
+            const extraData = await load('xingce', extra, books);
+            if (!disposed) pools.xingce = extraData.rows;
+          } catch { if (!disposed) $('notice').textContent = '行测附加题库暂不可用，已保留主库。'; }
           finally { C.reset(); C.applyManifestCategories(manifest); }
         }
       }
+      if (disposed) return;
       const rows = item => {
         const ids = item.questionIds || item.qids || item.ids || (Array.isArray(item.questions) && item.questions) || data.byFile.get(item.file) || [];
         return ids.map(x => D.getQuestion(bank, x.id || x)).filter(Boolean);
@@ -310,6 +370,7 @@
       else if (bank === 'moni' && params.get('from') === 'mix') openMixSession();
       else category();
     } catch (err) {
+      if (disposed) return;
       console.warn('题库加载失败', err);
       if (subbar) subbar.hidden = true;
       content.replaceChildren();
