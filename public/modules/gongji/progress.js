@@ -10,7 +10,7 @@
   'use strict';
 
   var DEFAULT_TOTALS = {
-    blanks: 879,
+    blanks: 1060,
     pk: 372,
     mcqs: 370,
   };
