@@ -1360,6 +1360,15 @@
     }
 
     if (block.type === 'table') {
+      // Header slots share the global map, but never consume body blank offsets.
+      var headerKeys = (Array.isArray(block.columns) ? block.columns : []).map(function (label, col) {
+        var key = block.id + ':h:' + col;
+        registerSlot({
+          slotKey: key, blockId: block.id, unitId: unitId,
+          plainText: String(label), origBlanks: [], isHeader: true,
+        });
+        return key;
+      });
       var restoredParts = [];
       var blockOffset = 0;
       var rowsParsed = (Array.isArray(block.rows) ? block.rows : []).map(function (row, rIdx) {
@@ -1382,7 +1391,7 @@
         });
         return { id: rowId, cellSlotKeys: cellSlotKeys };
       });
-      return { type: 'table', rows: rowsParsed, restoredText: restoredParts.join('') };
+      return { type: 'table', headerKeys: headerKeys, rows: rowsParsed, restoredText: restoredParts.join('') };
     }
 
     return { type: block.type || 'tip', restoredText: String(block.text || '') };
@@ -1512,7 +1521,7 @@
         spans.push({ start: fPos, end: fPos + flashTarget.quote.length, isFlash: true });
       } else {
         var entry = blockMap.get(blockId);
-        if (entry && entry.parsed && entry.parsed.restoredText) {
+        if (!meta.isHeader && entry && entry.parsed && entry.parsed.restoredText) {
           var bPos = entry.parsed.restoredText.indexOf(flashTarget.quote);
           if (bPos !== -1) {
             var relS = bPos - (meta.blockOffset || 0);
@@ -1531,62 +1540,48 @@
     return spans;
   }
 
-  function findLegacyNoteSlotForTable(blockId, anchorText) {
-    var entry = blockMap.get(blockId);
-    if (!entry || !entry.parsed || entry.parsed.type !== 'table') return '';
-    var rows = entry.parsed.rows || [];
-    var firstKey = '';
-    for (var r = 0; r < rows.length; r++) {
-      var keys = rows[r].cellSlotKeys || [];
-      for (var c = 0; c < keys.length; c++) {
-        var sk = keys[c];
-        if (!firstKey) firstKey = sk;
-        if (anchorText) {
-          var sm = slotMap.get(sk);
-          if (sm && sm.plainText.indexOf(anchorText) !== -1) return sk;
-        }
+  // Resolve each note once per render. Keep its storage key for edits/deletes.
+  function groupTableNotes(blockId, parsed) {
+    var keys = parsed.headerKeys.slice();
+    parsed.rows.forEach(function (row) { keys.push.apply(keys, row.cellSlotKeys); });
+    var groups = new Map();
+    var seen = new Set();
+    function resolveSlot(key, quote) {
+      if (!quote) return '';
+      if (/^h:\d+$/.test(key)) key = blockId + ':' + key;
+      // A valid explicit selection wins even when several cells repeat the quote.
+      if (keys.includes(key) && slotMap.get(key).plainText.includes(quote)) return key;
+      var partial = '';
+      for (var i = 0; i < keys.length; i++) {
+        var plain = slotMap.get(keys[i]).plainText;
+        if (plain === quote) return keys[i];
+        if (!partial && plain.includes(quote)) partial = keys[i];
       }
+      return partial;
     }
-    return firstKey;
+    [blockId].concat(keys).forEach(function (noteKey) {
+      var notes = state.notes && state.notes[noteKey];
+      if (!Array.isArray(notes)) return;
+      notes.forEach(function (note) {
+        if (!note || !note.id || seen.has(note.id)) return;
+        seen.add(note.id);
+        var key = resolveSlot(note.slotKey || noteKey, (note.anchorText || note.quote || '').trim());
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push({ noteKey: noteKey, note: note });
+      });
+    });
+    return groups;
   }
 
-  function collectSlotNoteEntries(blockId, slotKey) {
+  function collectSlotNoteEntries(blockId, slotKey, tableNotes) {
     var meta = slotMap.get(slotKey);
-    if (!meta || !state.notes) return [];
-    var rawPairs = [];
-    var seenIds = new Set();
-
-    var blockNotes = state.notes[blockId];
-    if (Array.isArray(blockNotes)) {
-      for (var i = 0; i < blockNotes.length; i++) {
-        var bn = blockNotes[i];
-        if (!bn || !bn.id || seenIds.has(bn.id)) continue;
-        var bnSlot = bn.slotKey || '';
-        if (bnSlot) {
-          if (bnSlot !== slotKey) continue;
-        } else if (slotKey !== blockId) {
-          var matchedSlot = findLegacyNoteSlotForTable(blockId, (bn.anchorText || bn.quote || '').trim());
-          if (matchedSlot !== slotKey) continue;
-        }
-        seenIds.add(bn.id);
-        rawPairs.push({ noteKey: blockId, note: bn });
-      }
-    }
-
-    if (slotKey && slotKey !== blockId) {
-      var cellNotes = state.notes[slotKey];
-      if (Array.isArray(cellNotes)) {
-        for (var j = 0; j < cellNotes.length; j++) {
-          var cn = cellNotes[j];
-          if (!cn || !cn.id || seenIds.has(cn.id)) continue;
-          seenIds.add(cn.id);
-          rawPairs.push({ noteKey: slotKey, note: cn });
-        }
-      }
-    }
+    if (!state.notes) return [];
+    var rawPairs = tableNotes ? (tableNotes.get(slotKey) || []) : (state.notes[blockId] || []).map(function (note) {
+      return { noteKey: blockId, note: note };
+    });
 
     var out = [];
-    var plain = meta.plainText || '';
+    var plain = meta ? meta.plainText : '';
     for (var k = 0; k < rawPairs.length; k++) {
       var n = rawPairs[k].note;
       var nk = rawPairs[k].noteKey;
@@ -1618,6 +1613,7 @@
       out.push({
         id: n.id,
         noteKey: nk,
+        inCell: !!tableNotes && !!slotKey,
         note: n,
         color: color,
         anchorText: anchorText,
@@ -1633,7 +1629,7 @@
   function renderNoteCapsuleHtml(noteEntry, isStack, showQuotePrefix) {
     var color = normNoteColor(noteEntry.color);
     var text = String(noteEntry.text || '');
-    var isLong = isLongNoteText(text);
+    var isLong = isLongNoteText(text) || (noteEntry.inCell && text.length > 16);
     var isExpanded = isLong && expandedNotes.has(noteEntry.id);
     var cls = 'gj-nt' + (isLong && !isExpanded ? ' is-long' : '') + (isStack ? ' is-stack' : '');
     if (hotNoteId && hotNoteId === noteEntry.id) cls += ' is-hot';
@@ -1641,7 +1637,7 @@
     var prefix = (showQuotePrefix && noteEntry.anchorText)
       ? '<span class="gj-nt-tag">' + esc(noteEntry.anchorText) + '</span>'
       : '';
-    var html = '<span class="' + cls + '"' + attrs + '>' + prefix + esc(text) + '</span>';
+    var html = '<span class="' + cls + '"' + attrs + '>' + prefix + (noteEntry.inCell ? esc(text).replace(/\r?\n/g, '<br>') : esc(text)) + '</span>';
     if (isLong) {
       html += '<button type="button" class="gj-nt-more" data-c="' + esc(color) + '" data-gj-note-toggle="' + esc(noteEntry.id) + '" data-gj-ignore-offset="1">' + (isExpanded ? '收起 ▴' : '展开 ▾') + '</button>';
     }
@@ -1800,12 +1796,12 @@
     return '<span class="gj-blank-wrap' + flashCls + '" data-gj-blank-wrap="' + esc(id) + '">' + inner + '</span>';
   }
 
-  function renderSlotNormalHtml(slotKey, blockId) {
+  function renderSlotNormalHtml(slotKey, blockId, tableNotes) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
     var active = getSlotActiveBlanks(slotKey);
     var spans = buildSlotHighlightSpans(slotKey, blockId);
-    var slotNotes = collectSlotNoteEntries(blockId, slotKey);
+    var slotNotes = collectSlotNoteEntries(blockId, slotKey, tableNotes);
     var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
     var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
     var emittedSet = new Set();
@@ -1854,11 +1850,11 @@
     return html;
   }
 
-  function renderSlotEditHtml(slotKey) {
+  function renderSlotEditHtml(slotKey, tableNotes) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
     var active = getSlotActiveBlanks(slotKey);
-    var slotNotes = collectSlotNoteEntries(meta.blockId, slotKey);
+    var slotNotes = collectSlotNoteEntries(meta.blockId, slotKey, tableNotes);
     var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
     var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
     var emittedSet = new Set();
@@ -1957,15 +1953,21 @@
     }
 
     if (block.type === 'table') {
-      var cols = Array.isArray(block.columns) ? block.columns : [];
+      var tableNotes = groupTableNotes(blockId, parsed);
+      var fallback = collectSlotNoteEntries(blockId, '', tableNotes).map(function (note) {
+        return renderNoteCapsuleHtml(note, true, true);
+      }).join('');
+      var cols = parsed.headerKeys;
       var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
       var thead = cols.length > 0
-        ? '<thead><tr>' + cols.map(function (c) { return '<th>' + esc(c) + '</th>'; }).join('') + '</tr></thead>'
+        ? '<thead><tr>' + cols.map(function (key) {
+          return '<th scope="col" data-gj-slot="' + esc(key) + '">' + renderSlotNormalHtml(key, blockId, tableNotes) + '</th>';
+        }).join('') + '</tr></thead>'
         : '';
       var tbody = '<tbody>' + parsed.rows.map(function (row) {
         return '<tr data-row-id="' + esc(row.id || '') + '" data-gj-row="' + esc(row.id || '') + '">' +
           row.cellSlotKeys.map(function (cSlotKey) {
-            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey) : renderSlotNormalHtml(cSlotKey, blockId)) + '</td>';
+            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + (isEditMode ? renderSlotEditHtml(cSlotKey, tableNotes) : renderSlotNormalHtml(cSlotKey, blockId, tableNotes)) + '</td>';
           }).join('') +
         '</tr>';
       }).join('') + '</tbody>';
@@ -1973,7 +1975,7 @@
       return (
         '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           (block.caption ? '<div class="gj-table-caption">' + esc(block.caption) + '</div>' : '') +
-          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' +
+          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' + fallback +
         '</div>'
       );
     }
