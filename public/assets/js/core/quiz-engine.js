@@ -462,12 +462,12 @@
   var ZOOM_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
     '<circle cx="7" cy="7" r="4.5" /><path d="M10.4 10.4L14 14M5.2 7h3.6M7 5.2v3.6" /></svg>';
 
-  function imagesHtml(images, cls, figures) {
+  function imagesHtml(images, cls, figures, field = 'images') {
     var list = Array.isArray(images) ? images : [];
     var imgCls = cls || 'qz-img';
     var figCls = 'qz-fig qz-fig-img' + (imgCls.indexOf('qz-img-sm') >= 0 ? ' qz-fig-sm' : '');
     var out = '';
-    list.forEach(function (raw) {
+    list.forEach(function (raw, index) {
       var im = normalizeImage(raw);
       if (!im) return;
       var ar = im.w > 0 && im.h > 0 ? Math.round((im.w / im.h) * 10000) / 10000 : 0;
@@ -475,7 +475,7 @@
       var figure = '<figure class="' + figCls + '" data-qz-zoom data-qz-zoom-src="' + esc(im.src) + '" data-qz-zoom-alt="' + esc(im.alt) + '"' +
         ' tabindex="0" role="button" aria-label="' + esc(label) + '"' +
         (ar > 0 ? ' style="--qz-ar:' + ar + '"' : '') + '>' +
-        '<img class="' + esc(imgCls) + '" loading="lazy" decoding="async" src="' + esc(im.src) + '" alt="' + esc(im.alt) + '"' +
+        '<img class="' + esc(imgCls) + '" data-draw-image="img:' + esc(field) + ':' + index + '" loading="lazy" decoding="async" src="' + esc(im.src) + '" alt="' + esc(im.alt) + '"' +
         (im.w > 0 ? ' width="' + im.w + '"' : '') + (im.h > 0 ? ' height="' + im.h + '"' : '') + '>' +
         '<figcaption class="qz-fig-hint"><span class="qz-fig-hint-in">点击放大</span><span class="qz-fig-hint-out">点击任意处关闭</span></figcaption>' +
         '</figure>';
@@ -563,6 +563,57 @@
       '</div>';
   }
 
+  // 旧表格只有摘录与字符偏移。切换到原图后仍允许查看，不把旧偏移投射到图片上。
+  function tableHistoryHtml(ranges) {
+    const items = ranges.map((range, i) => {
+      const start = range?.s ?? range?.[0], end = range?.e ?? range?.[1];
+      const quote = normText(range?.q);
+      const position = Number.isInteger(start) && Number.isInteger(end) ? '（第 ' + (start + 1) + '–' + end + ' 字）' : '';
+      const label = quote.trim() ? esc(quote) + (end - start > quote.length ? '…' : '') : '未保存摘录' + position;
+      return '<li><span>' + label + '</span>' +
+        '<button type="button" data-qz-remove-tbl="' + i + '" aria-label="移除第 ' + (i + 1) + ' 条历史划线">移除</button></li>';
+    });
+    return '<summary>历史表格划线（' + ranges.length + '）</summary><ol>' + items.join('') + '</ol>' +
+      '<button type="button" data-qz-remove-tbl="all">清空本表划线</button><span role="status"></span>';
+  }
+
+  function removeTableHistory(button, env) {
+    const history = button.closest('.qz-table-history');
+    const mat = history?.closest('.qz-mat');
+    if (!mat || !env.cfg.save) return;
+    const id = mat.dataset.qzMat, state = stateOf(env.cfg);
+    const slot = state.hl?.[id], previous = slot?.tbl;
+    if (!Array.isArray(previous) || !previous.length) return;
+    const index = button.dataset.qzRemoveTbl;
+    if (index === 'all' && !global.confirm('确定清空本表的 ' + previous.length + ' 条历史划线？')) return;
+    const next = index === 'all' ? [] : previous.filter((_, i) => String(i) !== index);
+    if (next.length === previous.length) return;
+    if (next.length) slot.tbl = next;
+    else {
+      delete slot.tbl;
+      if (!Object.keys(slot).length) delete state.hl[id];
+    }
+    try {
+      const result = env.cfg.save();
+      if (result?.localError) throw Error('local storage');
+    } catch {
+      state.hl[id] = slot;
+      slot.tbl = previous;
+      history.querySelector('[role=status]').textContent = '未能保存，划线已保留。';
+      return;
+    }
+    // 错题本可能同时展示同一材料的多道题。只同步同一来源状态下的副本。
+    for (const view of button.ownerDocument.querySelectorAll('.qz-table-history')) {
+      if (view.closest('.qz-mat')?.dataset.qzMat !== id) continue;
+      const peer = findAncestorEnv(view);
+      if (!peer || stateOf(peer.cfg).hl !== state.hl) continue;
+      if (next.length) view.innerHTML = tableHistoryHtml(next);
+      else view.remove();
+    }
+    const focus = next.length ? history.querySelector('summary') : mat.querySelector('.qz-mat-toggle');
+    focus?.focus({ preventScroll: true });
+  }
+
   function materialHtml(m, opts, env) {
     if (!isObj(m)) return '';
     var o = opts || {};
@@ -578,6 +629,10 @@
     body += figures.length > 1
       ? '<div class="qz-figs-grid">' + figures.join('') + '</div>'
       : figures.join('');
+    if (!m.table && m.images?.length) {
+      const ranges = rangesOf(env, id, 'tbl');
+      if (ranges.length) body += '<details class="qz-table-history" data-qz-hl-skip>' + tableHistoryHtml(ranges) + '</details>';
+    }
     if (!body) return '';
     if (env) {
       env.slots[id + '|mat'] = function () { return rich(m.text, rangesOf(env, id, 'mat')); };
@@ -724,7 +779,7 @@
         if (!optText) cls += ' is-img-only';
         var zoomAlt = optImg.alt || ('选项 ' + letter);
         var mediaHtml = '<span class="qz-opt-media" data-qz-hl-skip>' +
-          '<img class="qz-opt-img" loading="lazy" decoding="async" src="' + esc(optImg.src) + '" alt="' + esc(optImg.alt) + '"' +
+          '<img class="qz-opt-img" data-draw-image="img:optionImages:' + i + '" loading="lazy" decoding="async" src="' + esc(optImg.src) + '" alt="' + esc(optImg.alt) + '"' +
           (optImg.w > 0 ? ' width="' + optImg.w + '"' : '') + (optImg.h > 0 ? ' height="' + optImg.h + '"' : '') + '>' +
           '<span class="qz-opt-zoom" role="button" tabindex="0" data-qz-opt-zoom data-qz-zoom-src="' + esc(optImg.src) + '" data-qz-zoom-alt="' + esc(zoomAlt) + '"' +
           ' aria-label="' + esc('放大查看选项 ' + letter + ' 配图') + '" title="放大查看">' + ZOOM_ICON_SVG + '</span>' +
@@ -772,7 +827,7 @@
       if (str(q.explain)) {
         exp = '<div class="qz-exp"><span class="qz-exp-label">解析</span>' +
           explanationSlot(q, env) +
-          imagesHtml(q.explainImages, 'qz-img qz-img-sm') + '</div>';
+          imagesHtml(q.explainImages, 'qz-img qz-img-sm', null, 'explainImages') + '</div>';
       }
     }
 
@@ -1001,6 +1056,7 @@
       if (!doc.body) return;
       var hasZoom = !!lightboxEl || !!container.querySelector('.qz-fig.is-zoomed');
       doc.body.classList.toggle('qz-zoom-open', hasZoom);
+      global.ZZShell?.draw?.remeasure?.();
     }
 
     function closeLightbox() {
@@ -1047,9 +1103,21 @@
             '<span class="qz-lightbox-tip">点击遮罩或按 Esc 关闭</span>' +
           '</div>' +
         '</div>';
+      const preview = lb.querySelector('.qz-lightbox-img');
+      const option = trigger?.hasAttribute('data-qz-opt-zoom');
+      function fitPreview() {
+        const w = preview.naturalWidth, h = preview.naturalHeight;
+        if (!w || !h) return;
+        // 低分辨率公式最多放大三倍，宽表保留更多横向阅读空间。
+        const target = option ? 420 : w < 420 ? 640 : 1120;
+        preview.style.setProperty('--qz-preview-w', Math.max(w, Math.min(target, 3 * w)) + 'px');
+        preview.style.setProperty('--qz-ar', w / h);
+      }
+      if (preview.complete) fitPreview();
+      else preview.addEventListener('load', fitPreview, { once: true });
       lb.addEventListener('click', function (ev) {
         var t = ev.target;
-        if (t === lb || (t && t.closest && t.closest('[data-qz-lb-close]')) || (t && t.classList && t.classList.contains('qz-lightbox-stage'))) {
+        if (t === lb || t === preview || t.closest?.('[data-qz-lb-close], .qz-lightbox-stage')) {
           ev.preventDefault();
           ev.stopPropagation();
           closeLightbox();
@@ -1087,6 +1155,11 @@
     }
 
     function onClick(e) {
+      const remove = e.target.closest?.('[data-qz-remove-tbl]');
+      if (remove && container.contains(remove)) {
+        removeTableHistory(remove, env);
+        return;
+      }
       var fig = e.target && e.target.closest ? e.target.closest('[data-qz-zoom]') : null;
       if (!fig || !container.contains(fig)) return;
       triggerFigZoom(fig);

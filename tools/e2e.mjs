@@ -446,9 +446,49 @@ async function preferences() {
   console.log('[PASS] Preferences require login, sanitize and deduplicate IDs, retain unknown IDs and limit size');
 }
 
+async function checkQuizPng(url, session, controlled = false) {
+  const file = fs.readFileSync(path.join(root, 'public', url));
+  assert(file.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), url);
+  const headers = { cookie: session };
+  let etag;
+  for (const method of ['GET', 'HEAD']) {
+    const result = await request(url, 200, method, headers);
+    assert.equal(result.headers['content-type'], 'image/png', url);
+    assert.equal(Number(result.headers['content-length']), file.length, url);
+    if (method === 'GET') {
+      assert(result.bytes.equals(file), url);
+      etag = result.headers.etag;
+      assert.ok(etag, url);
+    } else assert.equal(result.bytes.length, 0, url);
+    const cached = await request(url, 304, method, { ...headers, 'If-None-Match': etag });
+    assert.equal(cached.bytes.length, 0, url);
+    for (const response of [result, cached]) {
+      assert.equal(response.headers.etag, etag, url);
+      assert.equal(response.headers['cache-control'], controlled ? 'no-store' : 'no-cache', url);
+      if (controlled) assert.match(response.headers.vary, /\bCookie\b/i, url);
+    }
+  }
+  return etag;
+}
+
+async function publicQuizMedia(session) {
+  for (const [bank, count] of [['moni', 37], ['chongci', 9]]) {
+    const prefix = '/data/' + bank + '/media/';
+    const files = fs.readdirSync(path.join(root, 'public', prefix));
+    assert.equal(files.length, count, bank);
+    for (const file of files) await checkQuizPng(prefix + file, session);
+    for (const method of ['GET', 'HEAD']) {
+      await request(prefix + 'missing.png', 404, method, { cookie: session });
+    }
+  }
+}
+
 async function quizAccess(admin, member) {
   const regular = cookie;
   const endpoint = '/api/admin/users/' + member.id + '/grants';
+  const protectedMedia = '/data/xingce/media/li-img-002.png';
+  // Use the actual authorized tag to exercise denied conditional requests even with a warm cache.
+  const mediaTag = await checkQuizPng(protectedMedia, admin, true);
   const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'cuoti'];
   const grantedIds = ['zhengzhi', 'gongji', 'moni', 'chongci', 'xingce', 'cuoti'];
   async function check(allowed) {
@@ -473,12 +513,16 @@ async function quizAccess(admin, member) {
       assert.equal(headers['cache-control'], 'no-store');
       assert.match(headers.vary, /\bCookie\b/i);
     }
-    const media = await request('/data/xingce/media/li-img-002.png', allowed ? 200 : 404, 'GET', { cookie });
-    assert.equal(media.headers['cache-control'], 'no-store');
-    assert.match(media.headers.vary, /\bCookie\b/i);
-    if (allowed) {
-      assert.equal(media.headers['content-type'], 'image/png');
-      assert.ok(media.bytes.length > 0 && media.bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])));
+    if (allowed) return checkQuizPng(protectedMedia, cookie, true);
+    for (const method of ['GET', 'HEAD']) {
+      for (const extra of [{}, { 'If-None-Match': mediaTag }]) {
+        const { headers, bytes } = await request(protectedMedia, 404, method, { cookie, ...extra });
+        assert.equal(headers['cache-control'], 'no-store');
+        assert.match(headers.vary, /\bCookie\b/i);
+        assert.equal(headers.etag, undefined);
+        if (method === 'GET') assert.deepEqual(JSON.parse(bytes), { error: 'Not found' });
+        else assert.equal(bytes.length, 0);
+      }
     }
   }
   async function exercise(id, owner) {
@@ -494,6 +538,8 @@ async function quizAccess(admin, member) {
   }
   cookie = '';
   await check(false);
+  for (const session of ['', regular, admin]) await publicQuizMedia(session);
+  console.log('[PASS] 46 quiz PNGs for guests, members and admins, GET/HEAD, bytes, ETag, 304 and missing files');
   for (const id of ['moni', 'chongci']) await exercise(id);
   cookie = regular;
   await check(false);

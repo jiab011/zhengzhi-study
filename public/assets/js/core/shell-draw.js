@@ -10,6 +10,8 @@
   let drawMode = false, tool = 'pen', color = 'black', width = 'medium';
   let toggle, bar, session, lastKey, armed, clearTimer, frame, blockedClick;
   const option = '.qz-opt,.mcq-opt,.gj-mcq-opt';
+  // v1 uses the whole layer, v2 a named region with a pixel y. Only v3 is image-relative.
+  const imageAnchor = /^img:(?:(?:images|explainImages):(?:0|[1-9]\d{0,2})|optionImages:[0-7])$/;
   const slots = {
     stem: '.qz-q-stem,.mcq-stem,.gj-mcq-stem',
     exp: '.qz-exp,.mcq-exp,.gj-mcq-exp,.ct-feedback',
@@ -29,8 +31,10 @@
       var sid = (typeof stItem.id === 'string' && stItem.id.trim()) ? stItem.id.trim().slice(0, 80) : ('gj-d-' + di);
       if (seenIds.has(sid)) continue;
       const v2 = stItem.v === 2;
-      if (stItem.v != null && !v2 && stItem.v !== 1) continue;
+      const v3 = stItem.v === 3;
+      if (stItem.v != null && !v2 && !v3 && stItem.v !== 1) continue;
       if (v2 && !/^(R|stem|exp|mat|[A-H])$/.test(stItem.anchor || 'R')) continue;
+      if (v3 && (typeof stItem.anchor !== 'string' || !imageAnchor.test(stItem.anchor))) continue;
       var ptsClean = [];
       for (var pi = 0; pi < stItem.pts.length && ptsClean.length < 600; pi++) {
         var pt = stItem.pts[pi];
@@ -38,8 +42,9 @@
         var px = Number(pt[0]);
         var py = Number(pt[1]);
         if (!isFinite(px) || !isFinite(py)) continue;
-        if (v2) {
-          if (Math.abs(px) <= 1000 && Math.abs(py) <= 1e6) ptsClean.push([px, py]);
+        if (v2 || v3) {
+          // A line can extend beyond the image where it started. Do not crop its ends.
+          if (Math.abs(px) <= 1000 && Math.abs(py) <= (v3 ? 1000 : 1e6)) ptsClean.push([px, py]);
           continue;
         }
         px = Math.round(Math.max(0, Math.min(1, px)) * 10000) / 10000;
@@ -59,8 +64,8 @@
       seenIds.add(sid);
       var cleanStroke = { id: sid, color: colorStr, width: wNum, alpha: aNum, pts: ptsClean };
       if (typeof stItem.t === 'number' && isFinite(stItem.t) && stItem.t > 0) cleanStroke.t = stItem.t;
-      if (v2) {
-        cleanStroke.v = 2;
+      if (v2 || v3) {
+        cleanStroke.v = stItem.v;
         cleanStroke.anchor = stItem.anchor || 'R';
         if (typeof stItem.group === 'string' && stItem.group.length <= 80) cleanStroke.group = stItem.group;
       }
@@ -255,7 +260,28 @@
     return Math.min(d1, d2, d3, d4);
   }
 
+  // Centered object-fit:contain may leave space inside the element, notably for options.
+  function imageRect(img) {
+    if (!img?.naturalWidth || !img.naturalHeight) return null;
+    const r = img.getBoundingClientRect();
+    if (!r.width || !r.height) return null;
+    const css = getComputedStyle(img);
+    const left = parseFloat(css.borderLeftWidth) + parseFloat(css.paddingLeft);
+    const top = parseFloat(css.borderTopWidth) + parseFloat(css.paddingTop);
+    const w = r.width - left - parseFloat(css.borderRightWidth) - parseFloat(css.paddingRight);
+    const h = r.height - top - parseFloat(css.borderBottomWidth) - parseFloat(css.paddingBottom);
+    if (!(w > 0 && h > 0)) return null;
+    const scale = Math.min(w / img.naturalWidth, h / img.naturalHeight);
+    const width = css.objectFit === 'contain' ? img.naturalWidth * scale : w;
+    const height = css.objectFit === 'contain' ? img.naturalHeight * scale : h;
+    return { left: r.left + left + (w - width) / 2, top: r.top + top + (h - height) / 2, width, height };
+  }
+
   function anchorRect(layer, anchor) {
+    if (imageAnchor.test(anchor)) {
+      // The owning question/material (including the review key) is already encoded by layer.key.
+      return imageRect(layer.el.querySelector('img[data-draw-image="' + anchor + '"]'));
+    }
     if (!anchor || anchor === 'R') return layer.svg.getBoundingClientRect();
     const el = slots[anchor] ? layer.el.querySelector(slots[anchor])
       : [...layer.el.querySelectorAll(option)].find(o => optionKey(o) === anchor);
@@ -289,7 +315,7 @@
     const path = document.createElementNS(SVG_NS, 'path');
     path.setAttribute('class', 'shell-draw-path' + (st.alpha < .99 ? ' is-hl-stroke' : ''));
     path.dataset.strokeId = st.group || st.id;
-    path.setAttribute('d', curve(pts, st.v !== 2));
+    path.setAttribute('d', curve(pts, st.v !== 2 && st.v !== 3));
     path.setAttribute('stroke', st.color);
     path.setAttribute('stroke-width', st.width);
     path.setAttribute('stroke-opacity', st.alpha);
@@ -346,20 +372,26 @@
 
   function down(e) {
     blockedClick = null;
-    if (!drawMode || session || e.button !== 0 || (e.isTrusted && !e.isPrimary) || e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=true],.mcq-editor,.ta-note,.ta-pop')) return;
+    if (!drawMode || session || e.button !== 0 || (e.isTrusted && !e.isPrimary) || e.target.closest('input:not([type=checkbox]),textarea,select,[contenteditable=true],.mcq-editor,.ta-note,.ta-pop,.qz-table-history')) return;
     const el = e.target.closest('.shell-draw-host');
     const key = el?.querySelector(':scope > .shell-draw-layer')?.dataset.drawKey;
     const layer = layers.get(key);
     if (!layer || (layer.legacy && tool !== 'eraser')) return;
+    const img = e.target.closest('img[data-draw-image]');
+    const box = imageRect(img);
+    const onImage = box && imageAnchor.test(img.dataset.drawImage) &&
+      e.clientX >= box.left && e.clientX <= box.left + box.width &&
+      e.clientY >= box.top && e.clientY <= box.top + box.height;
     const opt = e.target.closest(option);
-    const anchor = (opt && optionKey(opt)) || Object.keys(slots).find(k => e.target.closest(slots[k])) || 'R';
-    const rect = anchorRect(layer, anchor);
+    const anchor = onImage ? img.dataset.drawImage
+      : (opt && optionKey(opt)) || Object.keys(slots).find(k => e.target.closest(slots[k])) || 'R';
+    const rect = onImage ? box : anchorRect(layer, anchor);
     if (!rect?.width) return;
     e.preventDefault();
     e.stopPropagation();
     disarm();
     const id = Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
-    const st = { v: 2, id, anchor, color: colors[color][1], width: widths[width], alpha: 1, t: Date.now(), pts: [] };
+    const st = { v: onImage ? 3 : 2, id, anchor, color: colors[color][1], width: widths[width], alpha: 1, t: Date.now(), pts: [] };
     session = {
       pointer: e.pointerId, layer, rect, st, distance: 0, target: clickable(e.target),
       eraser: tool === 'eraser', removed: new Map(), eraseLayers: [layer]
@@ -379,7 +411,8 @@
     if (s.eraser) return erase(s, prev, p);
     const pts = s.st.pts;
     const u = Math.round((p.x - s.rect.left) / s.rect.width * 1e7) / 1e7;
-    const pt = [u, round(p.y - s.rect.top)];
+    const y = p.y - s.rect.top;
+    const pt = [u, s.st.v === 3 ? Math.round(y / s.rect.height * 1e7) / 1e7 : round(y)];
     if (pts.length > 1 && delta < .08) pts[pts.length - 1] = pt;
     else pts.push(pt);
   }
@@ -608,7 +641,7 @@
     mount, registerHost, unregisterHost(id) { if (host.id === id) registerHost(defaultHost); },
     isOn: () => drawMode, setOn, toggle: () => setOn(!drawMode),
     setTool: t => select('tool', t), setColor: c => select('color', c), setWidth: w => select('width', w),
-    undo: undoDrawAction, clearPage, sanitizeStrokes, refresh,
+    undo: undoDrawAction, clearPage, sanitizeStrokes, refresh, remeasure,
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => mount());
   else mount();

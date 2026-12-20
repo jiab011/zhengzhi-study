@@ -3,6 +3,8 @@ import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { crc32, inflateSync } from 'node:zlib';
 import '../public/assets/js/core/quiz-cats.js';
 const seen = new Set(),
   svgs = [],
@@ -13,6 +15,102 @@ function text(f) {
   return new TextDecoder('utf8', { fatal: true }).decode(bytes);
 }
 const read = (f) => JSON.parse(text(f));
+
+// Mixed-version drawing records must survive the same renderer and sanitizer used by the app.
+function checkMediaAnnotations() {
+  const window = {}, document = { readyState: 'loading', addEventListener() {} };
+  for (const name of ['quiz-highlight', 'quiz-engine', 'shell-draw']) {
+    vm.runInNewContext(text('public/assets/js/core/' + name + '.js'), { window, document });
+  }
+  const { materialHtml, questionHtml } = window.ZZQuizEngine;
+  const image = { src: '/data/moni/media/bs06-m01-02.png', alt: '图二' };
+  const mat = { id: 'm', images: [image, image] };
+  const state = { hl: { m: { tbl: [{ s: 0, e: 3, q: '<b>' }, [5, 9]] } } };
+  const env = { cfg: { getState: () => state }, slots: {} };
+  const html = materialHtml(mat, {}, env);
+  assert.match(html, /历史表格划线（2）/);
+  assert.match(html, /&lt;b&gt;/);
+  assert.match(html, /第 6–9 字/);
+  assert.doesNotMatch(materialHtml({ ...mat, id: 'other' }, {}, env), /qz-table-history/);
+  assert.doesNotMatch(materialHtml({ ...mat, table: { rows: [['123']] } }, {}, env), /qz-table-history/);
+  const question = questionHtml({
+    id: 'q', options: ['A', 'B'], optionImages: [null, image], answer: 'A', explain: '解析', explainImages: [image],
+  }, { revealed: true }, env);
+  const anchors = [...(html + question).matchAll(/data-draw-image="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(anchors, ['img:images:0', 'img:images:1', 'img:optionImages:1', 'img:explainImages:0']);
+  const records = [
+    { id: 'legacy', pts: [[0.25, 0.5]] },
+    ...['R', 'mat', 'stem', 'exp', ...'ABCDEFGH'].map(anchor => ({ v: 2, id: anchor, anchor, pts: [[0.2, 43]] })),
+    ...anchors.map(anchor => ({ v: 3, id: anchor, anchor, pts: [[0.2153155, 0.3995581], [1.01, -0.1]] })),
+  ];
+  const clean = window.ZZShell.draw.sanitizeStrokes([...records, { v: 3, anchor: 'mat', pts: [[0, 0]] }]);
+  const coords = ({ id, v, anchor, pts }) => ({ id, v, anchor, pts });
+  assert.deepEqual(structuredClone(clean).map(coords), records.map(coords));
+}
+checkMediaAnnotations();
+
+// Keep the source order of paired figures and A–D formulas independent of the data under test.
+const mediaOwners = {
+  moni: {
+    single: [
+      'BS01.M01', 'BS02.M01', 'BS03.M01', 'BS04.M01', 'moni.BS04.48', 'BS07.M01', 'BS08.M01',
+      'BS08.M02', 'JS02.M01', 'JS03.M01', 'JS04.M01', 'JS04.M02', 'JS05.M01', 'OC06.M1', 'OC09.M1',
+    ],
+    paired: ['BS06.M01', 'BS09.M01', 'JS01.M01'],
+    formulas: ['moni.BS05.48', 'moni.BS08.48', 'moni.BS09.48', 'moni.OC07.39'],
+  },
+  chongci: {
+    single: ['cc-p02-m1', 'cc-p03-m1', 'cc-p04-q48', 'cc-p04-m1', 'cc-p04-m2', 'cc-p05-m1', 'cc-p05-m2'],
+    paired: ['cc-p01-m2'],
+    formulas: [],
+  },
+};
+
+// Validate the actual PNG stream, including CRCs, compressed pixels and Adam7 scanline lengths.
+function checkPng(bytes, src) {
+  assert(bytes.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex')), src);
+  assert.equal(bytes.readUInt32BE(8), 13, src);
+  assert.equal(bytes.toString('latin1', 12, 16), 'IHDR', src);
+  const w = bytes.readUInt32BE(16), h = bytes.readUInt32BE(20);
+  const depth = bytes[24], color = bytes[25], interlaced = bytes[28];
+  const channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color];
+  assert(w && h && channels && !bytes[26] && !bytes[27] && interlaced <= 1, src);
+  assert(([0, 3].includes(color) ? [1, 2, 4, 8, 16] : [8, 16]).includes(depth), src);
+  const data = [];
+  let end = false, palette = false, previous = '';
+  for (let offset = 8; offset < bytes.length;) {
+    const size = bytes.readUInt32BE(offset), next = offset + 12 + size;
+    assert(next <= bytes.length && !end, src);
+    const type = bytes.toString('latin1', offset + 4, offset + 8);
+    assert.equal(crc32(bytes.subarray(offset + 4, next - 4)), bytes.readUInt32BE(next - 4), src + ' ' + type);
+    if (type === 'IDAT') {
+      assert(!data.length || previous === 'IDAT', src);
+      data.push(bytes.subarray(offset + 8, next - 4));
+    } else if (type === 'IEND') {
+      assert(size === 0 && next === bytes.length, src);
+      end = true;
+    } else if (type === 'PLTE') {
+      assert(!palette && !data.length && size > 0 && size <= 768 && size % 3 === 0, src);
+      palette = true;
+    } else assert(offset === 8 || /^[a-z]/.test(type), src + ' ' + type);
+    previous = type;
+    offset = next;
+  }
+  assert(end && data.length && (color !== 3 || (palette && depth <= 8)), src);
+  const pixels = inflateSync(Buffer.concat(data), { maxOutputLength: 128 * 1024 * 1024 });
+  const passes = interlaced
+    ? [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]]
+    : [[0, 0, 1, 1]];
+  let pos = 0;
+  for (const [x, y, dx, dy] of passes) {
+    if (x >= w) continue;
+    const stride = 1 + Math.ceil(Math.ceil((w - x) / dx) * channels * depth / 8);
+    for (let row = y; row < h; row += dy, pos += stride) assert(pixels[pos] <= 4, src + ' row filter');
+  }
+  assert.equal(pos, pixels.length, src + ' pixel data');
+  return { w, h };
+}
+
 for (const f of fs.globSync('public/modules/*/module.json')) {
   const m = read(f);
   assert.equal(m.visibility ?? 'public', m.id === 'xingce' ? 'authorized' : 'public');
@@ -41,32 +139,51 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
   const stats = window.ZZModuleProgress[id]();
   const rows = [],
     materialIds = new Set();
-  let tables = 0,
-    svg = 0,
-    images = 0;
+  const svgIds = [], tableIds = [];
+  let images = 0;
   const mediaPrefix = '/data/' + id + '/media/';
   const mediaRoot = path.resolve('public/data', id, 'media');
-  const referencedMedia = new Set();
+  const referencedMedia = new Map(), hashes = new Map();
+  const planned = new Map();
+  if (mediaOwners[id]) {
+    for (const [group, owners] of Object.entries(mediaOwners[id])) {
+      const options = group === 'formulas';
+      const slots = options ? ['opt-a', 'opt-b', 'opt-c', 'opt-d'] : group === 'paired' ? ['01', '02'] : ['01'];
+      for (const owner of owners) {
+        const name = owner.replace(/^moni\./, '').toLowerCase().replaceAll('.', '-');
+        const field = options ? 'optionImages' : 'images';
+        slots.forEach((slot, i) => planned.set(owner + '.' + field + '[' + i + ']', mediaPrefix + name + '-' + slot + '.png'));
+      }
+    }
+  }
   function checkImage(im, ctx) {
     assert(im && typeof im === 'object' && !Array.isArray(im), ctx);
     assert(typeof im.src === 'string' && im.src.startsWith(mediaPrefix), ctx + ': ' + im?.src);
-    assert(!im.src.includes('..') && !im.src.includes('\\') && !/[?#\x00-\x1f]/.test(im.src), ctx + ': ' + im.src);
     const rel = im.src.slice(mediaPrefix.length);
-    assert(rel.length > 0 && rel.split('/').every((s) => s && !s.startsWith('.') && !/[. ]$/.test(s)), ctx + ': ' + im.src);
-    assert(/\.(?:png|jpe?g|webp)$/i.test(im.src), ctx + ': ' + im.src);
-    if (im.alt !== undefined) assert(typeof im.alt === 'string', ctx + '.alt');
-    if (im.w !== undefined) assert(typeof im.w === 'number' && Number.isFinite(im.w) && im.w > 0, ctx + '.w');
-    if (im.h !== undefined) assert(typeof im.h === 'number' && Number.isFinite(im.h) && im.h > 0, ctx + '.h');
-    const diskPath = path.resolve('public', ...im.src.slice(1).split('/'));
-    assert(diskPath.startsWith(mediaRoot + path.sep), ctx + ' path escape: ' + im.src);
-    assert(fs.existsSync(diskPath), ctx + ' missing file: ' + diskPath);
-    const st = fs.statSync(diskPath);
-    assert(st.isFile() && st.size > 0, ctx + ' empty file: ' + diskPath);
-    referencedMedia.add(im.src);
+    assert(/^(?:[\w-]+\/)*[\w-]+\.png$/.test(rel), ctx + ': ' + im.src);
+    assert(typeof im.alt === 'string' && im.alt.trim(), ctx + '.alt');
+    assert(Number.isInteger(im.w) && im.w > 0, ctx + '.w');
+    assert(Number.isInteger(im.h) && im.h > 0, ctx + '.h');
+    if (mediaOwners[id]) {
+      assert.equal(im.src, planned.get(ctx), ctx);
+      planned.delete(ctx);
+    }
+    if (!referencedMedia.has(im.src)) {
+      const file = path.join(mediaRoot, rel);
+      assert(fs.existsSync(file) && fs.lstatSync(file).isFile(), ctx + ' missing file: ' + file);
+      const bytes = fs.readFileSync(file);
+      const hash = createHash('sha256').update(bytes).digest('hex');
+      assert(!hashes.has(hash), im.src + ' duplicates ' + hashes.get(hash));
+      hashes.set(hash, im.src);
+      referencedMedia.set(im.src, checkPng(bytes, im.src));
+    }
+    assert.deepEqual({ w: im.w, h: im.h }, referencedMedia.get(im.src), ctx + ' IHDR');
     images++;
   }
   function check({ questions, materials = [] }) {
     const local = new Set();
+    const mathIds = new Set(questions.filter((q) => ['shuliang', 'ziliao'].includes(q.cat))
+      .flatMap((q) => [q.id, q.materialId]));
     for (const mat of materials) {
       assert(mat.id && !materialIds.has(mat.id), mat.id);
       materialIds.add(mat.id);
@@ -77,16 +194,15 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
         start >= 0 && questions.slice(start, start + group.length).every((q) => q.materialId === mat.id),
         mat.id,
       );
-      if (mat.table) {
-        tables++;
-        assert(mat.table.headers.length && mat.table.rows.length, mat.id);
-      }
       if (mat.images !== undefined) {
-        assert(Array.isArray(mat.images), mat.id + '.images');
+        assert(Array.isArray(mat.images) && mat.images.length, mat.id + '.images');
+        if (mediaOwners[id]) assert.equal(mat.type, mat.text?.trim() ? 'mixed' : 'image', mat.id);
         mat.images.forEach((im, idx) => checkImage(im, mat.id + '.images[' + idx + ']'));
       }
     }
     for (const obj of [...materials, ...questions]) {
+      if ('table' in obj || 'tables' in obj) tableIds.push(obj.id);
+      if (mathIds.has(obj.id)) assert(!('svg' in obj), obj.id + ' legacy svg');
       if (obj.svg) {
         assert(/^<svg\b[^>]*>[\s\S]*<\/svg>$/.test(obj.svg.trim()), obj.id);
         assert(
@@ -95,7 +211,7 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
           ),
           obj.id,
         );
-        svg++;
+        svgIds.push(obj.id);
         svgs.push(obj.svg);
       }
     }
@@ -113,6 +229,10 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
       }
       if (q.optionImages != null) {
         assert(Array.isArray(q.optionImages) && q.optionImages.length === 4, q.id + '.optionImages');
+        if (mediaOwners[id]) {
+          assert(q.options.every((o) => o.trim()), q.id + ' missing formula text');
+          q.optionImages.forEach((im, i) => assert.equal(im?.alt, '选项' + 'ABCD'[i] + '公式图，' + q.options[i], q.id));
+        }
         let optImgCount = 0;
         q.optionImages.forEach((im, idx) => {
           if (im !== null) {
@@ -213,18 +333,20 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
   if (id !== 'xingce') assert.equal(mod.totals.papers, id === 'moni' ? 34 : 6);
   for (const s of mod.stats) assert.equal(s.total, mod.totals[s.key]);
   for (const f of fs.globSync('**/*.json', { cwd: dir })) assert(files.has(f.replaceAll('\\', '/')), f);
-  if (fs.existsSync(mediaRoot)) {
-    for (const f of fs.globSync('**/*', { cwd: mediaRoot })) {
-      const full = path.join(mediaRoot, f);
-      if (!fs.statSync(full).isFile()) continue;
-      const url = mediaPrefix + f.replaceAll('\\', '/');
-      assert(referencedMedia.has(url), 'unreferenced media file: ' + url);
-    }
+  assert.deepEqual([...planned.keys()], [], id + ' missing media slots');
+  assert.deepEqual(tableIds, [], id + ' legacy tables');
+  assert.deepEqual(svgIds.sort(), id === 'moni' ? ['QM08.M01', 'QM09.M01', 'moni.BS04.45'] : [], id);
+  assert.deepEqual([images, referencedMedia.size], { moni: [37, 37], chongci: [9, 9], xingce: [199, 157] }[id], id);
+  for (const file of fs.readdirSync(mediaRoot, { recursive: true, withFileTypes: true })) {
+    if (file.isDirectory()) continue;
+    const rel = path.relative(mediaRoot, path.join(file.parentPath, file.name));
+    const url = mediaPrefix + rel.replaceAll('\\', '/');
+    assert(file.isFile() && referencedMedia.has(url), 'unreferenced media file: ' + url);
   }
   console.log(id, {
     questions: rows.length,
-    tables,
-    svg,
+    tables: tableIds.length,
+    svg: svgIds.length,
     images,
     uniqueMedia: referencedMedia.size,
     needsVerify: rows.filter((q) => q.needsVerify).length,

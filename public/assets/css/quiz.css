@@ -610,6 +610,46 @@ mark.qz-hl:hover { background: var(--qz-hl-hover); }
   color: var(--ink-subtle);
   text-align: right;
 }
+.qz-table-history {
+  margin-top: 8px;
+  color: var(--ink-muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.qz-table-history summary {
+  width: fit-content;
+  padding: 3px 0;
+  cursor: pointer;
+}
+.qz-table-history ol {
+  margin: 4px 0;
+  padding: 0;
+  list-style: none;
+  border-block: 1px solid var(--border);
+}
+.qz-table-history li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+.qz-table-history li span {
+  color: var(--ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.qz-table-history button {
+  flex: none;
+  padding: 4px 6px;
+  background: transparent;
+  color: var(--crimson);
+  border: 0;
+  font: inherit;
+  cursor: pointer;
+}
+.qz-table-history :is(summary, button):hover { text-decoration: underline; }
+.qz-table-history :focus-visible { outline: 2px solid var(--crimson); outline-offset: 2px; }
 
 /* ===== SVG / Image Figure（图表与高清原图：暖米纸卡片外框，点击放大） ===== */
 .qz-fig {
@@ -763,20 +803,23 @@ body.qz-zoom-open { overflow: hidden; }
   .qz-lightbox-stage { max-height: 92dvh; }
 }
 .qz-lightbox-img {
+  --qz-preview-h: min(84vh, 100vh - 76px);
   display: block;
+  box-sizing: content-box;
+  flex: none;
   max-width: 94vw;
-  max-height: 84vh;
-  width: auto;
+  max-height: var(--qz-preview-h);
+  width: min(var(--qz-preview-w), 94vw, var(--qz-preview-h) * var(--qz-ar));
   height: auto;
   object-fit: contain;
   border-radius: 8px;
   border: 1px solid var(--border);
   background: #FFFFFF;
   box-shadow: 0 12px 36px rgba(32, 24, 16, 0.14);
-  cursor: default;
+  cursor: zoom-out;
 }
 @supports (height: 100dvh) {
-  .qz-lightbox-img { max-height: 84dvh; }
+  .qz-lightbox-img { --qz-preview-h: min(84dvh, 100dvh - 76px); }
 }
 .qz-lightbox-close {
   position: fixed;
