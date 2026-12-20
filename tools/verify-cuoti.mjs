@@ -141,6 +141,67 @@ assert.equal(log.some(s => s.includes('xingce')), false);
 assert(!revoked.rows.some(r => r.bank === 'xingce'));
 revoked.destroy();
 
+// Edits belong to the source, even for the composite IDs used by the review UI.
+{
+  const S = browser.ZZQuizState;
+  const id = 'gj-q-bs-006';
+  state.gongji = {
+    mcqs: { [id]: { picked: 'ACD', ok: false } },
+    mcqEdits: { [id]: { answer: 'AD', explanation: '**私享**\n原样', updatedAt: 42 } }
+  };
+  state.moni = { ans: { 'moni.BS01.25': { c: 'B', n: 2, t: 4, ok: 0 } }, wrong: { 'moni.BS01.25': bad } };
+  const review = await agg.open(publicIds, { id: 1 });
+  const row = review.rows.find(r => r.qid === id);
+  assert.equal(row.q.answer, 'AD');
+  assert.equal(row.q.explain, '**私享**\n原样');
+  assert.equal(row.original.answer, 'AC');
+  const edit = review.practice(row);
+  const count = review.summary().total;
+  state.gongji.notes = { latest: true };
+  await edit.saveEdit({ answer: 'daca', explanation: '修订\x00\n**重点**' });
+  assert.deepEqual(state.gongji.notes, { latest: true });
+  assert.equal(state.gongji.mcqEdits[id].answer, 'ACD');
+  assert.equal(row.q.explain, '修订\n**重点**');
+  assert.equal(state.gongji.mcqs[id].ok, true);
+  assert.equal(review.summary().total, count - 1);
+  assert(!state.cuoti.mcqEdits?.[row.key]);
+  await edit.saveEdit(null);
+  assert.equal(row.q.answer, 'AC');
+  assert.equal(state.gongji.mcqs[id].ok, false);
+  assert(!state.gongji.mcqEdits[id]);
+  assert.equal(review.summary().total, count);
+  const native = review.rows.find(r => r.src === 'moni');
+  const cfg = review.practice(native);
+  await cfg.saveEdit({ answer: 'B', explanation: '修订解析' });
+  assert.equal(state.moni.ans[native.qid].n, 2);
+  assert.equal(state.moni.ans[native.qid].ok, 1);
+  assert(state.moni.wrong[native.qid].cleared);
+  assert.equal(state.moni.mcqEdits[native.qid].explanation, '修订解析');
+  await cfg.saveEdit(null);
+  assert(!state.moni.wrong[native.qid].cleared);
+  assert.equal(state.moni.ans[native.qid].ok, 0);
+  assert.equal(S.cleanEdit({ answer: 'AX' }, row.original), null);
+  assert.equal(S.cleanEdit({ answer: 'AB' }, native.original), null);
+  assert.equal(S.cleanEdit({ explanation: '字'.repeat(5000) }).explanation.length, 4000);
+  const booklet = { mcqs: { [id]: { picked: 'AC', ok: false, fixed: true, fixedAt: 1 } } };
+  S.commitEdit(booklet, row.original, { explanation: '只改解析' });
+  assert.equal(booklet.mcqs[id].fixedAt, 1);
+  S.commitEdit(booklet, row.original, { answer: 'B' });
+  assert(!booklet.mcqs[id].fixed && !booklet.mcqs[id].fixedAt);
+  S.commitEdit(booklet, row.original, { answer: 'AC', explanation: row.original.explain });
+  assert(booklet.mcqs[id].ok && !booklet.mcqEdits[id]);
+  const full = S.emptyState();
+  full.ui.big = 'a'.repeat(S.SOFT_LIMIT);
+  assert.throws(() => S.commitEdit(full, native.original, { explanation: '不可丢失已有作答' }), /容量/);
+  assert(!full.mcqEdits[native.qid]);
+  const { merged, changed } = S.mergeStates(state.moni, { mcqEdits: {
+    [native.qid]: { answer: 'B', updatedAt: 55 }
+  } }, 'guest');
+  assert(changed && merged.ans[native.qid].ok && merged.wrong[native.qid].cleared);
+  review.destroy();
+  console.log('OK: source edits, regrading, guest merge, counts and restore without extra attempts');
+}
+
 for (const [src, value] of Object.entries(fixture())) cache.set(guestKey(src), JSON.stringify(value));
 const guest = await agg.open(publicIds, null);
 for (const row of guest.rows.filter(r => !r.ids)) {
@@ -204,7 +265,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
     run('assets/js/core/shell-timer.js');
     run('assets/js/core/shell-draw.js');
   }
-  for (const name of ['quiz-cats', 'quiz-state', 'quiz-highlight', 'quiz-data', 'quiz-engine']) run('assets/js/core/' + name + '.js');
+  for (const name of ['quiz-cats', 'quiz-state', 'mcq-editor', 'quiz-highlight', 'quiz-data', 'quiz-engine']) run('assets/js/core/' + name + '.js');
   run('modules/cuoti/wrong-agg.js');
   if (isHub) {
     w.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
@@ -234,6 +295,13 @@ if (JSDOM) {
       assert(doc.querySelector('.qz-mat'));
       assert(doc.querySelector('.qz-q-stem').textContent.includes('①') || doc.querySelector('#content').textContent.includes('①'));
       doc.querySelector('[data-value="gongji"]').click();
+      doc.querySelector('#content [data-mcq-edit]').click();
+      const panel = doc.querySelector('.mcq-editor');
+      assert.equal(panel.querySelector('output').textContent, '当前 BD');
+      panel.querySelector('input[value="A"]').click();
+      assert.equal(panel.querySelector('output').textContent, '当前 ABD');
+      panel.querySelector('[data-cancel]').click();
+      assert(!doc.querySelector('.mcq-editor'));
       for (const k of ['D', 'B']) doc.querySelector(`#content input[value="${k}"]`).click();
       doc.querySelector('#content .qz-btn-primary').click();
       assert.match(doc.querySelector('.ct-feedback').textContent, /回答正确/);

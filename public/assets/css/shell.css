@@ -747,3 +747,35 @@ body.shell-drawing :is(.gj-subbar, .qz-subbar, .sidebar) {
   .topbar:has(.topbar-tools) .topbar-back { font-size: 0; }
   .topbar:has(.topbar-tools) .topbar-back::before { content: "←"; font-size: 14px; }
 }
+
+/* 选择题的个人答案与解析 */
+.mcq-foot, .gj-mcq-foot, .mcq-foot-right, .gj-mcq-foot-right, .qz-q-foot { flex-wrap: wrap; }
+.gj-mcq-exp .gj-mcq-markable { white-space: pre-wrap; }
+.mcq-edit-actions, .mcq-editor > div {
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+}
+.mcq-edit-actions small { font-size: 12px; color: #946023; }
+.mcq-editor {
+  margin: 12px 0; padding: 14px; border: 1px solid #e6d2af; border-radius: 14px;
+  background: #fff9ed; color: #694534; font: 14px/1.65 system-ui, sans-serif;
+}
+.mcq-editor > div + div { margin: 9px 0; }
+.mcq-editor > div > span, .mcq-editor output { font-size: 12px; color: #876746; }
+.mcq-editor textarea {
+  box-sizing: border-box; width: 100%; padding: 9px 12px; font: inherit; color: #422f26;
+  background: #fffef9; border: 1px solid #decba9; border-radius: 9px; resize: vertical; margin-bottom: 8px;
+}
+.mcq-editor button, .mcq-edit-actions button, .mcq-editor label span {
+  color: #88542c; border: 1px solid #e5cfaa; border-radius: 16px; padding: 4px 10px;
+  background: #fffaf0; font: 500 13px/1.5 system-ui, sans-serif; cursor: pointer;
+}
+.mcq-editor label { position: relative; }
+.mcq-editor label span { display: block; min-width: 20px; text-align: center; }
+.mcq-editor input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.mcq-editor input:focus-visible + span { outline: 2px solid #a87837; }
+.mcq-editor input:checked + span, .mcq-editor button[type=submit], .mcq-edit-actions button:hover {
+  color: white; background: #a14534; border-color: #a14534;
+}
+.mcq-editor button:disabled { opacity: .48; cursor: default; }
+.mcq-editor button[data-restore-all] { margin-left: auto; }
+.mcq-editor [role=alert] { color: #a14534; }

@@ -385,8 +385,51 @@ function isRegistrationExemptFromAdmin(lower, adminRow) {
   return false;
 }
 
+// 题库中的单选均为 A–D，公基多选按题目实际选项校验。只在首次修订公基时加载。
+let gongjiChoices;
+function gongjiChoice(id) {
+  if (!gongjiChoices) {
+    const dir = path.join(PUBLIC_ROOT, 'data/gongji');
+    const { sections } = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8'));
+    gongjiChoices = new Map();
+    for (const section of sections) {
+      const { mcqs } = JSON.parse(fs.readFileSync(path.join(dir, section.file), 'utf8'));
+      for (const q of mcqs) gongjiChoices.set(q.id, { multi: q.qType === '多选', keys: q.options.map(o => o.key) });
+    }
+  }
+  return gongjiChoices.get(id);
+}
+
+// 混合卷可引用受控题目。撤权后隐藏其修订，保存普通题时也不得覆盖这些修订。
+const restrictedEdit = id => /^(?:xc-|xingce)/i.test(id);
+
+function cleanMcqEdits(raw, moduleId) {
+  const clean = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
+  for (const [id, item] of Object.entries(raw)) {
+    if (!/^[a-zA-Z0-9_.:-]{1,128}$/.test(id) || id in Object.prototype || !item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const entry = {};
+    if (typeof item.answer === 'string') {
+      const value = item.answer.toUpperCase().replace(/[\s,，、]/g, '');
+      const spec = moduleId === 'gongji' ? gongjiChoice(id) : { keys: 'ABCD' };
+      const letters = [...new Set(value)].sort();
+      if (spec && letters.length && (spec.multi || value.length === 1) && letters.every(k => spec.keys.includes(k))) {
+        entry.answer = letters.join('');
+      }
+    }
+    if (typeof item.explanation === 'string') {
+      const text = item.explanation.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '').slice(0, 4000);
+      if (text.trim()) entry.explanation = text;
+    }
+    if (!entry.answer && !entry.explanation) continue;
+    if (Number.isSafeInteger(item.updatedAt) && item.updatedAt > 0) entry.updatedAt = item.updatedAt;
+    clean[id] = entry;
+  }
+  return clean;
+}
+
 function emptyStudyState() {
-  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
+  return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {}, mcqEdits: {} };
 }
 
 function cleanStudyState(st) {
@@ -394,6 +437,7 @@ function cleanStudyState(st) {
   for (const key of Object.keys(clean)) {
     if (st[key] && typeof st[key] === 'object') clean[key] = st[key];
   }
+  clean.mcqEdits = cleanMcqEdits(st.mcqEdits, 'zhengzhi');
   return clean;
 }
 
@@ -783,7 +827,14 @@ const server = http.createServer(async (req, res) => {
       const user = getAuthUser(req);
       if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
       if (!user) return sendJson(res, 401, { error: '请先登录' });
-      if (req.method === 'GET') return sendJson(res, 200, loadUserStudyState(user.id, id));
+      if (req.method === 'GET') {
+        const data = loadUserStudyState(user.id, id);
+        if (id === 'moni' && !canAccessModule(user, 'xingce')) {
+          const edits = data.state?.mcqEdits;
+          for (const key of Object.keys(edits || {})) if (restrictedEdit(key)) delete edits[key];
+        }
+        return sendJson(res, 200, data);
+      }
 
       const body = await readJsonBody(req, MAX_STATE_BYTES);
       if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
@@ -791,6 +842,14 @@ const server = http.createServer(async (req, res) => {
       const st = wrapped ? body.state : body;
       if (!legacy && (!st || typeof st !== 'object')) return sendJson(res, 400, { error: '请求格式错误' });
       const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
+      if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
+      if (id === 'moni' && !canAccessModule(user, 'xingce')) {
+        for (const key of Object.keys(clean.mcqEdits || {})) if (restrictedEdit(key)) delete clean.mcqEdits[key];
+        const prior = loadUserStudyState(user.id, id).state?.mcqEdits;
+        for (const [key, value] of Object.entries(prior || {})) {
+          if (restrictedEdit(key)) (clean.mcqEdits ??= {})[key] = value;
+        }
+      }
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
         return sendJson(res, 413, { error: '学习数据超出容量限制' });

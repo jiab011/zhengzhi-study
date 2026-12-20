@@ -13,8 +13,8 @@
   var MODULE_ID = 'gongji';
   var GUEST_KEY = 'gongji_study_guest';
   var NOTE_COLOR_KEY = 'gongji_note_color';
-  var DEFAULT_NOTE_COLOR = 'clay';
-  var VALID_NOTE_COLORS = { clay: true, ink: true, moss: true, wis: true };
+  var DEFAULT_NOTE_COLOR = 'amber';
+  var VALID_NOTE_COLORS = { amber: true, clay: true, ink: true, moss: true, wis: true };
   var BLANK_OVERRIDES_CACHE_KEY = 'gongji_blank_overrides_cache';
   var overridesReady = false;
   var BLANK_BASE_KEY = 'gongji_blank_overrides_base';
@@ -586,6 +586,7 @@
       blanks: {},
       pk: {},
       mcqs: {},
+      mcqEdits: {},
       hl: {},
       notes: {},
       mcqMarks: {},
@@ -758,6 +759,7 @@
       v: 1,
       blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
       pk: raw.pk && typeof raw.pk === 'object' && !Array.isArray(raw.pk) ? Object.assign({}, raw.pk) : {},
+      mcqEdits: ZZQuizState.cleanEdits(raw.mcqEdits),
       mcqs: raw.mcqs && typeof raw.mcqs === 'object' && !Array.isArray(raw.mcqs) ? Object.assign({}, raw.mcqs) : {},
       hl: hlClean,
       notes: notesClean,
@@ -790,6 +792,7 @@
     return (
       Object.keys(st.blanks || {}).length > 0 ||
       Object.keys(st.pk || {}).length > 0 ||
+      Object.keys(st.mcqEdits || {}).length > 0 ||
       Object.keys(st.mcqs || {}).length > 0 ||
       Object.keys(st.hl || {}).length > 0 ||
       Object.keys(st.notes || {}).length > 0 ||
@@ -813,11 +816,13 @@
       Object.keys(gMap).forEach(function (k) {
         if (!Object.prototype.hasOwnProperty.call(uMap, k)) {
           uMap[k] = gMap[k];
+          if (bucket === 'mcqs' && merged.mcqEdits[k]?.answer) ZZQuizState.regrade(merged, k, merged.mcqEdits[k].answer);
           changed = true;
         }
       });
     });
 
+    if (ZZQuizState.mergeEdits(merged, guestSt.mcqEdits)) changed = true;
     Object.keys(guestSt.hl).forEach(function (sk) {
       var gList = guestSt.hl[sk];
       if (!Array.isArray(gList) || gList.length === 0) return;
@@ -2927,7 +2932,7 @@
       var s = Math.max(0, Math.min(textLen, mk.start));
       var e = Math.max(0, Math.min(textLen, mk.end));
       if (e <= s || s < pos) continue;
-      out.push({ start: s, end: e, kind: mk.kind, note: mk.note || '' });
+      out.push({ index: i, start: s, end: e, kind: mk.kind, note: mk.note || '' });
       pos = e;
     }
     return out;
@@ -2996,7 +3001,7 @@
       var mk = rendered[i];
       if (mk.start > pos) out += renderExpSliceWithBold(str, boldRanges, pos, mk.start);
       var sliceHtml = renderExpSliceWithBold(str, boldRanges, mk.start, mk.end);
-      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + i + '" title="点击移除该个人标记"';
+      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + mk.index + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
       if (mk.kind === 'hl') {
         out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + sliceHtml + '</span>';
       } else if (mk.kind === 'note') {
@@ -3022,7 +3027,7 @@
       var mk = rendered[i];
       if (mk.start > pos) out += esc(str.slice(pos, mk.start));
       var slice = esc(str.slice(mk.start, mk.end));
-      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + i + '" title="点击移除该个人标记"';
+      var rmAttr = ' data-gj-rm-mcq-mark="' + esc(markKey) + '|' + mk.index + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
       if (mk.kind === 'hl') {
         out += '<span class="gj-u-mark-hl"' + rmAttr + '>' + slice + '</span>';
       } else if (mk.kind === 'note') {
@@ -3057,7 +3062,7 @@
     var q = mcqMap.get(mcqId);
     if (!q) return '';
     if (slot === 'stem') return String(q.stem || '');
-    if (slot === 'exp') return parseExplanationBold(q.explanation || '').plainText;
+    if (slot === 'exp') return parseExplanationBold(ZZQuizState.effective(q, state.mcqEdits[q.id]).explanation || '').plainText;
     if (slot.indexOf('stmt:') === 0) {
       var idx = parseInt(slot.slice(5), 10);
       return (Array.isArray(q.statements) && q.statements[idx] != null) ? String(q.statements[idx]) : '';
@@ -3072,7 +3077,8 @@
     return '';
   }
 
-  function renderMcqCardHtml(q) {
+  function renderMcqCardHtml(original) {
+    var q = ZZQuizState.effective(original, state.mcqEdits[original.id]);
     if (!q || q.deprecated) return '';
     var st = state.mcqs[q.id];
     var isMulti = q.qType === '多选';
@@ -3150,8 +3156,8 @@
       var pickedArr = Array.from(draftSet).sort();
       multiBarHtml =
         '<div class="gj-mcq-multi-bar">' +
-          '<span class="gj-multi-hint">' + (pickedArr.length > 0 ? ('已勾选：' + esc(pickedArr.join('、'))) : '多选题：请勾选 2 个及以上选项后提交') + '</span>' +
-          '<button type="button" class="gj-mcq-submit" data-gj-mcq-submit="' + esc(q.id) + '"' + (pickedArr.length < 2 ? ' disabled' : '') + '>提交答案</button>' +
+          '<span class="gj-multi-hint">' + (pickedArr.length > 0 ? ('已勾选：' + esc(pickedArr.join('、'))) : '多选题：请勾选后提交') + '</span>' +
+          '<button type="button" class="gj-mcq-submit" data-gj-mcq-submit="' + esc(q.id) + '"' + (pickedArr.length < 1 ? ' disabled' : '') + '>提交答案</button>' +
         '</div>';
     }
 
@@ -3169,6 +3175,7 @@
       '<div class="gj-mcq-foot">' +
         resultHtml +
         '<div class="gj-mcq-foot-right">' +
+          (isLocked || showExp ? ZZMcqEditor.button(original, state.mcqEdits[q.id]) : '') +
           (hasMarks ? '<button type="button" class="mini-btn" data-gj-mcq-clear-marks="' + esc(q.id) + '" title="清除本题全部划词批注">清批注</button>' : '') +
           (!isLocked && q.explanation
             ? '<button type="button" class="mini-btn" data-gj-mcq-peek="' + esc(q.id) + '">' + (mcqPeekExp.has(q.id) ? '收起解析' : '看解析') + '</button>'
@@ -3703,6 +3710,7 @@
         var of = makeSearchField('opt', opts[oi].text, 380, opts[oi].key + '. ');
         if (of) qFields.push(of);
       }
+      q = ZZQuizState.effective(q, state.mcqEdits[q.id]);
       if (q.explanation) {
         var expPlain = parseExplanationBold(q.explanation).plainText;
         var ef = makeSearchField('exp', expPlain, 200, '解析：');
@@ -5258,6 +5266,7 @@
   function closeMcqPopover() {
     if (mcqPopover) mcqPopover.classList.remove('show');
     activeMcqSel = null;
+    setMcqNoteEditing(false);
   }
 
   function closeAllPopovers() {
@@ -5691,12 +5700,37 @@
     if (mcqPopInput) setTimeout(function () { mcqPopInput.focus(); }, 15);
   }
 
+  function setMcqNoteEditing(editing) {
+    mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
+    mcqPopDelete.style.display = editing ? '' : 'none';
+    mcqPopSubmit.textContent = editing ? '保存' : '批注';
+  }
+
+  const mcqPopDelete = document.getElementById('gjMcqPopDelete');
+  mcqPopDelete.addEventListener('click', () => {
+    if (activeMcqSel?.editing) applyMcqMark('delete', '');
+  });
+
   function applyMcqMark(kind, noteText) {
     if (!activeMcqSel) return;
     var mcqId = activeMcqSel.mcqId;
     var markKey = activeMcqSel.markKey;
     var start = activeMcqSel.start;
     var end = activeMcqSel.end;
+    if (activeMcqSel.editing) {
+      const mark = activeMcqSel.editing;
+      const marks = state.mcqMarks[markKey];
+      if (!marks?.includes(mark)) return;
+      if (kind === 'delete') {
+        marks.splice(marks.indexOf(mark), 1);
+        if (!marks.length) delete state.mcqMarks[markKey];
+      } else if (noteText) mark.note = noteText.slice(0, 300);
+      else return mcqPopInput.focus();
+      closeAllPopovers();
+      saveState();
+      rerenderMcq(mcqId);
+      return;
+    }
     var cleanNote = String(noteText || '').trim().slice(0, 300);
     var finalKind = kind === 'hl' ? 'hl' : (kind === 'note' && cleanNote ? 'note' : 'err');
 
@@ -6300,7 +6334,7 @@
       var preservedTextEdits = state.textEdits || {};
       var preservedDrawings = state.drawings || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
-      state = emptyState();
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
       state.hl = preservedHl;
       state.notes = preservedNotes;
       state.mcqMarks = preservedMcqMarks;
@@ -6926,7 +6960,7 @@
       return;
     }
 
-    // Remove MCQ personal mark on click (ignore drag-select!)
+    // Text notes open for editing. Plain marks still toggle off.
     var rmMcqMark = e.target.closest('[data-gj-rm-mcq-mark]');
     if (rmMcqMark) {
       if (justFinishedDragSelect) return;
@@ -6942,6 +6976,16 @@
       if (Array.isArray(rmMkList)) {
         var sortedMk = rmMkList.slice().sort(function (a, b) { return a.start - b.start || a.end - b.end; });
         if (rmMkIdx >= 0 && rmMkIdx < sortedMk.length) {
+          const mark = sortedMk[rmMkIdx];
+          if (mark.kind === 'note') {
+            closeAllPopovers();
+            activeMcqSel = { mcqId: rmMkKey.split(':')[0], markKey: rmMkKey, editing: mark };
+            setMcqNoteEditing(true);
+            mcqPopInput.value = mark.note;
+            positionPopover(mcqPopover, rmMcqMark.getBoundingClientRect());
+            mcqPopInput.focus();
+            return;
+          }
           sortedMk.splice(rmMkIdx, 1);
           if (sortedMk.length === 0) delete state.mcqMarks[rmMkKey];
           else state.mcqMarks[rmMkKey] = sortedMk;
@@ -7200,6 +7244,20 @@
       return;
     }
 
+    var editBtn = e.target.closest('[data-mcq-edit]');
+    if (editBtn) {
+      const id = editBtn.closest('[data-gj-mcq-card]').dataset.gjMcqCard;
+      const question = mcqMap.get(id);
+      ZZMcqEditor.open(editBtn, question, state.mcqEdits[id], draft => {
+        ZZQuizState.commitEdit(state, question, draft);
+        sectionSearchDocs.delete(activeSectionId);
+        saveState();
+        flushCloudSync(false);
+        rerenderMcq(id);
+      });
+      return;
+    }
+
     // MCQ option click (ignore if user was drag-selecting text for personal annotation!)
     var optBtn = e.target.closest('[data-gj-mcq-opt]');
     if (optBtn) {
@@ -7222,7 +7280,7 @@
         else set.add(key);
         rerenderMcq(mid);
       } else {
-        var expectedSingle = normMcqAnswer(q.answer);
+        var expectedSingle = normMcqAnswer(ZZQuizState.effective(q, state.mcqEdits[mid]).answer);
         var okSingle = normMcqAnswer(key) === expectedSingle;
         state.mcqs[mid] = { ok: okSingle, picked: key, t: Date.now() };
         mcqPeekExp.delete(mid);
@@ -7239,9 +7297,9 @@
       var mQ = mcqMap.get(mMid);
       if (!mQ || state.mcqs[mMid]) return;
       var draft = multiDrafts.get(mMid);
-      if (!draft || draft.size < 2) return;
+      if (!draft || draft.size < 1) return;
       var pickedMulti = Array.from(draft).sort().join('');
-      var expectedMulti = normMcqAnswer(mQ.answer);
+      var expectedMulti = normMcqAnswer(ZZQuizState.effective(mQ, state.mcqEdits[mMid]).answer);
       var okMulti = pickedMulti === expectedMulti;
       state.mcqs[mMid] = { ok: okMulti, picked: pickedMulti, t: Date.now() };
       multiDrafts.delete(mMid);
@@ -7342,6 +7400,7 @@
 
     if (!user) {
       state = loadLocalState(GUEST_KEY);
+      sectionSearchDocs.clear();
       activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
       syncAllSlotPlainTexts();
       await syncBlankOverridesAfterAuth(null, preloadedServerOverrides);
@@ -7390,6 +7449,7 @@
 
     cloudReady = !!serverState;
     state = mergeRes.merged;
+    sectionSearchDocs.clear();
     // Navigation is saved locally without a cloud write on every tab switch.
     if (localUserState) state.ui = localUserState.ui;
     activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';

@@ -154,7 +154,7 @@
         continue;
       }
       const material = q.materialId ? D.getMaterial(bank, q.materialId) : null;
-      result.push({ ...row, q, bank, cat: q.cat, sub: q.sub, material });
+      result.push({ ...row, original: q, q: S.effective(q, stateMap[src].mcqEdits?.[qid]), bank, cat: q.cat, sub: q.sub, material });
     }
     return result;
   }
@@ -194,11 +194,26 @@
 
     // Serialize read-modify-write per booklet so rapid answers never overwrite
     // one another. The displayed counts and feedback update synchronously.
-    function writeFixed(row, fixed) {
-      const { src, qid } = row;
-      const stamp = Date.now();
-      pending[src] = (pending[src] || Promise.resolve()).then(async () => {
+    function updateBooklet(src, mutate) {
+      const operation = (pending[src] || Promise.resolve()).then(async () => {
         const state = await latest(src);
+        mutate(state);
+        if (user) {
+          const res = await api.putModuleState(src, state);
+          if (!res.ok) throw Error('同步失败');
+        } else {
+          const key = src === 'zhengzhi' ? 'zhengzhi_lilun_study_guest' : 'gongji_study_guest';
+          localStorage.setItem(key, JSON.stringify(state));
+        }
+        states[src] = state;
+      });
+      pending[src] = operation.catch(() => onNotice('本次订正未能写回讲义，请刷新后再试。'));
+      return operation;
+    }
+
+    function writeFixed({ src, qid }, fixed) {
+      const stamp = Date.now();
+      updateBooklet(src, state => {
         const answer = state.mcqs?.[qid];
         if (!answer || answer.ok) return;
         if (fixed) {
@@ -208,14 +223,7 @@
           delete answer.fixed;
           delete answer.fixedAt;
         }
-        if (user) {
-          const res = await api.putModuleState(src, state);
-          if (!res.ok) throw Error('同步失败');
-        } else {
-          const key = src === 'zhengzhi' ? 'zhengzhi_lilun_study_guest' : 'gongji_study_guest';
-          localStorage.setItem(key, JSON.stringify(state));
-        }
-      }).catch(() => onNotice('本次订正未能写回讲义，请刷新后再试。'));
+      });
     }
 
     function practice(row) {
@@ -238,7 +246,39 @@
       return {
         mode: 'practice', inWrongBook: true, startUnanswered: true, canonical: x => x,
         getState: store.get, save: store.save,
-        getQuestion: () => q, getMaterial: () => material,
+        originalQuestion: row.original,
+        lastPick() {
+          const m = states[src].mcqs?.[qid];
+          return booklet ? (m?.pick || m?.picked) : state.ans[id]?.c;
+        },
+        getEdit: () => states[src].mcqEdits?.[qid],
+        async saveEdit(draft) {
+          if (booklet) {
+            await updateBooklet(src, latest => {
+              const current = S.commitEdit(latest, row.original, draft);
+              const m = latest.mcqs?.[qid];
+              if (current.answer !== row.q.answer && m && !m.ok && state.ans[id]?.c === current.answer) {
+                m.fixed = true;
+                m.fixedAt = Date.now();
+              }
+            });
+            const latest = states[src];
+            const current = S.effective(row.original, latest.mcqEdits[qid]);
+            if (current.answer !== row.q.answer) {
+              S.regrade(state, id, current.answer);
+              const m = latest.mcqs?.[qid];
+              state.wrong[id].cleared = !!(m?.ok || m?.fixed);
+            }
+          } else {
+            S.commitEdit(state, row.original, draft);
+          }
+          row.q = S.effective(row.original, states[src].mcqEdits?.[qid]);
+          row.w = state.wrong[id];
+          store.save();
+          onChange(row);
+          await store.flush();
+        },
+        getQuestion: () => row.q, getMaterial: () => material,
         getGroupQuestions: () => rows.filter(r => r.bank === row.bank && material && r.material === material).map(r => r.q),
         record(_, pick, ok) {
           const extra = src === 'moni' && (!!q.pool || row.bank !== src || !!state.ans[qid]?.extra);

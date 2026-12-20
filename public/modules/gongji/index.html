@@ -70,7 +70,7 @@
 </main>
 
 <!-- Floating Highlight & Inline Note Popover -->
-<div class="gj-hl-popover" id="gjHlPopover" role="dialog" aria-label="手账笔记与标重点" data-c="clay">
+<div class="gj-hl-popover" id="gjHlPopover" role="dialog" aria-label="手账笔记与标重点" data-c="amber">
   <div class="gj-hl-bar" id="gjHlBar">
     <div class="gj-hl-group" id="gjHlPopSwatches">
       <span class="gj-hl-bar-label">重点</span>
@@ -82,7 +82,8 @@
     <div class="gj-note-trigger-group">
       <button class="gj-note-open-btn" id="gjNoteOpenBtn" type="button">✎ 记笔记</button>
       <div class="gj-note-dots" id="gjNoteBarDots" role="group" aria-label="选择手账色">
-        <button class="gj-c-dot is-clay active" type="button" data-gj-note-color="clay" title="红陶"></button>
+        <button class="gj-c-dot is-amber active" type="button" data-gj-note-color="amber" title="暖米黄"></button>
+        <button class="gj-c-dot is-clay" type="button" data-gj-note-color="clay" title="红陶"></button>
         <button class="gj-c-dot is-ink" type="button" data-gj-note-color="ink" title="墨蓝"></button>
         <button class="gj-c-dot is-moss" type="button" data-gj-note-color="moss" title="苔绿"></button>
         <button class="gj-c-dot is-wis" type="button" data-gj-note-color="wis" title="灰紫"></button>
@@ -123,7 +124,8 @@
   <div class="gj-mcq-pop-quick">
     <button class="gj-pop-quick-btn is-err" id="gjMcqMarkErrBtn" type="button">✕ 标错划线</button>
     <button class="gj-pop-quick-btn is-hl" id="gjMcqMarkHlBtn" type="button">★ 重点高亮</button>
-    <button class="mini-btn" id="gjMcqPopClose" type="button">Esc</button>
+    <button class="mini-btn" id="gjMcqPopDelete" type="button" style="display:none">删除</button>
+    <button class="mini-btn" id="gjMcqPopClose" type="button">取消</button>
   </div>
   <div class="gj-mcq-pop-row">
     <input class="gj-mcq-pop-input" id="gjMcqPopInput" type="text" placeholder="输入个人批注..." autocomplete="off" aria-label="输入个人批注" />
@@ -181,6 +183,8 @@
       return;
     }
     var scripts = [
+      '/assets/js/core/quiz-state.js',
+      '/assets/js/core/mcq-editor.js',
       '/assets/js/core/shell-timer.js',
       '/assets/js/core/shell-draw.js',
       '/assets/js/core/api.js',

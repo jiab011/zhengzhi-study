@@ -15,7 +15,8 @@
   let current, questions, user, cat, sub, special, allowed;
   const pools = {}, material = mid => D.getMaterial(bank, mid) || (allowed && D.getMaterial('xingce', mid));
   const cfg = {
-    moduleId: bank, getState: store.get, save: store.save,
+    moduleId: bank, getState: store.get, sourceState: store.get, save: store.save,
+    onEdited() { progress(); store.flush(); },
     record(id, pick, ok, ctx) {
       const q = D.getQuestion(bank, id);
       const extra = bank === 'moni' && (!q || !!q.pool);

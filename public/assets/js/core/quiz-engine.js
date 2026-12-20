@@ -632,11 +632,39 @@
     env.slots[q.id + '|exp'] = function () { return explainHtml(q.explain, rangesOf(env, q.id, 'exp')); };
   }
 
+  function entryFor(cfg, id) {
+    return cfg.getEdit ? cfg.getEdit(id) : stateOf(cfg).mcqEdits?.[id];
+  }
+
+  function effectiveQuestion(q, cfg) {
+    if (!ST) return q;
+    const original = cfg.originalQuestion || q;
+    const current = ST.effective(original, entryFor(cfg, q.id));
+    return q.id === original.id ? current : { ...current, id: q.id };
+  }
+
+  function editQuestion(button, q, cfg, refresh) {
+    if (!q) return;
+    global.ZZMcqEditor.open(button, cfg.originalQuestion || q, entryFor(cfg, q.id), async draft => {
+      if (cfg.saveEdit) await cfg.saveEdit(draft);
+      else ST.commitEdit((cfg.sourceState || cfg.getState)(), q, draft);
+      refresh(effectiveQuestion(q, cfg));
+      if (!cfg.saveEdit) {
+        cfg.save?.();
+        cfg.onEdited?.();
+      }
+    });
+  }
+
   /**
    * 渲染一道题。v（视图状态）：
    *   no, catLabel, revealed, picked, ok, unanswered, badge, flagged, examPending, canRedo, tip('mastered'|'undone')
    */
   function questionHtml(q, v, env) {
+    const cfg = env?.cfg || {};
+    const editButton = !v.examPending && (v.revealed || cfg.inWrongBook) && global.ZZMcqEditor
+      ? global.ZZMcqEditor.button(cfg.originalQuestion || q, entryFor(cfg, q.id)) : '';
+    if (!v.examPending) q = effectiveQuestion(q, cfg);
     registerQuestionSlots(env, q);
     var id = str(q.id);
     var answer = str(q.answer).toUpperCase();
@@ -730,7 +758,7 @@
       tip = '<div class="qz-tip qz-tip-warn" role="status"><span>已撤回，仍保留在错题本</span></div>';
     }
 
-    var foot = '';
+    var foot = editButton ? '<div class="qz-q-foot">' + editButton + '</div>' : '';
     var exp = '';
     if (v.revealed) {
       var res = v.unanswered
@@ -738,7 +766,7 @@
         : (v.ok
           ? '<span class="qz-res qz-res-ok">回答正确</span>'
           : '<span class="qz-res qz-res-err">回答错误<span class="qz-res-ans">正确答案 ' + esc(answer) + '</span></span>');
-      foot = '<div class="qz-q-foot" role="status">' + res +
+      foot = '<div class="qz-q-foot" role="status">' + res + editButton +
         (v.canRedo ? '<button type="button" class="qz-link" data-qz-act="redo" data-qz-qid="' + esc(id) + '">重做本题</button>' : '') +
         '</div>';
       if (str(q.explain)) {
@@ -1486,28 +1514,15 @@
         return;
       }
       if (answered[qid]) return;
-      var ok = grade(q, letter);
+      var ok = grade(effectiveQuestion(q, cfg), letter);
       var r = typeof cfg.record === 'function' ? cfg.record(qid, letter, ok, { inWrongBook: !!cfg.inWrongBook }) : null;
       answered[qid] = { picked: letter, ok: ok, r: r, tip: r && r.clearedInWrongBook ? 'mastered' : null };
       refreshCard(qid);
       if (typeof cfg.onAnswered === 'function') cfg.onAnswered({ qid: qid, picked: letter, ok: ok, result: r });
     }
 
-    function submit() {
-      if (submitted || mode !== 'exam') return null;
-      var elap = currentElapsedMs();
-      finalDurMs = countUp ? elap : Math.min(elap, timeLimitMs);
-      submitted = true;
-      paused = false;
-      durMenuOpen = false;
-      endedAt = now();
-      stopTimer();
-      questions.forEach(function (q) {
-        var p = picks[q.id];
-        if (!p) return;
-        var ok = grade(q, p);
-        answered[q.id] = { picked: p, ok: ok, r: typeof cfg.record === 'function' ? cfg.record(q.id, p, ok, { inWrongBook: false }) : null, tip: null };
-      });
+    var submittedId;
+    function calculateReport() {
       report = buildReport(questions, function (q) {
         var a = answered[q.id];
         return a ? { answered: true, ok: a.ok } : { answered: false, ok: false };
@@ -1522,6 +1537,25 @@
       report.groups.forEach(function (g) { groupsOut[g.id] = { total: g.total, correct: g.correct }; });
       var byCatOut = Object.create(null);
       report.byCat.forEach(function (c) { byCatOut[c.id] = { total: c.total, correct: c.correct }; });
+      return { groupsOut, byCatOut };
+    }
+
+    function submit() {
+      if (submitted || mode !== 'exam') return null;
+      var elap = currentElapsedMs();
+      finalDurMs = countUp ? elap : Math.min(elap, timeLimitMs);
+      submitted = true;
+      paused = false;
+      durMenuOpen = false;
+      endedAt = now();
+      stopTimer();
+      questions.forEach(function (q) {
+        var p = picks[q.id];
+        if (!p) return;
+        var ok = grade(effectiveQuestion(q, cfg), p);
+        answered[q.id] = { picked: p, ok: ok, r: typeof cfg.record === 'function' ? cfg.record(q.id, p, ok, { inWrongBook: false }) : null, tip: null };
+      });
+      var { groupsOut, byCatOut } = calculateReport();
       var session = {
         id: 's' + endedAt + '-' + Math.floor(Math.random() * 1e6).toString(36),
         paperId: str(cfg.paperId),
@@ -1535,6 +1569,7 @@
         groups: groupsOut,
         byCat: byCatOut
       };
+      submittedId = session.id;
       if (typeof cfg.addSession === 'function') cfg.addSession(session);
       else {
         var st = stateOf(cfg);
@@ -1782,6 +1817,24 @@
       if (!t || !t.closest) return;
       if (HL && HL.isMarkTarget(t)) return;           // 点高亮 = 移除高亮，不作答
       if (t.closest('[data-qz-opt-zoom]') || t.closest('[data-qz-zoom]')) return;
+      var edit = t.closest('[data-mcq-edit]');
+      if (edit && (mode !== 'exam' || submitted)) {
+        const id = edit.closest('article[data-qz-qid]').dataset.qzQid;
+        editQuestion(edit, byId[id], cfg, current => {
+          if (!answered[id] && cfg.lastPick?.()) answered[id] = { picked: cfg.lastPick() };
+          const a = answered[id];
+          if (a) {
+            a.ok = grade(current, a.picked);
+            a.tip = a.r = null;
+          }
+          if (mode !== 'exam') return refreshCard(id);
+          const { groupsOut, byCatOut } = calculateReport();
+          const saved = stateOf(cfg).sessions?.find(s => s.id === submittedId);
+          if (saved) Object.assign(saved, { correct: report.correct, score: report.score, groups: groupsOut, byCat: byCatOut });
+          render();
+        });
+        return;
+      }
       var opt = t.closest('[data-qz-opt]');
       if (opt) {
         if (HL && HL.wasDrag()) return;                // 拖选文字后的松手不算作答
@@ -2165,6 +2218,12 @@
       if (view === 'redo') {
         var back = t.closest('[data-qz-act="wb-back"]');
         if (back && root.contains(back)) backToList();
+        return;
+      }
+      const edit = t.closest('[data-mcq-edit]');
+      if (edit) {
+        const id = edit.closest('article[data-qz-qid]').dataset.qzQid;
+        editQuestion(edit, cfg.getQuestion(id), cfg, render);
         return;
       }
       var act = t.closest('[data-qz-act]');

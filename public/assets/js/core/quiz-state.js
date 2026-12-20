@@ -95,10 +95,10 @@
     return /^[A-Z]$/.test(s) ? s : '';
   }
 
-  function normalizeAnswer(raw) {
+  function normalizeAnswer(raw, id) {
     if (!isObj(raw)) return null;
     var answer = {
-      c: normalizePick(raw.c),
+      c: id.startsWith('gongji:') ? normAnswer(raw.c) : normalizePick(raw.c),
       ok: raw.ok ? 1 : 0,
       t: int(raw.t, 0, null, 0),
       n: int(raw.n, 1, null, 1)
@@ -274,9 +274,111 @@
     return out;
   }
 
+  // 用户修订与静态题目分离。重判只修改结果，不增加作答次数。
+  function optionKeys(q) {
+    var options = q.options || q.opts || {};
+    return (Array.isArray(options) ? options.map(function (o, i) {
+      return o && o.key || String.fromCharCode(65 + i);
+    }) : Object.keys(options)).filter(function (k) { return /^[A-Z]$/.test(k); });
+  }
+
+  function multiple(q) { return q.qType === '多选' || q.type === 'multi'; }
+
+  function normAnswer(raw, q) {
+    if (typeof raw !== 'string') return '';
+    var s = raw.trim().toUpperCase().replace(/[\s,，、]/g, '');
+    if (!/^[A-Z]+$/.test(s) || (q && !multiple(q) && s.length !== 1)) return '';
+    s = Array.from(new Set(s)).sort().join('');
+    if (q && [...s].some(k => !optionKeys(q).includes(k))) return '';
+    return s;
+  }
+
+  function cleanExplanation(text) {
+    return typeof text === 'string' ? text.replace(/\r\n?/g, '\n').replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '').slice(0, 4000) : '';
+  }
+
+  function cleanEdit(entry, q) {
+    if (!isObj(entry)) return null;
+    var out = {};
+    var a = normAnswer(entry.answer, q);
+    var e = cleanExplanation(entry.explanation);
+    if (a && (!q || a !== normAnswer(q.answer))) out.answer = a;
+    if (e.trim() && (!q || e !== cleanExplanation(q.explanation || q.explain))) out.explanation = e;
+    if (!out.answer && !out.explanation) return null;
+    if (Number.isSafeInteger(entry.updatedAt) && entry.updatedAt > 0) out.updatedAt = entry.updatedAt;
+    return out;
+  }
+
+  function cleanEdits(raw) {
+    var out = Object.create(null);
+    if (isObj(raw)) Object.keys(raw).forEach(function (id) {
+      if (!/^[a-zA-Z0-9_.:-]{1,128}$/.test(id) || id in Object.prototype) return;
+      var entry = cleanEdit(raw[id]);
+      if (entry) out[id] = entry;
+    });
+    return out;
+  }
+
+  function effective(q, edit) {
+    var entry = cleanEdit(edit, q);
+    if (!entry) return q;
+    var copy = Object.assign({}, q);
+    if (entry.answer) copy.answer = entry.answer;
+    if (entry.explanation) copy.explanation = copy.explain = entry.explanation;
+    return copy;
+  }
+
+  function regrade(st, id, answer) {
+    var m = st.mcqs && st.mcqs[id];
+    if (m && (m.pick || m.picked)) {
+      m.ok = normAnswer(m.pick || m.picked) === answer;
+      delete m.fixed;
+      delete m.fixedAt;
+    }
+    var a = st.ans && st.ans[id];
+    if (!a || !a.c) return;
+    a.ok = normAnswer(a.c) === answer ? 1 : 0;
+    var w = st.wrong[id];
+    if (w) w.cleared = !!a.ok;
+    else if (!a.ok) st.wrong[id] = { n: 1, twice: false, cleared: false, f: a.t, l: a.t };
+  }
+
+  function commitEdit(st, q, draft) {
+    var id = q.id;
+    var edits = st.mcqEdits || (st.mcqEdits = Object.create(null));
+    var before = edits[id];
+    var next = cleanEdit(draft, q);
+    if (next) {
+      next.updatedAt = Date.now();
+      edits[id] = next;
+      var bytes = byteLength(JSON.stringify(st));
+      if (bytes > (st.ans ? SOFT_LIMIT : HARD_LIMIT) && byteLength(JSON.stringify(next)) > byteLength(JSON.stringify(before || {}))) {
+        if (before) edits[id] = before;
+        else delete edits[id];
+        throw new Error('学习记录接近容量上限，请精简解析后再保存');
+      }
+    } else delete edits[id];
+    var answer = normAnswer(effective(q, next).answer);
+    if (answer !== normAnswer(effective(q, before).answer)) regrade(st, id, answer);
+    return effective(q, next);
+  }
+
+  function mergeEdits(st, incoming) {
+    var changed = false;
+    Object.keys(incoming || {}).forEach(function (id) {
+      var old = st.mcqEdits[id], next = incoming[id];
+      if (old && (old.updatedAt || 0) >= (next.updatedAt || 0)) return;
+      st.mcqEdits[id] = next;
+      if (next.answer && next.answer !== (old && old.answer)) regrade(st, id, next.answer);
+      changed = true;
+    });
+    return changed;
+  }
+
   function emptyState() {
     return {
       v: 1,
+      mcqEdits: Object.create(null),
       ans: Object.create(null),
       wrong: Object.create(null),
       hl: Object.create(null),
@@ -290,9 +392,10 @@
   function normalizeState(raw) {
     var st = emptyState();
     if (!isObj(raw)) return st;
+    st.mcqEdits = cleanEdits(raw.mcqEdits);
     if (isObj(raw.ans)) {
       Object.keys(raw.ans).forEach(function (k) {
-        var a = normalizeAnswer(raw.ans[k]);
+        var a = normalizeAnswer(raw.ans[k], k);
         if (a && k) st.ans[k] = a;
       });
     }
@@ -332,7 +435,7 @@
     var c = isObj(ctx) ? ctx : {};
     var now = isNum(c.now) ? c.now : Date.now();
     var ok = !!isCorrect;
-    var pick = normalizePick(picked);
+    var pick = id.startsWith('gongji:') ? normAnswer(picked) : normalizePick(picked);
 
     var prevAns = isObj(state.ans[id]) ? Object.assign({}, state.ans[id]) : null;
     var prevWrong = isObj(state.wrong[id]) ? cloneWrong(state.wrong[id]) : null;
@@ -520,6 +623,7 @@
 
     var merged = normalizeState({
       v: 1,
+      mcqEdits: A.mcqEdits,
       ans: ans.value,
       wrong: wrong.value,
       hl: hl.value,
@@ -527,9 +631,15 @@
       sessions: sessions,
       ui: ui
     });
+    var edited = mergeEdits(merged, B.mcqEdits);
+    // A newer guest attempt can win even when the account's custom key wins.
+    Object.keys(B.ans).forEach(function (id) {
+      var answer = merged.mcqEdits[id]?.answer;
+      if (answer && ans.value[id] === B.ans[id] && answer !== B.mcqEdits[id]?.answer) regrade(merged, id, answer);
+    });
     return {
       merged: merged,
-      changed: ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
+      changed: edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
     };
   }
 
@@ -816,7 +926,7 @@
 
     /** 清空本身份下的全部记录（重置进度）。登录状态下会把空 state 同步到云端。 */
     function resetAll() {
-      state = emptyState();
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
       save(false);
       return state;
     }
@@ -861,6 +971,7 @@
   }
 
   global.ZZQuizState = {
+    optionKeys, multiple, normAnswer, cleanEdit, cleanEdits, effective, commitEdit, mergeEdits, regrade,
     SOFT_LIMIT: SOFT_LIMIT,
     HARD_LIMIT: HARD_LIMIT,
     MAX_SESSIONS: MAX_SESSIONS,

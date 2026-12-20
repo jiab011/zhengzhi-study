@@ -115,13 +115,14 @@
   let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
 
   function emptyState() {
-    return { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
+    return { blanks: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
   }
   function normalizeStateObj(parsed) {
     if (!parsed || typeof parsed !== 'object') return emptyState();
     return {
       blanks: parsed.blanks && typeof parsed.blanks === 'object' ? parsed.blanks : {},
       pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
+      mcqEdits: ZZQuizState.cleanEdits(parsed.mcqEdits),
       mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
       mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
       notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
@@ -163,13 +164,14 @@
     if (!IS_ONLINE || !currentUser || !syncDirty) return;
     syncDirty = false;
     setSyncDot('syncing');
-    fetch('/api/state', {
+    fetch('/api/modules/zhengzhi/state', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       keepalive: !!keepalive,
       body: JSON.stringify({ state }),
-    }).then(r => {
+    }).then(async r => {
+      await r.json();
       if (r.ok) setSyncDot('ok');
       else setSyncDot('err');
     }).catch(() => setSyncDot('err'));
@@ -841,7 +843,7 @@
         if (mk.start < pos) return;
         if (mk.start > pos) out += esc(text.slice(pos, mk.start));
         const slice = esc(text.slice(mk.start, mk.end));
-        const rmAttr = ' data-rm-mark="' + mcqId + '|' + slotKey + '|' + idx + '" title="点击移除该个人标记"';
+        const rmAttr = ' data-rm-mark="' + mcqId + '|' + slotKey + '|' + idx + '" title="' + (mk.kind === 'note' ? '点击编辑批注' : '点击移除该个人标记') + '"';
         if (mk.kind === 'hl') {
           out += '<span class="u-mark-hl"' + rmAttr + '>' + slice + '</span>';
         } else if (mk.kind === 'note') {
@@ -907,7 +909,8 @@
     }
 
     // ===== Render MCQ Card HTML =====
-    function renderMcqHtml(m) {
+    function renderMcqHtml(original) {
+      const m = ZZQuizState.effective(original, state.mcqEdits[original.id]);
       const st = state.mcqs[m.id];
       const mk = state.mcqMarks[m.id] || {};
       const flags = mk.flags || {};
@@ -966,6 +969,7 @@
                 : '<span class="mcq-res-err">✗ 你选了 ' + st.pick + '<span class="ans">正确答案：' + m.answer + '</span></span>')
             : '<span></span>') +
           '<div class="mcq-foot-right">' +
+            (st || showExp ? ZZMcqEditor.button(original, state.mcqEdits[m.id]) : '') +
             (hasAnyMarks ? '<button type="button" class="mini-btn" data-mcq-clear-marks="' + m.id + '">清除标记</button>' : '') +
             (!st && m.explanation ? '<button type="button" class="mini-btn" data-mcq-toggle-exp="' + m.id + '">' + (mk.showExp ? '收起解析' : '看解析') + '</button>' : '') +
             (st ? '<button type="button" class="mini-btn" data-mcq-reset="' + m.id + '">重做</button>' : '') +
@@ -982,7 +986,7 @@
       }
 
       const expHtml = showExp
-        ? '<div class="mcq-exp"><b>简要解析：</b>' + esc(m.explanation) + '</div>'
+        ? '<div class="mcq-exp"><b>简要解析：</b>' + esc(m.explanation).replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/\n/g, '<br>') + '</div>'
         : '';
 
       return '<div class="mcq-card' + cardCls + '" data-mcq-card="' + m.id + '">' +
@@ -1510,6 +1514,7 @@
       xhNotePopover.classList.remove('show');
       activePkSel = null;
       activeMcqSel = null;
+      setMcqNoteEditing(false);
       activeXhNote = null;
     }
 
@@ -1738,9 +1743,34 @@
       return '';
     }
 
+    function setMcqNoteEditing(editing) {
+      mcqMarkErrBtn.style.display = mcqMarkHlBtn.style.display = editing ? 'none' : '';
+      mcqPopDelete.style.display = editing ? '' : 'none';
+      mcqPopSubmit.textContent = editing ? '保存' : '批注';
+    }
+
+    const mcqPopDelete = document.getElementById('mcqPopDelete');
+    mcqPopDelete.addEventListener('click', () => {
+      if (activeMcqSel?.editing) applyMcqMark('delete', '');
+    });
+
     function applyMcqMark(kind, noteText) {
       if (!activeMcqSel) return;
       const { mcqId, slotKey, start, end } = activeMcqSel;
+      if (activeMcqSel.editing) {
+        const mark = activeMcqSel.editing;
+        const marks = state.mcqMarks[mcqId].spans[slotKey];
+        if (!marks?.includes(mark)) return;
+        if (kind === 'delete') {
+          marks.splice(marks.indexOf(mark), 1);
+          if (!marks.length) delete state.mcqMarks[mcqId].spans[slotKey];
+        } else if (noteText) mark.note = noteText.slice(0, 300);
+        else return mcqPopInput.focus();
+        closeAllPopovers();
+        saveState();
+        rerenderMcqCard(mcqId);
+        return;
+      }
       if (!state.mcqMarks[mcqId]) state.mcqMarks[mcqId] = { flags: {}, spans: {} };
       if (!state.mcqMarks[mcqId].spans) state.mcqMarks[mcqId].spans = {};
       const list = state.mcqMarks[mcqId].spans[slotKey] || [];
@@ -2125,6 +2155,16 @@
         const list = state.mcqMarks[mcqId]?.spans?.[slotKey];
         if (list) {
           const sorted = [...list].sort((a, b) => a.start - b.start);
+          const mark = sorted[idx];
+          if (mark?.kind === 'note') {
+            closeAllPopovers();
+            activeMcqSel = { mcqId, slotKey, editing: mark };
+            setMcqNoteEditing(true);
+            mcqPopInput.value = mark.note;
+            positionPopover(mcqPopover, rmMark.getBoundingClientRect());
+            mcqPopInput.focus();
+            return;
+          }
           sorted.splice(idx, 1);
           state.mcqMarks[mcqId].spans[slotKey] = sorted;
           saveState();
@@ -2363,6 +2403,18 @@
         return;
       }
 
+      const editBtn = e.target.closest('[data-mcq-edit]');
+      if (editBtn) {
+        const id = editBtn.closest('[data-mcq-card]').dataset.mcqCard;
+        const question = mcqMap.get(id).mcq;
+        ZZMcqEditor.open(editBtn, question, state.mcqEdits[id], draft => {
+          ZZQuizState.commitEdit(state, question, draft);
+          saveState();
+          flushCloudSync(false);
+          rerenderMcqCard(id);
+        });
+        return;
+      }
       const mcqReset = e.target.closest('[data-mcq-reset]');
       if (mcqReset) {
         const mid = mcqReset.dataset.mcqReset;
@@ -2400,7 +2452,7 @@
         const pick = optBtn.dataset.opt;
         const meta = mcqMap.get(mid);
         if (!meta) return;
-        state.mcqs[mid] = { pick, ok: pick === meta.mcq.answer };
+        state.mcqs[mid] = { pick, ok: pick === ZZQuizState.effective(meta.mcq, state.mcqEdits[mid]).answer };
         saveState();
         rerenderMcqCard(mid);
         return;
@@ -2448,7 +2500,7 @@
       if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记与重点高亮会自动保留）')) return;
       const preservedNotes = state.notes || {};
       const preservedHl = state.xhHighlights || {};
-      state = emptyState();
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
       state.notes = preservedNotes;
       state.xhHighlights = preservedHl;
       if (!currentUser) {
@@ -2744,7 +2796,31 @@
       syncStatus = 'ok';
       syncDirty = false;
       state = normalizeStateObj(serverState);
-      saveLocalOnly();
+      const guest = loadStateFromStorage(GUEST_KEY);
+      let merged = ZZQuizState.mergeEdits(state, guest.mcqEdits);
+      const editedIds = Object.keys(guest.mcqEdits);
+      for (const id of editedIds) {
+        const original = mcqMap.get(id)?.mcq;
+        if (!original || !guest.mcqs[id]) continue;
+        if (!state.mcqs[id]) {
+          state.mcqs[id] = { ...guest.mcqs[id] };
+          ZZQuizState.regrade(state, id, ZZQuizState.effective(original, state.mcqEdits[id]).answer);
+          merged = true;
+        }
+        if (guest.mcqEdits[id].answer) ZZQuizState.regrade(guest, id, original.answer);
+      }
+      if (merged) {
+        saveState();
+        flushCloudSync(false);
+      } else saveLocalOnly();
+      if (editedIds.length) {
+        guest.mcqEdits = {};
+        try {
+          if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
+            localStorage.setItem(GUEST_KEY, JSON.stringify(guest));
+          }
+        } catch {}
+      }
       renderAuthArea();
       renderAll();
     }

@@ -14,7 +14,7 @@ const host = '127.0.0.1';
 const statePath = '/api/modules/zhengzhi/state';
 const adminCredentials = { username: 'jiabao', password: 'admin-sample-123' };
 const credentials = { username: '测试用户', password: 'sample-123' };
-const empty = { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
+const empty = { blanks: {}, pk: {}, mcqs: {}, mcqMarks: {}, notes: {}, xhHighlights: {}, mcqEdits: {} };
 let port;
 let cookie = '';
 
@@ -505,10 +505,24 @@ async function quizAccess(admin, member) {
   cookie = regular;
   await check(true);
   await exercise('xingce', member.id);
+  const mixed = '/api/modules/moni/state';
+  const mcqEdits = { 'xc-l-001': { answer: 'D', explanation: '不可见' }, 'moni.BS01.25': { answer: 'B' } };
+  await api(mixed, 'PUT', { state: { ...(await api(mixed)).state, mcqEdits } });
+  assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
   cookie = regular;
   await check(false);
+  const visible = (await api(mixed)).state;
+  assert.deepEqual(visible.mcqEdits, { 'moni.BS01.25': { answer: 'B' } });
+  await api(mixed, 'PUT', { state: visible });
+  cookie = admin;
+  await api(endpoint, 'PUT', { modules: ['xingce'] });
+  cookie = regular;
+  assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
+  cookie = admin;
+  await api(endpoint, 'PUT', { modules: [] });
+  cookie = regular;
   console.log('[PASS] Real quiz routes, shards, grants, privacy, revocation and progress');
 }
 
@@ -571,7 +585,7 @@ async function accounts(db) {
   assert.equal(current.get(user.id), undefined);
   const original = { blanks: { b: true }, pk: { p: 1 }, mcqs: { m: 'A' }, mcqMarks: { m: true }, notes: { n: '老进度' } };
   db.prepare('UPDATE user_states SET state_json = ?, updated_at = 122 WHERE user_id = ?').run(JSON.stringify(original), user.id);
-  assert.deepEqual(await api(statePath), { state: { ...original, xhHighlights: {} }, updatedAt: 122 });
+  assert.deepEqual(await api(statePath), { state: { ...original, xhHighlights: {}, mcqEdits: {} }, updatedAt: 122 });
   assert.deepEqual(current.get(user.id), legacy.get(user.id));
 
   // Simulate an account saved by the pre-split highlight release.
@@ -580,13 +594,14 @@ async function accounts(db) {
   const raw = JSON.stringify(initial, null, 2);
   db.prepare('UPDATE user_states SET state_json = ?, updated_at = 123 WHERE user_id = ?').run(raw, user.id);
   for (let i = 0; i < 2; i++) {
-    assert.deepEqual(await api(statePath), { state: initial, updatedAt: 123 });
+    assert.deepEqual(await api(statePath), { state: { ...initial, mcqEdits: {} }, updatedAt: 123 });
     assert.equal(current.get(user.id).state_json, raw);
     assert.deepEqual(current.get(user.id), legacy.get(user.id));
   }
   for (const target of [statePath, '/api/state']) {
     const xhHighlights = { ...initial.xhHighlights, 'u1-b-1|c': [{ start: 0, end: target === statePath ? 3 : 7 }] };
-    const state = { ...initial, mcqs: { m: { pick: 'A', ok: false, fixed: true, fixedAt: 345 } }, notes: { n: target }, xhHighlights };
+    const state = { ...initial, mcqs: { m: { pick: 'A', ok: false, fixed: true, fixedAt: 345 } }, notes: { n: target }, xhHighlights,
+      mcqEdits: { 'mcq-1-1': { answer: 'B', explanation: '**修订**\n第二行', updatedAt: 1234 } } };
     const result = await api(target, 'PUT', { state: { ...state, unknown: 1 } });
     const { updatedAt } = result;
     assert.ok(updatedAt > 123);
@@ -596,6 +611,11 @@ async function accounts(db) {
     assert.deepEqual(await api('/api/me'), { user, state, updatedAt });
     assert.deepEqual(await api(statePath), { state, updatedAt });
   }
+  await api('/api/state', 'PUT', { state: { mcqEdits: {
+    'mcq-1-1': { answer: 'b', explanation: 'a\x00' + '文'.repeat(4500), extra: true },
+    'mcq-1-2': { answer: 'AB' }, 'mcq-1-3': { answer: 'E' }, 'bad id': { answer: 'A' }
+  } } });
+  assert.deepEqual((await api(statePath)).state.mcqEdits, { 'mcq-1-1': { answer: 'B', explanation: 'a' + '文'.repeat(3999) } });
   console.log('[PASS] Byte-identical migration with and without xhHighlights, bidirectional writes and field filtering');
 
   // Shared global blank overrides API (public read, authenticated write, cross-account sharing, sanitization)

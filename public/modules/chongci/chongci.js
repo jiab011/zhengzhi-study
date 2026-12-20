@@ -146,14 +146,14 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
           const picks = new Map(list.map((q, i) => [q.id, latest.answers?.[i]]));
           const report = ZZQuizEngine.buildReport(list, q => {
             const pick = picks.get(q.id);
-            return { answered: !!pick && pick !== '-', ok: pick === q.answer };
+            return { answered: !!pick && pick !== '-', ok: pick === ZZQuizState.effective(q, store.get().mcqEdits[q.id]).answer };
           }, latest.dur, p.title);
           if (!latest.answers) {
             report.correct = latest.correct;
             report.byCat = Object.entries(latest.byCat).map(([id, v]) => ({ title: ZZQuizCats.getLabel(id), ...v }));
             report.groups = [];
           }
-          Object.assign(report, { score: latest.score, maxScore: latest.maxScore });
+          Object.assign(report, latest.answers ? score(report) : { score: latest.score, maxScore: latest.maxScore });
           const openReview = (onlyWrongFlag) => {
             clear('exam', { hideSubbar: true });
             const bar = el(content, 'div', '', 'cc-review-bar');
@@ -164,7 +164,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
             const ans = Object.create(null);
             for (const q of list) {
               const c = picks.get(q.id);
-              if (c && c !== '-') ans[q.id] = { c, ok: +(c === q.answer) };
+              if (c && c !== '-') ans[q.id] = { c, ok: +(c === ZZQuizState.effective(q, store.get().mcqEdits[q.id]).answer) };
             }
             const targetList = onlyWrongFlag
               ? list.filter(q => (latest.answers ? ans : store.get().ans)[q.id]?.ok === 0)

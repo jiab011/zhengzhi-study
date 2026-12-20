@@ -73,22 +73,23 @@
   }
 
   function multi(host, row, cfg) {
-    const { q, key } = row;
+    const { key } = row;
     const hl = window.ZZQuizHighlight;
     const ranges = part => hl.readRanges(cfg.getState(), key, part);
     hl.attach(host, {
       getState: cfg.getState, persist: cfg.save,
       rerender(el, _, part) {
-        el.innerHTML = part === 'explain' ? E.explainHtml(q.explain, ranges(part)) : E.rich(hl.slotText(el), ranges(part));
+        el.innerHTML = part === 'explain' ? E.explainHtml(row.q.explain, ranges(part)) : E.rich(hl.slotText(el), ranges(part));
       }
     });
     sessions.push({ destroy: () => hl.detach(host) });
     host.addEventListener('click', event => {
       if (hl.wasDrag() || hl.isMarkTarget(event.target)) event.preventDefault();
     });
-    function draw() {
+    function draw(previous = "") {
+      const q = row.q;
       const badge = row.w.cleared ? '' : ZZQuizState.getWrongBadge(row.w);
-      host.innerHTML = `<section class="qz-card">
+      host.innerHTML = `<section class="qz-card" data-edit-card>
         <header class="qz-q-head"><span class="qz-q-type">多选</span>${esc(ZZQuizCats.labelOf(q.cat, q.sub))}
         <span class="qz-badge qz-badge-${row.twice ? 'twice' : 'once'}">${esc(badge)}</span></header>
         <div class="qz-q-stem"${hl.slotAttrs(key, 'stem')}>${E.rich(q.stem, ranges('stem'))}</div>
@@ -97,14 +98,28 @@
           return `<label class="qz-opt"><input type="checkbox" value="${k}"><b>${k}</b> <span${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
         }).join('')}</div>
         <p class="ct-feedback" aria-live="polite"></p>
-        <button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button></section>`;
+        <button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button>
+        ${ZZMcqEditor.button(row.original, cfg.getEdit())}</section>`;
       const submit = host.querySelector('button');
-      host.onchange = () => { submit.disabled = !host.querySelector(':checked'); };
+      const edit = host.querySelector('[data-mcq-edit]');
+      edit.onclick = () => ZZMcqEditor.open(edit, row.original, cfg.getEdit(), async draft => {
+        await cfg.saveEdit(draft);
+        draw(previous || cfg.lastPick());
+      });
+      host.onchange = event => {
+        if (event.target.closest('.qz-opts')) submit.disabled = !host.querySelector('.qz-opts :checked');
+      };
       submit.onclick = () => {
-        const pick = A.normMcqAnswer([...host.querySelectorAll(':checked')].map(x => x.value));
+        const pick = A.normMcqAnswer([...host.querySelectorAll('.qz-opts :checked')].map(x => x.value));
+        previous = pick;
+        feedback(pick, cfg.record(key, pick, pick === q.answer));
+      };
+      if (previous) feedback(previous);
+      function feedback(pick, result) {
         const ok = pick === q.answer;
-        const result = cfg.record(key, pick, ok);
-        for (const input of host.querySelectorAll('input')) {
+        submit.disabled = false;
+        for (const input of host.querySelectorAll('.qz-opts input')) {
+          input.checked = pick.includes(input.value);
           input.disabled = true;
           if (q.answer.includes(input.value)) input.parentNode.classList.add('is-correct');
           else if (input.checked) input.parentNode.classList.add('is-wrong');
@@ -113,8 +128,8 @@
         host.querySelector('.ct-feedback').innerHTML =
           `<strong>${ok ? '回答正确，已移出错题本' : '回答错误'} · 你的选择 ${pick} · 正确答案 ${esc(q.answer)}</strong><br><span${hl.slotAttrs(key, 'explain')}>${E.explainHtml(q.explain, ranges('explain'))}</span>`;
         submit.textContent = '重做本题';
-        submit.onclick = draw;
-        if (ok && result.prevWrong) {
+        submit.onclick = () => draw();
+        if (ok && result?.prevWrong) {
           const undo = document.createElement('button');
           undo.className = 'qz-link';
           undo.textContent = '撤回移出';

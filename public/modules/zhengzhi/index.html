@@ -83,7 +83,8 @@
   <div class="pop-quick-bar">
     <button class="pop-quick-btn mark-err" id="mcqMarkErrBtn" type="button">✕ 标错划线</button>
     <button class="pop-quick-btn mark-hl" id="mcqMarkHlBtn" type="button">★ 重点高亮</button>
-    <button class="mini-btn" id="mcqPopClose" type="button" style="height:28px;padding:0 7px;">Esc</button>
+    <button class="mini-btn" id="mcqPopDelete" type="button" style="display:none">删除</button>
+    <button class="mini-btn" id="mcqPopClose" type="button" style="height:28px;padding:0 7px;">取消</button>
   </div>
   <div class="pop-row">
     <input class="pop-input" id="mcqPopInput" type="text" autocomplete="off" aria-label="输入个人批注" />
@@ -162,7 +163,7 @@
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
-    scripts.unshift(core + 'shell-timer.js', core + 'shell-draw.js');
+    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'shell-timer.js', core + 'shell-draw.js');
     scripts.forEach(function (src) {
       var s = document.createElement('script');
       s.src = src;

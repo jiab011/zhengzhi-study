@@ -722,7 +722,17 @@
 .gj-nt,
 .gj-nt-more,
 .gj-hl-popover {
-  --nm-accent: #C24D3C;
+  --nm-accent: #AB701D;
+  --nm-tint: #FFF0A1;
+  --nm-bg: #FFFBEB;
+  --nm-bd: #E6D5AC;
+  --nm-ink: #804411;
+}
+.gj-nm[data-c="clay"],
+.gj-nt[data-c="clay"],
+.gj-nt-more[data-c="clay"],
+.gj-hl-popover[data-c="clay"] {
+  --nm-accent: #B05446;
   --nm-tint: rgba(194, 77, 60, 0.13);
   --nm-bg: #FDF0ED;
   --nm-bd: #E7B9AF;
@@ -764,21 +774,8 @@
   border-radius: 3px;
   background: var(--nm-tint);
   cursor: pointer;
-  text-decoration: underline dashed var(--nm-accent);
-  text-decoration-thickness: 1.5px;
-  text-underline-offset: 3px;
+  box-decoration-break: clone;
   transition: background-color 0.12s;
-}
-.gj-nm::after {
-  content: "✎";
-  font-size: 0.68em;
-  vertical-align: super;
-  margin-left: 1px;
-  color: var(--nm-accent);
-  opacity: 0.85;
-}
-.gj-nm.is-cont::after {
-  content: none;
 }
 .gj-nm.is-hot {
   background: color-mix(in srgb, var(--nm-accent) 16%, transparent);
@@ -793,16 +790,16 @@
 
 .gj-nt {
   display: inline-block;
-  max-width: min(100%, 22em);
-  margin: 0 0 0 6px;
-  padding: 1px 8px 1px 7px;
-  font: 500 12.5px/1.55 var(--font-note);
+  box-sizing: border-box;
+  max-width: min(100%, 38em);
+  margin: 2px 4px;
+  padding: 2px 8px;
+  font: 500 13px/1.65 var(--font-note);
   color: var(--nm-ink);
   text-align: left;
   background: var(--nm-bg);
   border: 1px solid var(--nm-bd);
-  border-left: 2.5px solid var(--nm-accent);
-  border-radius: 3px 7px 7px 3px;
+  border-radius: 6px;
   vertical-align: baseline;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
@@ -1629,6 +1626,7 @@ tr.gj-jump-flash > td {
 .gj-c-dot:hover {
   transform: scale(1.14);
 }
+.gj-c-dot.is-amber { background: #E6AA39; color: #CE902A; }
 .gj-c-dot.is-clay { background: #C24D3C; color: #C24D3C; }
 .gj-c-dot.is-ink  { background: #4A6FA5; color: #4A6FA5; }
 .gj-c-dot.is-moss { background: #5F7F6A; color: #5F7F6A; }
@@ -2530,6 +2528,8 @@ tr.gj-jump-flash > td {
 }
 .gj-u-mark-note {
   display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   font-family: var(--font-note);
   font-size: 13px;
   line-height: 1.38;
