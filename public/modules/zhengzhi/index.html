@@ -15,11 +15,13 @@
         el.setAttribute('href', el.getAttribute('data-file-href'));
       });
     } else if (typeof fetch === 'function') {
-      window.__ZZ_DATA_PROMISE__ = fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin' });
+      window.__ZZ_DATA_PROMISE__ = fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin', redirect:'error' });
       window.__ZZ_OVERRIDES_PROMISE__ = fetch('/api/modules/zhengzhi/blank-overrides', { credentials: 'same-origin', cache: 'no-store' }).catch(function () { return null; });
     }
   })();
 </script>
+<link rel="stylesheet" href="../../assets/css/knowledge.css">
+<script src="../../assets/js/core/return-anchor.js"></script>
 </head>
 <body>
 
@@ -144,6 +146,8 @@
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
     scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'shell-timer.js', core + 'shell-draw.js');
+    if (window.ZZReturnAnchor?.reader) scripts = scripts.filter(src => !/shell-(timer|draw)/.test(src));
+    scripts.unshift(core + 'knowledge-search.js');
     scripts.forEach(function (src) {
       var s = document.createElement('script');
       s.src = src;

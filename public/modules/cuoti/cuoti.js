@@ -6,11 +6,13 @@
   const search = $('search'), sort = $('sort'), twice = $('twice');
   const names = new Map(), sessions = [];
   let book, granted, src = '', cat = '', queue = [], page = 0;
+  let knowledge, committed = '', checking;
   let mode = params.get('mode') === 'list' ? 'list' : 'single';
   const pageSize = () => mode === 'list' ? 10 : 1;
   const notice = message => { $('notice').textContent = message; };
   // Do not let an untrusted query become a drawing key before authorization.
-  if (/xingce/i.test([...params.values()].join(' '))) history.replaceState(null, '', location.pathname);
+  const restricted = s => /xingce|xc-/i.test(s);
+  if (restricted([...params.values()].join(' '))) history.replaceState(history.state, '', location.pathname);
   const bar = document.querySelector('.topbar');
   window.ZZShell?.timer?.mount?.(bar);
   window.ZZShell?.draw?.mount?.(bar);
@@ -19,6 +21,7 @@
     if (disposed) return;
     disposed = true;
     accessSeq++;
+    knowledge?.dispose();
     names.clear();
     queue = [];
     src = cat = '';
@@ -36,12 +39,13 @@
     window.ZZShell?.draw?.refresh();
   }
   function reloadForAccessChange() {
+    knowledge?.dispose(true);
     dispose();
     history.replaceState(null, '', location.pathname);
     location.reload();
   }
   const auth = ZZAuth.mountAuthUI({
-    authArea: $('authArea'), modal: $('authModal'), onAuthChange: reloadForAccessChange
+    authArea: $('authArea'), modal: $('authModal'), onAuthChange: () => { window.ZZKnowledge?.accessChanged(); reloadForAccessChange(); }
   });
 
   function guard(src) {
@@ -71,25 +75,31 @@
     if (cat) p.set('cat', cat);
     if (twice.checked) p.set('twice', '1');
     if (sort.value === 'recent') p.set('sort', 'recent');
-    if (search.value.trim()) p.set('q', search.value.trim());
+    if (committed && !granted) p.set('q',committed);
     if (mode === 'list') p.set('mode', mode);
-    history.replaceState(null, '', location.pathname + (p.size ? '?' + p : ''));
+    history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : ''));
   }
 
-  function resetQueue() {
-    if (disposed) return;
-    counts();
-    updateUrl();
-    for (const id of ['single', 'list']) $(id).setAttribute('aria-pressed', mode === id);
-    const term = search.value.trim().toLowerCase();
-    queue = book.rows.filter(row => {
+  function selectRows(raw) {
+    const term = raw.trim().toLowerCase();
+    return book.rows.filter(row => {
+      if (!granted && (row.src === 'xingce' || row.bank === 'xingce' || restricted(row.qid))) return false;
       if (row.w.cleared || (src && src !== row.src) || (cat && cat !== row.cat) || (twice.checked && !row.twice)) return false;
       if (!term) return true;
       const { q, material } = row;
       return [q.stem, ...q.options, q.explain, material?.text, material?.title, ZZQuizCats.labelOf(q.cat, q.sub)]
         .join('\n').toLowerCase().includes(term);
     }).sort((a, b) => (sort.value === 'twice' && b.twice - a.twice) || (b.w.l || 0) - (a.w.l || 0));
-    page = 0;
+  }
+
+  function resetQueue(key, fallback = 0) {
+    if (disposed) return;
+    counts();
+    updateUrl();
+    for (const id of ['single', 'list']) $(id).setAttribute('aria-pressed', mode === id);
+    queue = selectRows(committed);
+    const index = queue.findIndex(r => r.key === key);
+    page = index < 0 ? Math.max(0,Math.min(fallback,Math.ceil(queue.length / pageSize())-1)) : Math.floor(index/pageSize());
     render();
   }
 
@@ -217,7 +227,7 @@
     book = await A.open(ids, me.user, notice, counts);
     if (disposed) { book.destroy(); return; }
     cat = book.rows.some(r => r.cat === params.get('cat')) ? params.get('cat') : '';
-    search.value = !granted && /xingce/i.test(params.get('q')) ? '' : params.get('q') || '';
+    search.value = committed = !granted && restricted(params.get('q')) ? '' : params.get('q') || '';
     twice.checked = params.get('twice') === '1';
     sort.value = params.get('sort') === 'recent' ? 'recent' : 'twice';
     search.disabled = false;
@@ -232,19 +242,52 @@
     };
     for (const id of ['list', 'single']) $(id).onclick = () => { mode = id; resetQueue(); };
     sort.onchange = twice.onchange = resetQueue;
-    search.oninput = resetQueue;
     resetQueue();
-    document.addEventListener('visibilitychange', async () => {
-      if (document.hidden || disposed) return;
+    async function recheck() {
+      if (disposed) return false;
+      if (checking) return checking;
       const seq = ++accessSeq;
-      const [result, profile] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
-      if (seq !== accessSeq) return;
-      if ((result.ok && granted !== result.data.some(m => m.id === 'xingce')) ||
-          (profile.ok && profile.user?.id !== me.user?.id)) reloadForAccessChange();
+      if (granted) $('reviewPage').inert = true;
+      checking = Promise.all([ZZApi.getModules(),ZZAuth.me()]).then(([result,profile]) =>
+        result.ok && profile.ok && granted === result.data.some(m => m.id === 'xingce') &&
+        profile.user?.id === me.user?.id).catch(() => false);
+      const ok = await checking;
+      checking = null;
+      if (seq !== accessSeq || disposed) return false;
+      if (!ok) { reloadForAccessChange(); return false; }
+      $('reviewPage').inert = false;
+      return true;
+    }
+    knowledge = window.ZZKnowledge?.mount({
+      moduleId:'cuoti', input:search,owner:ZZKnowledge.ownerOf(me.user),recheck,protected:() => granted,
+      ...book.knowledge,
+      card:'section[data-review-key]',committed:() => committed,
+      suggestLocal:term => selectRows(term).map(r => ({
+        key:r.key,badge:names.get(r.src),title:r.q.stem.slice(0,54),snippet:ZZQuizCats.labelOf(r.cat,r.sub)
+      })),
+      all:n => '筛选 ' + n + ' 道错题',
+      commitLocal(item,term) {
+        committed = term;
+        resetQueue(item.key);
+        const target = [...$('reviewPage').children].find(n => n.dataset.reviewKey === item.key);
+        target?.scrollIntoView({block:'center'});
+      },
+      live:() => !!(granted || committed || queue.some(r => r.w.cleared) ||
+        $('reviewPage').querySelector('input:checked,.mcq-editor,[data-qz-act="undo-clear"],.qz-exp')),
+      label:key => key ? '错题 ' + (queue.findIndex(r => r.key === key)+1) : '筛选列表',
+      capture:() => ({src,cat,twice:twice.checked,sort:sort.value,mode,page}),
+      restore(s,key) {
+        src = names.has(s.src) ? s.src : '';
+        cat = book.rows.some(r => r.cat === s.cat) ? s.cat : '';
+        twice.checked = !!s.twice;
+        sort.value = s.sort === 'recent' ? 'recent' : 'twice';
+        mode = s.mode === 'list' ? 'list' : 'single';
+        resetQueue(key,s.page);
+      }
     });
   }
 
-  window.addEventListener('pageshow', e => { if (e.persisted) reloadForAccessChange(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
   window.addEventListener('pagehide', e => { if (e.persisted) dispose(); });
   init().catch(() => {
     if (disposed) return;

@@ -13,11 +13,13 @@
     authArea: $('authArea'), modal: $('authModal'), onAuthChange: invalidateAccess
   });
   let current, questions, user, cat, sub, special, allowed;
-  let disposed = false, accessSeq = 0;
+  let disposed = false, accessSeq = 0, knowledge, view, committed = '', cursor = 0, checking;
+  const restricted = () => bank === 'xingce' || !!allowed;
   function dispose() {
     if (disposed) return;
     disposed = true;
     accessSeq++;
+    knowledge?.dispose();
     current?.destroy();
     store.destroy();
     D.reset();
@@ -35,24 +37,38 @@
   }
 
   function invalidateAccess() {
+    knowledge?.dispose(true);
+    ZZKnowledge.accessChanged();
     dispose();
     if (bank === 'xingce') location.replace('/');
     else location.reload();
   }
 
   async function recheck() {
+    if (disposed) return false;
+    if (checking) return checking;
     const seq = ++accessSeq;
-    const [modules, me] = await Promise.all([ZZApi.getModules(), ZZAuth.me()]);
-    if (seq !== accessSeq) return;
-    const granted = modules.ok && modules.data.some(m => m.id === 'xingce');
-    if (disposed || me.user?.id !== user?.id || (bank === 'moni' && granted !== allowed) || (bank === 'xingce' && !granted)) {
+    if (restricted()) content.inert = true;
+    checking = Promise.all([ZZApi.getModules(), ZZAuth.me()]).then(([modules,me]) => {
+      const granted = !!(me.ok && me.user && modules.ok && modules.data.some(m => m.id === 'xingce'));
+      return modules.ok && me.ok && me.user?.id === user?.id &&
+        (bank !== 'moni' || granted === allowed) && (bank !== 'xingce' || granted);
+    }).catch(() => false);
+    const ok = await checking;
+    checking = null;
+    if (seq !== accessSeq || disposed) return false;
+    if (!ok) {
+      knowledge?.dispose(true);
       dispose();
-      if (bank === 'xingce' && !granted) location.replace('/');
+      if (bank === 'xingce') location.replace('/');
       else location.reload();
+      return false;
     }
+    content.inert = false;
+    return true;
   }
   window.addEventListener('pagehide', e => { if (e.persisted) dispose(); });
-  window.addEventListener('pageshow', e => { if (e.persisted) recheck(); });
+  window.addEventListener('pageshow', e => { if (e.persisted) disposed ? location.reload() : recheck(); });
 
   const pools = {}, material = mid => D.getMaterial(bank, mid) || (allowed && D.getMaterial('xingce', mid));
   const cfg = {
@@ -131,6 +147,9 @@
   }
 
   function clear(mode, opts = {}) {
+    view = mode;
+    if (mode !== 'search') committed = '';
+    knowledge?.reset();
     current?.destroy();
     current = null;
     for (const node of [content, subbarMain, modes, filters]) {
@@ -142,7 +161,7 @@
     }
     const url = new URL(location.href);
     url.search = mode === 'wrong' ? '?view=wrongbook' : mode === 'mix' ? '?view=brush&from=mix' : '';
-    history.replaceState(null, '', url);
+    history.replaceState(history.state, '', url);
 
     const hideSubbar = !!opts.hideSubbar;
     if (subbar) subbar.hidden = hideSubbar;
@@ -250,31 +269,33 @@
     });
   }
 
-  function find() {
-    const rawTerm = search.value;
-    if (searchClear) searchClear.classList.toggle('show', rawTerm.length > 0);
-    const term = rawTerm.trim().toLowerCase();
-    if (!term) return bank === 'chongci' ? special.open() : category();
-    clear('search');
-    const backBtn = el(subbarMain, 'button', BACK_LABELS[bank] || '← 返回', 'qz-subbar-back');
-    backBtn.type = 'button';
-    backBtn.onclick = () => (bank === 'chongci' ? special.open() : category());
-    const hits = questions.filter(q => {
+  function findHits(raw) {
+    const term = raw.trim().toLowerCase();
+    return questions.filter(q => {
       const m = q.materialId && material(q.materialId);
       return [q.stem, ...q.options, q.explain, ...q.tags, m?.title, m?.text, JSON.stringify(m?.table || '')]
         .join(' ').toLowerCase().includes(term);
     });
+  }
+  function showHits(raw,id) {
+    if (!raw) return bank === 'chongci' ? special.open() : category();
+    committed = raw;
+    const hits = findHits(raw);
+    clear('search');
+    const backBtn = el(subbarMain, 'button', BACK_LABELS[bank] || '← 返回', 'qz-subbar-back');
+    backBtn.type = 'button';
+    backBtn.onclick = () => (bank === 'chongci' ? special.open() : category());
     el(subbarMain, 'span', '找到 ' + hits.length + ' 道题 · 同组材料完整展示', 'qz-subbar-label');
     const matches = grouped(hits);
     session(matches);
     if (hits.length) {
-      let index = 0;
+      cursor = Math.max(0,hits.findIndex(q => q.id === id));
       const nav = el(filters, 'div', '', 'qz-search-nav');
-      const counter = el(nav, 'span', '1 / ' + hits.length, 'qz-search-counter');
+      const counter = el(nav, 'span', (cursor+1) + ' / ' + hits.length, 'qz-search-counter');
       function jump(delta) {
-        index = (index + delta + hits.length) % hits.length;
-        counter.textContent = (index + 1) + ' / ' + hits.length;
-        const id = D.canonical(bank, hits[index].id);
+        cursor = (cursor + delta + hits.length) % hits.length;
+        counter.textContent = (cursor + 1) + ' / ' + hits.length;
+        const id = D.canonical(bank, hits[cursor].id);
         const target = [...content.querySelectorAll('article[data-qz-qid]')].find(a => a.dataset.qzQid === id);
         target?.scrollIntoView({ block: 'center' });
         target?.focus({ preventScroll: true });
@@ -282,17 +303,40 @@
       btn(nav, '上一题', () => jump(-1), false, 'qz-sub-pill');
       btn(nav, '下一题', () => jump(1), false, 'qz-sub-pill');
       btn(nav, '定位本题', () => jump(0), false, 'qz-sub-pill');
+      if (id) jump(0);
     }
   }
 
-  if (searchClear) {
-    searchClear.onclick = () => {
-      search.value = '';
-      searchClear.classList.remove('show');
-      if (bank === 'chongci') special.open();
-      else category();
-      search.focus();
-    };
+  function connectKnowledge() {
+    knowledge = ZZKnowledge.mount({
+      moduleId:bank,input:search,clear:searchClear,owner:ZZKnowledge.ownerOf(user),recheck,protected:restricted,
+      card:'article[data-qz-qid],article[data-paper]',
+      clock:() => current?.getClockSnapshot?.(),committed:() => committed,
+      suggestLocal:term => findHits(term).map(q => ({
+        key:q.id,title:q.stem.slice(0,52),badge:C.getLabel(q.cat),snippet:C.labelOf(q.cat,q.sub)
+      })),
+      all:n => '显示全部 ' + n + ' 道题',
+      commitLocal(item,term) {
+        if (current?.mode === 'exam' && !current.isSubmitted()) {
+          ZZKnowledge.notice('请先交卷或退出模考，再切换到搜题结果');
+          return false;
+        }
+        showHits(term,item.key);
+      },
+      // These sessions own non-serializable order, corrections or protected rows.
+      live:() => restricted() || ['mix','exam','search','wrong'].includes(view) ||
+        !!content.querySelector('.mcq-editor,[data-qz-act="undo-clear"],.qz-mat-toggle[aria-expanded="false"]') ||
+        [...content.querySelectorAll('.qz-mat-body')].some(n => n.scrollTop || n.scrollLeft),
+      capture:() => ({ view,cat,sub,cursor,selection:special.position?.() }),
+      label:(id,card) => card?.dataset.qzQid ? '第 ' + ([...content.querySelectorAll('article[data-qz-qid]')].indexOf(card)+1) + ' 题'
+        : bank === 'chongci' ? '试卷列表' : '筛选列表',
+      restore(s,id) {
+        if (s.view === 'special' && bank === 'chongci') special.open();
+        else category(s.cat,s.sub);
+        const key = id && D.canonical(bank,id);
+        return [...content.querySelectorAll('article[data-qz-qid]')].find(n => n.dataset.qzQid === key);
+      }
+    });
   }
 
   async function load(id, manifest, index) {
@@ -312,12 +356,12 @@
     try {
       const [profile, modules] = await Promise.all([ZZAuth.me(), ZZApi.getModules()]);
       if (disposed) return;
+      if (!profile.ok || !modules.ok) throw Error('来源暂不可用');
       user = profile.user;
       window.ZZShell?.draw?.setUser?.(user);
-      const granted = modules.ok && modules.data.some(m => m.id === 'xingce');
+      const granted = !!user && modules.data.some(m => m.id === 'xingce');
       auth.setUser(user);
       allowed = bank === 'moni' && granted;
-      document.addEventListener('visibilitychange', () => { if (!document.hidden && !disposed) recheck(); });
       if (bank === 'xingce' && !granted) {
         if (subbar) subbar.hidden = true;
         content.textContent = '请登录有访问权限的账号。';
@@ -364,11 +408,12 @@
         content, filters, subbarMain, modes, grouped, category
       });
       search.disabled = false;
-      search.oninput = find;
+
       if (params.get('view') === 'wrongbook') wrongBook();
       else if (bank === 'chongci') special.open();
       else if (bank === 'moni' && params.get('from') === 'mix') openMixSession();
       else category();
+      connectKnowledge();
     } catch (err) {
       if (disposed) return;
       console.warn('题库加载失败', err);

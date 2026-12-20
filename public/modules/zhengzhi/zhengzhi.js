@@ -80,7 +80,7 @@
         const json = await resp.json();
         if (json && json.overrides) {
           const clean = normalizeBlankOverridesObj(json.overrides);
-          saveOverridesLocalCache(clean);
+          if (!ZZReturnAnchor.reader) saveOverridesLocalCache(clean);
           return clean;
         }
       }
@@ -97,7 +97,7 @@
     }
     const resp = window.__ZZ_DATA_PROMISE__
       ? await window.__ZZ_DATA_PROMISE__
-      : await fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin' });
+      : await fetch('/data/zhengzhi/zhengzhi.json', { credentials: 'same-origin', redirect:'error' });
     window.__ZZ_DATA_PROMISE__ = null;
     if (!resp.ok) {
       throw new Error('题库加载失败：HTTP ' + resp.status);
@@ -147,10 +147,11 @@
     return emptyState();
   }
   function saveLocalOnly() {
+    if (ZZReturnAnchor.reader) return;
     try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(state)); } catch (e) { return false; }
   }
 
-  let state = loadStateFromStorage(GUEST_KEY);
+  let state = ZZReturnAnchor.reader ? emptyState() : loadStateFromStorage(GUEST_KEY);
 
   function setSyncDot(st) {
     syncStatus = st;
@@ -178,6 +179,7 @@
   }
 
   function saveState(requireLocal = false) {
+    if (ZZReturnAnchor.reader) return false;
     if (saveLocalOnly() === false && requireLocal) return false;
     if (IS_ONLINE && currentUser) {
       syncDirty = true;
@@ -1412,6 +1414,8 @@
     }
 
     function saveBlankOverrides(immediate) {
+      if (ZZReturnAnchor.reader) return;
+      knowledge?.invalidate();
       saveOverridesLocalCache(blankOverrides);
       if (!IS_ONLINE) {
         overridesSyncStatus = 'local';
@@ -2308,20 +2312,68 @@
 
     const searchInput = document.getElementById('searchInput');
     const searchClear = document.getElementById('searchClear');
-    function applySearch() {
-      const q = searchInput.value.trim().toLowerCase();
-      searchClear.classList.toggle('show', q.length > 0);
-      document.querySelectorAll('.unit-card').forEach(card => {
-        const match = !q || card.dataset.search.includes(q);
-        card.classList.toggle('hidden-by-search', !match);
+    let knowledge, committed = '', confirmed = !IS_ONLINE;
+    function applySearch(term) {
+      committed = term;
+      searchInput.value = term;
+      const q = term.trim().toLowerCase();
+      searchClear.classList.toggle('show',!!q);
+      for (const card of document.querySelectorAll('.unit-card')) {
+        card.classList.toggle('hidden-by-search',!!q && !card.dataset.search.includes(q));
+      }
+    }
+    function filters(hidden,wrong) {
+      for (const key of ['xh','pk','mcq']) {
+        document.body.classList.toggle('hide-' + key,hidden.includes(key));
+        document.querySelector('[data-toggle="' + key + '"]').classList.toggle('active',!hidden.includes(key));
+      }
+      document.body.classList.toggle('wrong-only',wrong);
+      chipWrong.classList.toggle('active-wrong',wrong);
+    }
+    function connectKnowledge() {
+      searchInput.disabled = ZZReturnAnchor.reader;
+      knowledge = ZZKnowledge.mount({
+        moduleId:'zhengzhi',input:searchInput,clear:searchClear,zhengzhi:DATA,
+        owner:confirmed ? ZZKnowledge.ownerOf(currentUser) : null,
+        card:'[data-mcq-card]',committed:() => committed,
+        live:() => !!(committed || editingBlankUnits.size || document.querySelector('.mcq-editor')),
+        blanks:f => blockMetaMap.has(f.slot) ? getBlockActiveBlanks(f.slot) : f.blanks,
+        suggestLocal(term) {
+          return [...document.querySelectorAll('.unit-card')].filter(n => n.dataset.search.includes(term.toLowerCase()))
+            .map(n => ({key:n.id,title:unitMap.get(n.id).title,badge:'单元',snippet:unitMap.get(n.id).chapterTitle}));
+        },
+        all:n => '筛选本页 ' + n + ' 个单元',
+        commitLocal(item,term) {
+          applySearch(term);
+          if (item.key) document.getElementById(item.key)?.scrollIntoView({block:'start'});
+        },
+        capture:() => ({
+          hidden:['xh','pk','mcq'].filter(k => document.body.classList.contains('hide-'+k)),
+          wrong:chipWrong.classList.contains('active-wrong'),collapsed:document.body.classList.contains('sidebar-collapsed'),
+          toc:document.getElementById('tocSidebar').scrollTop
+        }),
+        restore(s) {
+          filters(s.hidden,!!s.wrong);
+          applySearch('');
+          document.body.classList.toggle('sidebar-collapsed',!!s.collapsed);
+          document.getElementById('tocSidebar').scrollTop = s.toc;
+        },
+        locate(t,f) {
+          filters(['xh','pk','mcq'].filter(k => document.body.classList.contains('hide-'+k) &&
+            k !== (t.pk ? 'pk' : 'xh')),false);
+          applySearch('');
+          const unit = document.getElementById(t.unit);
+          if (!unit) return;
+          if (t.pk) {
+            const node = unit.querySelector('[data-pk-key="' + CSS.escape(t.pk) + '"]');
+            return f?.role === '原句' ? node?.querySelector('.pk-text') : node;
+          }
+          if (!t.block) return unit.querySelector('.unit-title');
+          const block = unit.querySelector('[data-xh-block="' + CSS.escape(t.block) + '"]');
+          return block?.querySelector(t.slot?.endsWith(':label') ? '.xh-callout-badge' : '[data-xh-content]');
+        }
       });
     }
-    searchInput.addEventListener('input', applySearch);
-    searchClear.addEventListener('click', () => {
-      searchInput.value = '';
-      applySearch();
-      searchInput.focus();
-    });
 
     document.getElementById('btnResetAll').addEventListener('click', () => {
       const who = currentUser ? ('账号「' + currentUser.username + '」') : '当前游客';
@@ -2621,6 +2673,7 @@
 
     function applyLoggedInUser(user, serverState) {
       currentUser = user;
+      confirmed = true;
       window.ZZShell?.draw?.setUser?.(user);
       syncStatus = 'ok';
       syncDirty = false;
@@ -2673,6 +2726,12 @@
       }
       renderAuthArea();
       renderAll();
+      if (knowledge) {
+        knowledge.dispose(true);
+        ZZKnowledge.accessChanged();
+        applySearch('');
+        connectKnowledge();
+      }
     }
 
     authArea.addEventListener('click', async (e) => {
@@ -2694,6 +2753,10 @@
           try { localStorage.removeItem(LOCAL_CUR_USER_KEY); } catch (err) {}
         }
         currentUser = null;
+        knowledge?.dispose(true);
+        ZZKnowledge.accessChanged();
+        applySearch('');
+        connectKnowledge();
         window.ZZShell?.draw?.setUser?.(null);
         syncDirty = false;
         const adminModal = document.getElementById('adminUsersModal');
@@ -2823,6 +2886,7 @@
           const resp = await fetch('/api/me', { credentials: 'same-origin', cache: 'no-store' });
           if (resp.ok) {
             const data = await resp.json();
+            confirmed = true;
             if (data && data.user) {
               applyLoggedInUser(data.user, data.state);
               return;
@@ -2846,8 +2910,9 @@
       fabTop.classList.toggle('show', window.scrollY > 500);
     }, { passive: true });
 
+    searchInput.disabled = true;
     renderAll();
-    initSession();
+    if (!ZZReturnAnchor.reader) await initSession();
 
     if ('IntersectionObserver' in window) {
       let activeToc = null;
@@ -2871,6 +2936,7 @@
     const compact = window.matchMedia('(max-width: 1080px)');
     compact.addEventListener('change', () => document.body.classList.toggle('sidebar-collapsed', compact.matches));
     if (compact.matches) document.body.classList.add('sidebar-collapsed');
+    connectKnowledge();
     document.addEventListener('zz:draw-mode', e => {
       if (e.detail.on && compact.matches) document.body.classList.add('sidebar-collapsed');
     });

@@ -1590,6 +1590,7 @@
 
     function submit() {
       if (submitted || mode !== 'exam') return null;
+      global.ZZKnowledge?.beforeSubmit();
       var elap = currentElapsedMs();
       finalDurMs = countUp ? elap : Math.min(elap, timeLimitMs);
       submitted = true;
@@ -1975,6 +1976,7 @@
       restart: restart,
       destroy: destroy,
       getReport: function () { return report; },
+      getClockSnapshot: function () { return mode === 'exam' ? examAdapter.get() : null; },
       isSubmitted: function () { return submitted; },
       remainingMs: function () { return submitted ? 0 : remainingMs(); },
       setOrderMode: setOrderMode,

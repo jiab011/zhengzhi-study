@@ -64,7 +64,7 @@
   }
 
   async function json(path) {
-    const result = await fetch('/data/' + path, { credentials: 'same-origin' });
+    const result = await fetch('/data/' + path, { credentials: 'same-origin',redirect:'error' });
     if (!result.ok) throw Error('无法读取题库');
     return result.json();
   }
@@ -85,12 +85,19 @@
     return n <= 340 ? 'jingji' : 'gongwen';
   }
 
-  async function gongjiQuestions(ids) {
-    const { sections } = await json('gongji/manifest.json');
+  async function gongjiQuestions(ids, projection) {
+    const manifest = await json('gongji/manifest.json');
+    const { sections } = manifest;
+    if (projection) projection.manifest = { schemaVersion:manifest.schemaVersion,sections };
     const hints = new Set(ids.map(sectionHint));
     const out = new Map();
     async function load(section) {
+      if (!/^[a-z]+$/.test(section.id) || section.file !== section.id + '.json') throw Error('板块无效');
       const data = await json('gongji/' + section.file);
+      if (projection && data.sectionId === section.id) {
+        const {schemaVersion,sectionId,units} = data;
+        projection.shards.set(sectionId,{schemaVersion,sectionId,units});
+      }
       for (const q of data.mcqs) {
         out.set(q.id, q.deprecated ? null : {
           id: q.id, cat: section.id, sub: null, qType: q.qType,
@@ -106,7 +113,7 @@
     return out;
   }
 
-  async function aggregate(stateMap, visibleIds, onNotice = () => {}) {
+  async function aggregate(stateMap, visibleIds, onNotice = () => {}, projection) {
     const D = window.ZZQuizData;
     const rows = active(stateMap, visibleIds);
     const granted = visibleIds.includes('xingce');
@@ -120,7 +127,7 @@
           const data = await json('moni/pool-zhengzhi.json');
           politics = new Map(data.questions.map(q => [q.id, q]));
         } else if (bank === 'gongji') {
-          basics = await gongjiQuestions(ids);
+          basics = await gongjiQuestions(ids,projection);
         } else {
           if (bank === 'xingce' && !granted) throw Error('来源不可用');
           const manifest = await D.loadManifest(bank);
@@ -189,7 +196,8 @@
         states[src] = await stores[src].hydrate(user);
       }
     }));
-    const rows = await aggregate(states, ids, onNotice);
+    const projection = {shards:new Map()};
+    const rows = await aggregate(states, ids, onNotice,projection);
     const allowed = new Set(rows);
 
     // Serialize read-modify-write per booklet so rapid answers never overwrite
@@ -295,6 +303,7 @@
     }
     return {
       rows, practice,
+      knowledge:{manifest:projection.manifest,gongji:id => projection.shards.get(id)},
       summary: () => summarize(rows, ids),
       flush: () => Promise.all([...Object.values(pending), ...Object.values(stores).map(s => s.flush())]),
       destroy: () => Object.values(stores).forEach(s => s.destroy())

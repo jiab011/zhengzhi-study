@@ -1,4 +1,5 @@
 ZZQuizPage('books', ({ index, questions, rows, session, clear, el, tabBtn, subBtn, content, filters, subbarMain }) => {
+  let selected;
   const books = index.length ? index : [...new Set(questions.map(q => q.book).filter(Boolean))]
     .map(id => ({ id, title: id === 'wen' ? '行测文' : '行测理', raw: {} }));
   const order = (a, b) => a.bookOrder - b.bookOrder;
@@ -10,12 +11,13 @@ ZZQuizPage('books', ({ index, questions, rows, session, clear, el, tabBtn, subBt
     b.chapters = chapters.map(c => {
       const selected = rows(c);
       const group = selected.length ? selected : all.filter(q => (q.chapterId || q.chapterTitle) === (c.id || c.chapterId));
-      return { title: c.title || c.name || c.chapterTitle, group };
+      return { id:c.id || c.chapterId || group[0]?.id, title: c.title || c.name || c.chapterTitle, group };
     });
     b.count = b.chapters.reduce((n, c) => n + c.group.length, 0);
   }
   function open(book = books[0], chapter = book?.chapters[0]) {
     clear('special');
+    selected = {bookId:book?.id,chapterId:chapter?.id};
     const tabs = el(subbarMain, 'div', '', 'qz-tabs');
     tabs.setAttribute('role', 'tablist');
     tabs.setAttribute('aria-label', '行测册别');
@@ -25,5 +27,5 @@ ZZQuizPage('books', ({ index, questions, rows, session, clear, el, tabBtn, subBt
     for (const c of book.chapters) subBtn(toc, c.title, c.group.length, () => open(book, c), c === chapter);
     session(chapter.group);
   }
-  return { label: '按书顺序', open: () => open() };
+  return { position:() => selected, label: '按书顺序', open: () => open() };
 });

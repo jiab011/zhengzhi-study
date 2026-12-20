@@ -1,4 +1,5 @@
 ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el, content, subbarMain }) => {
+  let position;
   const papers = index.length ? index : [...new Set(questions.map(q => q.paperId).filter(Boolean))]
     .map((id, i) => ({ id, title: '全真冲刺模拟卷 ' + (i + 1), raw: {} }));
   const draftKey = p => 'chongci:draft:' + (user?.id ?? 'guest') + ':' + p.id;
@@ -43,6 +44,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
 
   function open() {
     clear('special');
+    position = {phase:'list'};
     if (subbarMain) {
       const label = el(subbarMain, 'span', '', 'qz-subbar-label');
       el(label, 'b', papers.length + ' 套全真冲刺模拟卷');
@@ -63,6 +65,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
       const priorAnswered = prior && prior.picks ? Object.keys(prior.picks).length : 0;
 
       const card = el(grid, 'article', '', 'cc-paper-card');
+      card.dataset.paper = p.id;
       const top = el(card, 'div', '', 'cc-paper-top');
       el(top, 'span', String(idx + 1).padStart(2, '0'), 'cc-paper-no');
       if (prior) {
@@ -100,6 +103,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
 
       function start(resume) {
         clear('exam', { hideSubbar: true });
+        position = {paperId:p.id,phase:'exam'};
         let answers = {};
         session(list, {
           mode: 'exam',
@@ -112,6 +116,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
           resume,
           onDraft(value) { answers = value.picks; draft(p, value); },
           addSession(result) {
+            position = {paperId:p.id,phase:'submitted',sessionId:result.id};
             result.answers = list.map(q => answers[q.id] || '-').join('');
             const state = store.get();
             state.ui[bestKey] = Math.max(best, result.score);
@@ -156,6 +161,7 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
           Object.assign(report, latest.answers ? score(report) : { score: latest.score, maxScore: latest.maxScore });
           const openReview = (onlyWrongFlag) => {
             clear('exam', { hideSubbar: true });
+            position = {paperId:p.id,phase:'review',sessionId:latest.id,onlyWrong:onlyWrongFlag};
             const bar = el(content, 'div', '', 'cc-review-bar');
             const back = el(bar, 'button', '← 返回试卷列表', 'qz-exam-back');
             back.type = 'button';
@@ -176,5 +182,6 @@ ZZQuizPage('papers', ({ index, questions, rows, store, user, session, clear, el,
       }
     });
   }
-  return { label: '全真模考', open };
+  return { label: '全真模考', open, position:() => ({...position,
+    onlyWrong:position?.onlyWrong || !!content.querySelector('[data-qz-act="only-wrong"][aria-pressed="true"]')}) };
 });
