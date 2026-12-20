@@ -6,8 +6,7 @@
   const twice = active.filter(w => w.twice || w.n >= 2).length;
   const parts = [
     { key: 'questions', label: '已刷', done, total },
-    { key: 'wrong', label: '错题本' + (twice ? ' · 二次错误 ' + twice : ''),
-      done: active.length, total: null, href: '/xingce?view=wrongbook' }
+    { key: 'wrong', label: '错题本', done: active.length, total: null, twice, href: '/xingce?view=wrongbook' }
   ];
   return { done, total, parts };
 };

@@ -11,8 +11,7 @@
     ]).size,
       total: mod.totals?.papers ?? mod.stats?.find(x => x.key === 'papers')?.total ?? 6 },
     { key: 'questions', label: '已刷', done, total },
-    { key: 'wrong', label: '错题本' + (twice ? ' · 二次错误 ' + twice : ''),
-      done: active.length, total: null, href: '/chongci?view=wrongbook' }
+    { key: 'wrong', label: '错题本', done: active.length, total: null, twice, href: '/chongci?view=wrongbook' }
   ];
   return { done, total, parts };
 };

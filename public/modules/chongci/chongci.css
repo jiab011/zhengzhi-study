@@ -1,9 +1,178 @@
 @import url("/modules/moni/moni.css");
-.paper-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,325px),1fr)); }
-.paper-grid .qz-card { background: #fffefc; padding: 22px; }
-.paper-grid h2 { font: bold 21px var(--font-serif); margin: 0 0 12px; }
-.paper-grid p { color: var(--ink-muted); }
-.score-dialog { width: min(720px,94vw); max-height: 86vh; border: 1px solid var(--border); background: var(--bg); border-radius: 16px; }
-.score-dialog::backdrop { background: rgb(38 30 22 / 38%); }
-.score-dialog .tabs { justify-content: flex-end; }
-.qz-exam-bar { flex-wrap: wrap; }
+
+/* ===== 6-Paper Hall Grid (matching module 1/2 warm paper craft) ===== */
+.paper-grid {
+  display: grid;
+  gap: 18px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr));
+  max-width: 1140px;
+  margin: 0 auto;
+}
+.cc-paper-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: #FFFDFA;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  padding: 20px 22px 18px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+.cc-paper-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-md);
+  border-color: var(--border-strong);
+}
+.cc-paper-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.cc-paper-no {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--crimson);
+  color: #fff;
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.14);
+  flex-shrink: 0;
+}
+.cc-paper-status {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cc-paper-status.is-new {
+  background: var(--surface-tint);
+  border: 1px solid var(--border);
+  color: var(--ink-subtle);
+}
+.cc-paper-status.is-draft {
+  background: var(--amber-soft);
+  border: 1px solid var(--amber-border);
+  color: var(--amber);
+}
+.cc-paper-status.is-done {
+  background: var(--green-soft);
+  border: 1px solid var(--green-border);
+  color: var(--green);
+}
+.cc-paper-title {
+  margin: 0;
+  font-family: var(--font-serif);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--ink-pure);
+  line-height: 1.35;
+}
+.cc-paper-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  color: var(--ink-muted);
+}
+.cc-paper-score-line {
+  font-size: 12.5px;
+  color: var(--ink-subtle);
+  font-variant-numeric: tabular-nums;
+}
+.cc-paper-score-line b { color: var(--crimson); font-weight: 700; }
+.cc-paper-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 2px;
+}
+.cc-paper-actions .qz-btn {
+  height: 35px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+.cc-paper-actions .qz-btn-ghost {
+  background: var(--surface-soft);
+  border-color: var(--border-strong);
+  color: var(--ink);
+}
+.cc-paper-actions .qz-btn-ghost:hover {
+  background: var(--surface-tint);
+  border-color: var(--crimson-border);
+  color: var(--crimson);
+}
+
+/* ===== Review Header (when inspecting wrong questions from score report) ===== */
+.cc-review-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  max-width: 920px;
+  margin: 0 auto 14px;
+  padding: 10px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.cc-review-title {
+  font-family: var(--font-serif);
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--ink-pure);
+}
+
+/* ===== Score Report Modal ===== */
+.score-dialog {
+  width: min(740px, 94vw);
+  max-height: 88vh;
+  padding: 20px 22px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 16px;
+  box-shadow: var(--shadow-float);
+  color: var(--ink);
+}
+.score-dialog::backdrop {
+  background: rgba(24, 24, 27, 0.42);
+  backdrop-filter: blur(3px);
+}
+.score-dialog-note {
+  display: block;
+  margin: 10px 2px 12px;
+  font-size: 12.5px;
+  color: var(--ink-subtle);
+}
+.score-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.score-dialog-actions .qz-btn {
+  border-radius: 999px;
+  height: 34px;
+  padding: 0 15px;
+}

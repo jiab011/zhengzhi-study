@@ -267,6 +267,26 @@
 
       var statsHtml = sum.parts.map(function (p, pIdx) {
         var link = localLink(p.href);
+        if (p.key === 'wrong' || (p.total == null && link)) {
+          var wrongCount = Number(p.done) || 0;
+          var twiceCount = Number(p.twice) || 0;
+          if (!twiceCount && typeof p.label === 'string') {
+            var m = /二次错误\s*(\d+)/.exec(p.label);
+            if (m) twiceCount = Number(m[1]) || 0;
+          }
+          var pillsHtml = wrongCount === 0
+            ? '<span class="hub-pill hub-pill-muted">暂无错题</span>'
+            : '<span class="hub-pill hub-pill-warn">待攻克 ' + esc(wrongCount) + ' 题</span>' +
+              (twiceCount > 0 ? '<span class="hub-pill hub-pill-danger">二次错误 ' + esc(twiceCount) + '</span>' : '');
+          return (
+            (link ? '<a href="' + esc(p.href) + '" class="hub-stat-row hub-stat-wrong is-link"' : '<div class="hub-stat-row hub-stat-wrong"') +
+            ' data-stat-idx="' + pIdx + '">' +
+              '<span class="hub-stat-label">错题本</span>' +
+              '<span class="hub-wrong-pills">' + pillsHtml + '</span>' +
+              '<span class="hub-stat-num"><b>' + esc(wrongCount) + '</b> 题</span>' +
+            (link ? '</a>' : '</div>')
+          );
+        }
         var base = p.total == null ? sum.total : p.total;
         var pPct = base > 0 ? Math.min(100, Math.round((p.done / base) * 100)) : 0;
         return (

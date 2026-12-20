@@ -1,10 +1,12 @@
-// Shared page controller. Public entry point also used by the paper and book adapters.
+// Shared page controller for modules 3/4/5 (moni / chongci / xingce).
 (() => {
   'use strict';
   const bank = document.body.dataset.bank;
   const D = ZZQuizData, C = ZZQuizCats, E = ZZQuizEngine;
   const $ = id => document.getElementById(id);
-  const content = $('content'), modes = $('modes'), filters = $('filters'), search = $('search');
+  const content = $('content'), modes = $('modes'), filters = $('filters');
+  const subbar = $('subbar'), subbarMain = $('subbarMain');
+  const search = $('search'), searchClear = $('searchClear');
   const params = new URLSearchParams(location.search);
   const store = ZZQuizState.createStore(bank, { onNotice: msg => $('notice').textContent = msg });
   const auth = ZZAuth.mountAuthUI({
@@ -27,43 +29,97 @@
     getGroupQuestions: q => q.materialId ? Object.values(pools).flat().filter(x => x.materialId === q.materialId) : []
   };
 
+  const BACK_LABELS = {
+    moni: '← 返回开刷模拟题',
+    chongci: '← 返回全真模考',
+    xingce: '← 返回北宋行测文理'
+  };
+
   function progress() {
     const state = store.get();
     const done = questions.filter(q => Object.hasOwn(state.ans, D.canonical(bank, q.id))).length;
-    $('progress').textContent = '已刷 ' + done + ' / ' + questions.length;
-    const wrong = $('wrong');
-    if (wrong) wrong.textContent = '错题本 · ' + ZZQuizState.getActiveWrongIds(state).length;
+    const node = $('progress');
+    if (!node) return;
+    node.replaceChildren(
+      document.createTextNode('已刷 '),
+      Object.assign(document.createElement('span'), { className: 'qz-ok', textContent: String(done) }),
+      document.createTextNode(' / '),
+      Object.assign(document.createElement('b'), { textContent: String(questions.length) })
+    );
   }
 
   function el(parent, tag, text, cls) {
     const node = document.createElement(tag);
-    node.className = cls || '';
-    node.textContent = text || '';
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
     parent.append(node);
     return node;
   }
 
-  function btn(parent, text, click, active = false) {
-    const b = el(parent, 'button', text, 'choice');
+  function btn(parent, text, click, active = false, cls = 'choice') {
+    const b = el(parent, 'button', text, cls);
     b.type = 'button';
-    b.setAttribute('aria-pressed', active);
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
     b.onclick = click;
     return b;
   }
 
-  function clear(mode) {
+  function tabBtn(parent, title, count, click, active = false) {
+    const b = el(parent, 'button', '', 'qz-tab' + (active ? ' is-active' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    b.append(document.createTextNode(title));
+    if (count != null) el(b, 'span', String(count), 'qz-tab-count');
+    b.onclick = click;
+    return b;
+  }
+
+  function subBtn(parent, title, count, click, active = false) {
+    const b = el(parent, 'button', '', 'qz-sub-pill' + (active ? ' is-active' : ''));
+    b.type = 'button';
+    b.setAttribute('aria-pressed', active ? 'true' : 'false');
+    b.append(document.createTextNode(title));
+    if (count != null) el(b, 'span', String(count), 'qz-sub-pill-n');
+    b.onclick = click;
+    return b;
+  }
+
+  function clear(mode, opts = {}) {
     current?.destroy();
     current = null;
-    for (const node of [content, modes, filters]) node.replaceChildren();
-    if (mode !== 'search') search.value = '';
+    for (const node of [content, subbarMain, modes, filters]) {
+      if (node) node.replaceChildren();
+    }
+    if (mode !== 'search') {
+      search.value = '';
+      if (searchClear) searchClear.classList.remove('show');
+    }
     const url = new URL(location.href);
     url.search = mode === 'wrong' ? '?view=wrongbook' : mode === 'mix' ? '?view=brush&from=mix' : '';
     history.replaceState(null, '', url);
-    btn(modes, '错题本', wrongBook, mode === 'wrong').id = 'wrong';
-    const segment = el(modes, 'div', '', 'segment');
-    if (bank === 'chongci') btn(segment, special.label, special.open, mode === 'special');
-    btn(segment, bank === 'chongci' ? '按分类精刷' : '按分类刷', () => category(), mode === 'cat');
-    if (bank !== 'chongci') btn(segment, special.label, special.open, mode === 'special' || mode === 'mix');
+
+    const hideSubbar = !!opts.hideSubbar;
+    if (subbar) subbar.hidden = hideSubbar;
+
+    if (!hideSubbar && mode !== 'wrong' && mode !== 'search') {
+      if (bank === 'moni') {
+        const trigger = el(modes, 'button', special.label, 'qz-mix-trigger');
+        trigger.type = 'button';
+        trigger.onclick = special.open;
+      } else if (bank === 'chongci') {
+        const seg = el(modes, 'div', '', 'qz-seg');
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', '学习视图');
+        btn(seg, special.label, special.open, mode === 'special', 'qz-seg-btn' + (mode === 'special' ? ' is-active' : ''));
+        btn(seg, '按分类精刷', () => category(), mode === 'cat', 'qz-seg-btn' + (mode === 'cat' ? ' is-active' : ''));
+      } else {
+        const seg = el(modes, 'div', '', 'qz-seg');
+        seg.setAttribute('role', 'group');
+        seg.setAttribute('aria-label', '学习视图');
+        btn(seg, '按分类刷', () => category(), mode === 'cat', 'qz-seg-btn' + (mode === 'cat' ? ' is-active' : ''));
+        btn(seg, special.label, special.open, mode === 'special', 'qz-seg-btn' + (mode === 'special' ? ' is-active' : ''));
+      }
+    }
     progress();
   }
 
@@ -83,40 +139,92 @@
   function category(next = cat, leaf = sub) {
     clear('cat');
     const cats = bank === 'xingce' ? C.listByGroup('xingce') : C.list();
-    cat = next || cats.find(c => questions.some(q => q.cat === c.id))?.id;
+    const catCounts = new Map();
+    const subCounts = new Map();
+    for (const q of questions) {
+      catCounts.set(q.cat, (catCounts.get(q.cat) || 0) + 1);
+      if (q.sub) subCounts.set(q.sub, (subCounts.get(q.sub) || 0) + 1);
+    }
+    cat = next || cats.find(c => (catCounts.get(c.id) || 0) > 0)?.id;
     sub = leaf || '';
-    const tabs = el(filters, 'div', '', 'tabs');
-    for (const c of cats) btn(tabs, c.title, () => category(c.id, ''), c.id === cat);
+    const tabs = el(subbarMain, 'div', '', 'qz-tabs');
+    tabs.setAttribute('role', 'tablist');
+    tabs.setAttribute('aria-label', '题目分类');
+    for (const c of cats) {
+      tabBtn(tabs, c.title, catCounts.get(c.id) || 0, () => category(c.id, ''), c.id === cat);
+    }
     const subs = C.listSubs(cat);
     if (subs.length) {
-      const row = el(filters, 'div', '', 'tabs subs');
-      btn(row, '全部', () => category(cat, ''), !sub);
-      for (const s of subs) btn(row, s.title, () => category(cat, s.id), sub === s.id);
+      const row = el(filters, 'div', '', 'qz-sub-tabs');
+      subBtn(row, '全部', catCounts.get(cat) || 0, () => category(cat, ''), !sub);
+      for (const s of subs) {
+        const cnt = subCounts.get(s.id) || 0;
+        if (cnt > 0) subBtn(row, s.title, cnt, () => category(cat, s.id), sub === s.id);
+      }
     }
     session(grouped(questions.filter(q => q.cat === cat && (!sub || q.sub === sub))));
   }
 
   function wrongBook() {
     clear('wrong');
+    const backBtn = el(subbarMain, 'button', BACK_LABELS[bank] || '← 返回', 'qz-subbar-back');
+    backBtn.type = 'button';
+    backBtn.onclick = () => (bank === 'chongci' ? special.open() : category());
+    el(subbarMain, 'span', '错题本 · 自动收录答错题，重做答对即移出', 'qz-subbar-label');
     current = E.renderWrongBook(content, cfg);
   }
 
+  function openMixSession() {
+    clear('mix', { hideSubbar: true });
+    const draw = ZZQuizMix.build(pools, store.get().mix.plan, store.get(), { moduleId: bank });
+    if (!draw.questions.length) {
+      const box = el(content, 'div', '', 'empty');
+      el(box, 'p', '当前还没有调配好题目，请先在调配组卷中选择各分类题数。');
+      const actions = el(box, 'div', '', 'qz-empty-actions');
+      const back = el(actions, 'button', '← 返回分类刷题', 'qz-btn qz-btn-ghost');
+      back.type = 'button';
+      back.onclick = () => category();
+      const mixBtn = el(actions, 'button', '调配组卷', 'qz-btn qz-btn-primary');
+      mixBtn.type = 'button';
+      mixBtn.onclick = () => special.open();
+      return;
+    }
+    const note = draw.shortfalls.length
+      ? ('实际抽题 ' + draw.actualTotal + ' / 请求 ' + draw.requestedTotal + ' 题 · 部分分类题量不足或材料组无法拆分，可返回重新调配。')
+      : '';
+    session(draw.questions, {
+      mode: 'exam',
+      title: '调配组卷',
+      paperId: 'mix',
+      timeLimitMs: 60 * 60 * 1000,
+      backLabel: '← 返回分类刷题',
+      onBack: () => category(),
+      subtitleNote: note,
+      onRestart: () => openMixSession()
+    });
+  }
+
   function find() {
-    const term = search.value.trim().toLowerCase();
-    if (!term) return category();
+    const rawTerm = search.value;
+    if (searchClear) searchClear.classList.toggle('show', rawTerm.length > 0);
+    const term = rawTerm.trim().toLowerCase();
+    if (!term) return bank === 'chongci' ? special.open() : category();
     clear('search');
+    const backBtn = el(subbarMain, 'button', BACK_LABELS[bank] || '← 返回', 'qz-subbar-back');
+    backBtn.type = 'button';
+    backBtn.onclick = () => (bank === 'chongci' ? special.open() : category());
     const hits = questions.filter(q => {
       const m = q.materialId && material(q.materialId);
       return [q.stem, ...q.options, q.explain, ...q.tags, m?.title, m?.text, JSON.stringify(m?.table || '')]
         .join(' ').toLowerCase().includes(term);
     });
-    el(filters, 'small', '找到 ' + hits.length + ' 道题 · 同组材料完整展示');
+    el(subbarMain, 'span', '找到 ' + hits.length + ' 道题 · 同组材料完整展示', 'qz-subbar-label');
     const matches = grouped(hits);
     session(matches);
     if (hits.length) {
       let index = 0;
-      const nav = el(filters, 'div', '', 'tabs');
-      const counter = el(nav, 'small', '1 / ' + hits.length);
+      const nav = el(filters, 'div', '', 'qz-search-nav');
+      const counter = el(nav, 'span', '1 / ' + hits.length, 'qz-search-counter');
       function jump(delta) {
         index = (index + delta + hits.length) % hits.length;
         counter.textContent = (index + 1) + ' / ' + hits.length;
@@ -125,10 +233,20 @@
         target?.scrollIntoView({ block: 'center' });
         target?.focus({ preventScroll: true });
       }
-      btn(nav, '上一题', () => jump(-1));
-      btn(nav, '下一题', () => jump(1));
-      btn(nav, '定位本题', () => jump(0));
+      btn(nav, '上一题', () => jump(-1), false, 'qz-sub-pill');
+      btn(nav, '下一题', () => jump(1), false, 'qz-sub-pill');
+      btn(nav, '定位本题', () => jump(0), false, 'qz-sub-pill');
     }
+  }
+
+  if (searchClear) {
+    searchClear.onclick = () => {
+      search.value = '';
+      searchClear.classList.remove('show');
+      if (bank === 'chongci') special.open();
+      else category();
+      search.focus();
+    };
   }
 
   async function load(id, manifest, index) {
@@ -150,6 +268,7 @@
       auth.setUser(user);
       allowed = bank === 'moni' && (user?.isAdmin || user?.grants?.includes('xingce'));
       if (bank === 'xingce' && !user?.isAdmin && !user?.grants?.includes('xingce')) {
+        if (subbar) subbar.hidden = true;
         content.textContent = '请登录有访问权限的账号。';
         return;
       }
@@ -177,23 +296,26 @@
         const ids = item.questionIds || item.qids || item.ids || (Array.isArray(item.questions) && item.questions) || data.byFile.get(item.file) || [];
         return ids.map(x => D.getQuestion(bank, x.id || x)).filter(Boolean);
       };
-      special = adapter({ index, manifest, questions, rows, store, user, session, clear, el, btn, content, filters, grouped });
+      special = adapter({
+        index, manifest, questions, rows, store, user,
+        session, clear, el, btn, tabBtn, subBtn,
+        content, filters, subbarMain, modes, grouped, category
+      });
       search.disabled = false;
       search.oninput = find;
       if (params.get('view') === 'wrongbook') wrongBook();
       else if (bank === 'chongci') special.open();
-      else if (bank === 'moni' && params.get('from') === 'mix') {
-        clear('mix');
-        const draw = ZZQuizMix.build(pools, store.get().mix.plan, store.get(), { moduleId: bank });
-        el(filters, 'p', '调配组卷 · 实际 ' + draw.actualTotal + ' / 请求 ' + draw.requestedTotal + ' 题' +
-          (draw.shortfalls.length ? ' · 部分分类题量不足或材料组无法拆分，可重新调配。' : ''));
-        session(draw.questions, { startUnanswered: true });
-      } else category();
+      else if (bank === 'moni' && params.get('from') === 'mix') openMixSession();
+      else category();
     } catch (err) {
       console.warn('题库加载失败', err);
+      if (subbar) subbar.hidden = true;
       content.replaceChildren();
-      el(content, 'p', '题库正在准备中或网络暂不可用，请稍后重试。', 'empty');
-      btn(content, '重新加载', () => location.reload());
+      const box = el(content, 'div', '', 'empty');
+      el(box, 'p', '题库正在准备中或网络暂不可用，请稍后重试。');
+      const reload = el(box, 'button', '重新加载', 'qz-btn qz-btn-primary');
+      reload.type = 'button';
+      reload.onclick = () => location.reload();
     }
   };
 

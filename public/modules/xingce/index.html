@@ -13,17 +13,25 @@
 <header class="topbar">
   <div class="topbar-left">
     <a class="topbar-back" href="/">← 全部模块</a>
-    <div class="brand"><span class="brand-mark">行</span>北宋行测文理</div>
-    <span id="progress">已刷 …</span>
+    <div class="brand"><span class="brand-mark">行</span><span>北宋行测文理</span></div>
+    <span class="qz-stat-pill" id="progress">已刷 …</span>
   </div>
   <div class="topbar-controls">
-    <input id="search" type="search" placeholder="搜索题干、选项、解析或材料" aria-label="全局搜索" disabled>
-    <div class="auth-area" id="authArea"><button class="btn-auth" id="btnOpenAuth">登录 / 注册</button></div>
+    <div class="qz-search-box">
+      <input class="qz-search-input" id="search" type="text" placeholder="搜索题干、选项、解析或材料…" aria-label="全局搜索" autocomplete="off" disabled>
+      <button class="qz-search-clear" id="searchClear" type="button" title="清除搜索">✕</button>
+    </div>
+    <div class="auth-area" id="authArea"><button class="btn-auth" id="btnOpenAuth" type="button">登录 / 注册</button></div>
   </div>
 </header>
-<main>
-  <nav id="modes" aria-label="练习模式"></nav>
-  <div id="filters"></div>
+<nav class="qz-subbar" id="subbar" aria-label="分类与视图切换">
+  <div class="qz-subbar-inner">
+    <div class="qz-subbar-main" id="subbarMain"></div>
+    <div class="qz-subbar-right" id="modes"></div>
+  </div>
+  <div class="qz-subbar-extra" id="filters"></div>
+</nav>
+<main class="qz-main">
   <div id="notice" role="status"></div>
   <div id="content"><div class="loading">正在整理题库…</div></div>
 </main>

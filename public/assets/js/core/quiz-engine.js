@@ -616,9 +616,12 @@
     var id = str(q.id);
     var answer = str(q.answer).toUpperCase();
     var picked = str(v.picked).toUpperCase();
+    var noNum = Number(v.no);
+    var noText = isFinite(noNum) && noNum > 0 ? (noNum < 10 ? '0' + noNum : String(noNum)) : String(v.no || '');
 
     var head = '<header class="qz-q-head">' +
-      '<span class="qz-q-no">' + esc(v.no) + '</span>' +
+      '<span class="qz-q-type">单选</span>' +
+      '<span class="qz-q-no">' + esc(noText) + '</span>' +
       (v.catLabel ? '<span class="qz-q-cat">' + esc(v.catLabel) + '</span>' : '') +
       badgeHtml(v.badge) +
       (v.flagged ? '<span class="qz-flag-tag">已标记</span>' : '') +
@@ -630,7 +633,11 @@
     var stem = '<div class="qz-q-stem"' + slotAttrs(id, 'stem') + '>' + rich(q.stem, rangesOf(env, id, 'stem')) + '</div>';
     var figs = (q.svg ? figureHtml(q.svg) : '') + imagesHtml(q.images);
 
-    var opts = '<div class="qz-opts" role="group" aria-label="选项">';
+    var twoCol = q.options.length === 4 && q.options.every(function (opt) {
+      var t = normText(opt).trim();
+      return t.length > 0 && t.length <= 22 && t.indexOf('\n') < 0;
+    });
+    var opts = '<div class="qz-opts' + (twoCol ? ' is-two-col' : '') + '" role="group" aria-label="选项">';
     for (var i = 0; i < q.options.length; i++) {
       var letter = LETTERS.charAt(i);
       var part = 'opt' + letter;
@@ -961,9 +968,17 @@
     var confirmSubmit = false;
     var unansweredAdded = false;
     var onlyWrong = false;
+    var orderMode = cfg.orderMode === 'cat' ? 'cat' : 'seq';
+    var sheetCollapsed = false;
+    var durMenuOpen = false;
     var report = null;
-    var startedAt = 0;
+    var timeLimitMs = typeof cfg.timeLimitMs === 'number' && cfg.timeLimitMs > 0 ? cfg.timeLimitMs : DEFAULT_TIME_LIMIT_MS;
+    var elapsedMs = 0;
+    var runningSince = 0;
+    var paused = false;
+    var countUp = false;
     var endedAt = 0;
+    var finalDurMs = 0;
     var timer = null;
     // 练习模式默认回显历史作答（「重做本题」可清掉）；错题本重做与调配卷从空白开始
     var startUnanswered = cfg.startUnanswered === true || !!cfg.inWrongBook;
@@ -1022,17 +1037,45 @@
       return v;
     }
 
-    function listHtml() {
-      env.slots = {};
+    function renderGroupBlock(list) {
       var html = '';
-      groupQuestions(visibleQuestions(), getMat).forEach(function (g) {
+      groupQuestions(list, getMat).forEach(function (g) {
         // 每个材料组独立成块：sticky 材料只在组内吸顶，被下一组的材料自然顶走
         html += '<section class="qz-group">';
         if (g.material) html += materialHtml(g.material, { count: g.questions.length, sticky: true }, env);
         g.questions.forEach(function (q) { html += questionHtml(q, viewOf(q), env); });
         html += '</section>';
       });
-      return html || '<div class="qz-empty">没有符合条件的题目</div>';
+      return html;
+    }
+
+    function listHtml() {
+      env.slots = {};
+      var vis = visibleQuestions();
+      if (!vis.length) return '<div class="qz-empty">没有符合条件的题目</div>';
+      if (mode === 'exam' && orderMode === 'cat') {
+        var byCat = Object.create(null);
+        vis.forEach(function (q) {
+          var k = str(q.cat) || 'other';
+          if (!byCat[k]) byCat[k] = [];
+          byCat[k].push(q);
+        });
+        var catIds = Object.keys(byCat).sort(function (a, b) { return orderOf(a) - orderOf(b); });
+        var html = '';
+        catIds.forEach(function (cid) {
+          var list = byCat[cid];
+          var label = CATS ? CATS.getLabel(cid) : cid;
+          html += '<section class="qz-cat-section" data-qz-cat-sec="' + esc(cid) + '">' +
+            '<header class="qz-cat-section-head">' +
+            '<span class="qz-cat-section-title">' + esc(label) + '</span>' +
+            '<span class="qz-cat-section-count">' + list.length + ' 题</span>' +
+            '</header>' +
+            renderGroupBlock(list) +
+            '</section>';
+        });
+        return html;
+      }
+      return renderGroupBlock(vis);
     }
 
     function counts() {
@@ -1067,36 +1110,110 @@
         (submitted ? '<span class="qz-legend is-ok">正确</span><span class="qz-legend is-err">错误</span>' : '') + '</div>';
     }
 
-    function remainingMs() {
-      var limit = typeof cfg.timeLimitMs === 'number' ? cfg.timeLimitMs : DEFAULT_TIME_LIMIT_MS;
-      return limit - (now() - startedAt);
+    function currentElapsedMs() {
+      if (submitted) return finalDurMs;
+      return elapsedMs + (!paused && runningSince ? Math.max(0, now() - runningSince) : 0);
     }
 
-    var countUp = false;
+    function remainingMs() {
+      return timeLimitMs - currentElapsedMs();
+    }
+
+    function durationMinutes() {
+      return Math.max(1, Math.min(180, Math.round(timeLimitMs / 60000)));
+    }
+
     function draft() {
-      if (cfg.onDraft) cfg.onDraft({ picks: picks, flags: flags, startedAt: startedAt, countUp: countUp });
+      if (cfg.onDraft) {
+        var elap = currentElapsedMs();
+        cfg.onDraft({
+          picks: picks,
+          flags: flags,
+          startedAt: now() - elap,
+          elapsedMs: elap,
+          timeLimitMs: timeLimitMs,
+          countUp: countUp,
+          paused: paused
+        });
+      }
     }
 
     function clockText() {
-      if (countUp) return fmtDuration(now() - startedAt);
+      if (submitted) return fmtDuration(finalDurMs);
+      if (countUp) return fmtDuration(currentElapsedMs());
       return fmtDuration(Math.max(0, remainingMs()));
     }
 
     function barHtml() {
       var c = counts();
-      var left = '';
-      if (submitted) {
-        left = '<span class="qz-exam-state">已交卷</span>';
-      } else {
-        left = '<span class="qz-exam-progress">已答 <b>' + c.answered + '</b> / ' + c.total + (c.flagged ? ' · 标记 ' + c.flagged : '') + '</span>';
-      }
+      var totalN = c.total;
+      var statusHtml = submitted
+        ? '<span class="qz-exam-state">已交卷</span>'
+        : '<span class="qz-exam-progress">已答 <b>' + c.answered + '</b> / ' + totalN + (c.flagged ? ' · 标记 ' + c.flagged : '') + '</span>';
+
+      var backHtml = typeof cfg.onBack === 'function'
+        ? '<button type="button" class="qz-exam-back" data-qz-act="exam-back">' + esc(cfg.backLabel || '← 返回') + '</button>'
+        : '';
+
+      var orderSwitchHtml = cfg.allowOrderSwitch === false ? '' : (
+        '<div class="qz-seg" role="group" aria-label="当前试卷题目排序">' +
+        '<button type="button" class="qz-seg-btn' + (orderMode === 'seq' ? ' is-active' : '') + '" data-qz-act="order-seq" aria-pressed="' + (orderMode === 'seq' ? 'true' : 'false') + '">按 1-' + totalN + ' 题序</button>' +
+        '<button type="button" class="qz-seg-btn' + (orderMode === 'cat' ? ' is-active' : '') + '" data-qz-act="order-cat" aria-pressed="' + (orderMode === 'cat' ? 'true' : 'false') + '">按分类查看</button>' +
+        '</div>'
+      );
+
+      var mins = durationMinutes();
+      var durCtrlHtml = (!submitted && !countUp && cfg.allowDurationAdjust !== false) ? (
+        '<div class="qz-dur-ctrl">' +
+        '<label class="qz-dur-input-wrap" title="可自定义倒计时分钟数（1-180分钟）">' +
+        '<input type="number" class="qz-dur-input" data-qz-dur-input min="1" max="180" step="1" value="' + mins + '" aria-label="倒计时分钟数">' +
+        '<span class="qz-dur-unit">分</span>' +
+        '</label>' +
+        '<button type="button" class="qz-dur-preset-btn" data-qz-act="dur-toggle" aria-expanded="' + (durMenuOpen ? 'true' : 'false') + '" aria-label="快捷选择时长">▾</button>' +
+        (durMenuOpen ? (
+          '<div class="qz-dur-menu" role="menu" aria-label="快捷倒计时">' +
+          [30, 45, 60, 90, 120].map(function (m) {
+            return '<button type="button" class="qz-dur-opt' + (m === mins ? ' is-active' : '') + '" data-qz-act="dur-preset" data-qz-mins="' + m + '">' + m + ' 分钟</button>';
+          }).join('') +
+          '</div>'
+        ) : '') +
+        '</div>'
+      ) : '';
+
+      var timerHtml = '<div class="qz-timer-cluster">' +
+        '<div class="qz-exam-timer' + (!submitted && !countUp && remainingMs() < 5 * 60 * 1000 ? ' is-low' : '') + (paused ? ' is-paused' : '') + '" data-qz-timer role="timer" aria-label="' + (countUp ? '已用时间' : '剩余时间') + '">' + clockText() + '</div>' +
+        (submitted ? '' : (
+          '<button type="button" class="qz-mini-pill' + (paused ? ' is-on' : '') + '" data-qz-act="pause" aria-pressed="' + (paused ? 'true' : 'false') + '">' + (paused ? '继续' : '暂停') + '</button>' +
+          '<button type="button" class="qz-mini-pill" data-qz-act="clock">' + (countUp ? '倒计时' : '正计时') + '</button>' +
+          durCtrlHtml
+        )) +
+        '</div>';
+
+      var sheetToggleHtml = '<button type="button" class="qz-btn qz-btn-ghost qz-sheet-desktop-toggle" data-qz-act="sheet-collapse" aria-pressed="' + (sheetCollapsed ? 'true' : 'false') + '">' +
+        (sheetCollapsed ? '展开答题卡' : '收起答题卡') + '</button>';
+
+      var submitHtml = submitted ? '' : (
+        '<button type="button" class="qz-btn qz-btn-primary" data-qz-act="submit">' +
+        (confirmSubmit ? '还有 ' + (totalN - c.answered) + ' 题未答，确认交卷' : '交卷') + '</button>'
+      );
+
+      var subNote = cfg.subtitleNote ? '<div class="qz-exam-subnote">' + esc(cfg.subtitleNote) + '</div>' : '';
+
       return '<div class="qz-exam-bar">' +
-        '<div class="qz-exam-title">' + esc(cfg.title || '全真模考') + '</div>' +
-        left +
-        '<div class="qz-exam-timer' + (!submitted && remainingMs() < 5 * 60 * 1000 ? ' is-low' : '') + '" data-qz-timer role="timer" aria-label="' + (countUp ? '已用时间' : '剩余时间') + '">' + (submitted ? fmtDuration(endedAt - startedAt) : clockText()) + '</div>' +
-        (submitted ? '' : '<button type="button" class="qz-btn qz-btn-ghost" data-qz-act="clock">' + (countUp ? '切换倒计时' : '切换正计时') + '</button>' +
-          '<button type="button" class="qz-btn qz-btn-primary" data-qz-act="submit">' +
-          (confirmSubmit ? '还有 ' + (c.total - c.answered) + ' 题未答，再点一次确认交卷' : '交卷') + '</button>') +
+        '<div class="qz-exam-bar-left">' +
+          backHtml +
+          '<div class="qz-exam-title-group">' +
+            '<div class="qz-exam-title">' + esc(cfg.title || '全真模考') + '</div>' +
+            statusHtml +
+          '</div>' +
+        '</div>' +
+        '<div class="qz-exam-bar-right">' +
+          orderSwitchHtml +
+          timerHtml +
+          sheetToggleHtml +
+          submitHtml +
+        '</div>' +
+        subNote +
         '</div>';
     }
 
@@ -1104,7 +1221,7 @@
       var html;
       if (mode === 'exam') {
         html = barHtml() +
-          '<div class="qz-exam-body"><div class="qz-list">' +
+          '<div class="qz-exam-body' + (sheetCollapsed ? ' is-sheet-collapsed' : '') + '"><div class="qz-list">' +
           (submitted && report ? reportHtml(report, { onlyWrong: onlyWrong, unansweredAdded: unansweredAdded }) : '') +
           listHtml() + '</div>' +
           '<aside class="qz-sheet" aria-label="答题卡">' + sheetHtml() + '</aside></div>' +
@@ -1141,12 +1258,10 @@
       (target || next).focus({ preventScroll: true });
     }
 
-    function refreshSheet() {
+    function refreshBar() {
       if (mode !== 'exam') return;
-      var sheet = root.querySelector('.qz-sheet');
-      if (sheet) sheet.innerHTML = sheetHtml();
       var bar = root.querySelector('.qz-exam-bar');
-      if (bar && !submitted) {
+      if (bar) {
         var fresh = doc.createElement('div');
         fresh.innerHTML = barHtml();
         bar.parentNode.replaceChild(fresh.firstChild, bar);
@@ -1155,12 +1270,19 @@
       if (stat) stat.textContent = '已答 ' + counts().answered + ' / ' + counts().total;
     }
 
+    function refreshSheet() {
+      if (mode !== 'exam') return;
+      var sheet = root.querySelector('.qz-sheet');
+      if (sheet) sheet.innerHTML = sheetHtml();
+      refreshBar();
+    }
+
     function answer(qid, letter) {
       var q = byId[qid];
       if (!q) return;
       if (mode === 'exam') {
         if (submitted) return;
-        if (remainingMs() <= 0) { submit(); return; }
+        if (!countUp && !paused && remainingMs() <= 0) { submit(); return; }
         picks[qid] = letter;
         draft();
         confirmSubmit = false;
@@ -1178,8 +1300,12 @@
 
     function submit() {
       if (submitted || mode !== 'exam') return null;
+      var elap = currentElapsedMs();
+      finalDurMs = countUp ? elap : Math.min(elap, timeLimitMs);
       submitted = true;
-      endedAt = Math.min(now(), startedAt + (typeof cfg.timeLimitMs === "number" ? cfg.timeLimitMs : DEFAULT_TIME_LIMIT_MS));
+      paused = false;
+      durMenuOpen = false;
+      endedAt = now();
       stopTimer();
       questions.forEach(function (q) {
         var p = picks[q.id];
@@ -1190,7 +1316,7 @@
       report = buildReport(questions, function (q) {
         var a = answered[q.id];
         return a ? { answered: true, ok: a.ok } : { answered: false, ok: false };
-      }, endedAt - startedAt, cfg.title);
+      }, finalDurMs, cfg.title);
 
       if (typeof cfg.score === 'function') {
         var weighted = cfg.score(report);
@@ -1206,7 +1332,7 @@
         paperId: str(cfg.paperId),
         title: str(cfg.title),
         t: endedAt,
-        dur: endedAt - startedAt,
+        dur: finalDurMs,
         total: report.total,
         correct: report.correct,
         score: report.score,
@@ -1228,21 +1354,64 @@
 
     function tick() {
       var el = root.querySelector('[data-qz-timer]');
-      if (!el || submitted) return;
-      var left = remainingMs();
+      if (!el || submitted || paused) return;
       el.textContent = clockText();
-      if (left < 5 * 60 * 1000) el.classList.add('is-low');
-      if (left <= 0) submit();
+      if (!countUp) {
+        var left = remainingMs();
+        el.classList.toggle('is-low', left < 5 * 60 * 1000);
+        if (left <= 0) submit();
+      } else {
+        el.classList.remove('is-low');
+      }
     }
 
     function startTimer() {
       stopTimer();
-      if (mode !== 'exam' || typeof global.setInterval !== 'function') return;
+      if (mode !== 'exam' || paused || submitted || typeof global.setInterval !== 'function') return;
       timer = global.setInterval(tick, 1000);
     }
 
     function stopTimer() {
       if (timer) { global.clearInterval(timer); timer = null; }
+    }
+
+    function togglePause() {
+      if (submitted || mode !== 'exam') return;
+      if (paused) {
+        paused = false;
+        runningSince = now();
+        startTimer();
+      } else {
+        elapsedMs = currentElapsedMs();
+        runningSince = 0;
+        paused = true;
+        stopTimer();
+      }
+      draft();
+      refreshBar();
+    }
+
+    function setDurationMinutes(mins) {
+      if (submitted || mode !== 'exam') return;
+      var m = Math.round(Number(mins));
+      if (!isFinite(m) || m < 1) m = 1;
+      if (m > 180) m = 180;
+      timeLimitMs = m * 60 * 1000;
+      if (currentElapsedMs() >= timeLimitMs) {
+        elapsedMs = 0;
+        runningSince = paused ? 0 : now();
+      }
+      countUp = false;
+      durMenuOpen = false;
+      draft();
+      refreshBar();
+    }
+
+    function setOrderMode(nextMode) {
+      var next = nextMode === 'cat' ? 'cat' : 'seq';
+      if (orderMode === next) return;
+      orderMode = next;
+      render();
     }
 
     function restart() {
@@ -1273,13 +1442,25 @@
       confirmSubmit = false;
       unansweredAdded = false;
       onlyWrong = false;
+      durMenuOpen = false;
       report = null;
-      startedAt = now();
+      timeLimitMs = typeof cfg.timeLimitMs === 'number' && cfg.timeLimitMs > 0 ? cfg.timeLimitMs : DEFAULT_TIME_LIMIT_MS;
+      elapsedMs = 0;
+      paused = false;
+      countUp = false;
+      runningSince = now();
       if (mode === 'exam' && cfg.resume) {
         var prior = cfg.resume;
         cfg.resume = null;
-        startedAt = Number(prior.startedAt) || startedAt;
+        if (typeof prior.timeLimitMs === 'number' && prior.timeLimitMs >= 60000) timeLimitMs = prior.timeLimitMs;
+        if (typeof prior.elapsedMs === 'number' && isFinite(prior.elapsedMs) && prior.elapsedMs >= 0) {
+          elapsedMs = prior.elapsedMs;
+        } else if (Number(prior.startedAt) > 0) {
+          elapsedMs = Math.max(0, now() - Number(prior.startedAt));
+        }
         countUp = !!prior.countUp;
+        paused = !!prior.paused;
+        runningSince = paused ? 0 : now();
         questions.forEach(function (q) {
           if (prior.picks && hasOwn(prior.picks, q.id) && /^[A-D]$/.test(prior.picks[q.id])) picks[q.id] = prior.picks[q.id];
           if (prior.flags && prior.flags[q.id] === true) flags[q.id] = true;
@@ -1287,6 +1468,7 @@
       }
       if (mode === 'exam') draft();
       endedAt = 0;
+      finalDurMs = 0;
       if (mode === 'practice') prefill();   // 模考必须从空白开始，绝不回填历史作答（会泄题）
       startTimer();
     }
@@ -1320,9 +1502,36 @@
           return;
         case 'clock':
           countUp = !countUp;
+          durMenuOpen = false;
           draft();
-          refreshSheet();
+          refreshBar();
           return;
+        case 'pause':
+          togglePause();
+          return;
+        case 'dur-toggle':
+          durMenuOpen = !durMenuOpen;
+          refreshBar();
+          return;
+        case 'dur-preset':
+          setDurationMinutes(el.getAttribute('data-qz-mins'));
+          return;
+        case 'order-seq':
+          setOrderMode('seq');
+          return;
+        case 'order-cat':
+          setOrderMode('cat');
+          return;
+        case 'exam-back':
+          if (typeof cfg.onBack === 'function') cfg.onBack();
+          return;
+        case 'sheet-collapse': {
+          sheetCollapsed = !sheetCollapsed;
+          var exBody = root.querySelector('.qz-exam-body');
+          if (exBody) exBody.classList.toggle('is-sheet-collapsed', sheetCollapsed);
+          refreshBar();
+          return;
+        }
         case 'flag':
           if (mode !== 'exam' || submitted || !qid) return;
           flags[qid] = !flags[qid];
@@ -1391,6 +1600,10 @@
         doAct(act.getAttribute('data-qz-act'), act);
         return;
       }
+      if (durMenuOpen && !t.closest('.qz-dur-ctrl')) {
+        durMenuOpen = false;
+        refreshBar();
+      }
       var jump = t.closest('[data-qz-jump]');
       if (jump && root.contains(jump)) {
         jumpTo(jump.getAttribute('data-qz-jump'));
@@ -1399,7 +1612,23 @@
       }
     }
 
+    function onChange(e) {
+      var t = e.target;
+      if (!t || !t.matches || !t.matches('[data-qz-dur-input]')) return;
+      setDurationMinutes(t.value);
+    }
+
+    function onKeyDown(e) {
+      var t = e.target;
+      if (e.key === 'Enter' && t && t.matches && t.matches('[data-qz-dur-input]')) {
+        e.preventDefault();
+        setDurationMinutes(t.value);
+      }
+    }
+
     root.addEventListener('click', onClick);
+    root.addEventListener('change', onChange);
+    root.addEventListener('keydown', onKeyDown);
 
     function setQuestions(list, opts) {
       var o = opts || {};
@@ -1427,6 +1656,8 @@
     function destroy() {
       stopTimer();
       root.removeEventListener('click', onClick);
+      root.removeEventListener('change', onChange);
+      root.removeEventListener('keydown', onKeyDown);
       if (mode === 'exam' && doc.body) doc.body.classList.remove('qz-exam-active');
       if (root.parentNode) root.parentNode.removeChild(root);
       if (env.owner === container) env.destroy();
@@ -1443,6 +1674,12 @@
       getReport: function () { return report; },
       isSubmitted: function () { return submitted; },
       remainingMs: function () { return submitted ? 0 : remainingMs(); },
+      setOrderMode: setOrderMode,
+      getOrderMode: function () { return orderMode; },
+      setDurationMinutes: setDurationMinutes,
+      getDurationMinutes: durationMinutes,
+      togglePause: togglePause,
+      isPaused: function () { return paused; },
       getProgress: function () {
         var c = counts();
         var correct = questions.filter(function (q) { return answered[q.id] && answered[q.id].ok; }).length;
