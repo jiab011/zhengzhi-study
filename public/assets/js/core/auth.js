@@ -174,6 +174,7 @@
     }
     return {
       ok: true,
+      controlledModules: Array.isArray(res.data.controlledModules) ? res.data.controlledModules : [],
       users: Array.isArray(res.data.users) ? res.data.users : [],
       invited: Array.isArray(res.data.invited) ? res.data.invited : [],
     };
@@ -215,7 +216,7 @@
         '<div class="admin-modal-body" id="adminUsersBody">' +
           '<div class="admin-modal-state">正在加载…</div>' +
         '</div>' +
-        '<div class="admin-modal-foot">只读面板 · 仅展示账号名、角色与注册时间，不包含任何密码信息。</div>' +
+        '<div class="admin-modal-foot">勾选后立即保存权限，成员刷新主页即可查看。</div>' +
       '</div>';
     document.body.appendChild(wrap);
     return wrap;
@@ -256,6 +257,10 @@
       var usersHtml = users.length
         ? users.map(function (u) {
             var isAdm = u.role === 'admin';
+            var grants = isAdm ? '超级管理员 · 全部可见' : res.controlledModules.map(function (m) {
+              return '<label><input type="checkbox" value="' + esc(m.id) + '"' +
+                ((u.grants || []).includes(m.id) ? ' checked' : '') + '> ' + esc(m.title) + '</label>';
+            }).join('');
             return (
               '<div class="admin-user-row">' +
                 '<div class="admin-user-left">' +
@@ -265,6 +270,7 @@
                   '</span>' +
                 '</div>' +
                 '<span class="admin-user-time">' + esc(formatDateTime(u.createdAt)) + '</span>' +
+                (grants ? '<div class="admin-grants">' + grants + '<span role="status"></span></div>' : '') +
               '</div>'
             );
           }).join('')
@@ -279,6 +285,33 @@
           '<h4 class="admin-section-title">全部已注册账号（' + users.length + '）</h4>' +
           '<div class="admin-user-list">' + usersHtml + '</div>' +
         '</div>';
+
+      bodyEl.querySelectorAll('.admin-user-row').forEach(function (row, index) {
+        var user = users[index];
+        var boxes = Array.from(row.querySelectorAll('input[type="checkbox"]'));
+        var notice = row.querySelector('[role="status"]');
+        var timer;
+        row.addEventListener('change', async function () {
+          clearTimeout(timer);
+          boxes.forEach(function (box) { box.disabled = true; });
+          notice.textContent = '保存中…';
+          try {
+            var next = boxes.filter(box => box.checked).map(box => box.value);
+            var result = await global.ZZApi.putUserGrants(user.id, next);
+            if (!result.ok || !Array.isArray(result.data?.grants)) throw new Error(result.error || '保存失败');
+            user.grants = result.data.grants;
+            notice.textContent = '权限已更新';
+            timer = setTimeout(function () { notice.textContent = ''; }, 2000);
+          } catch (error) {
+            notice.textContent = error.message;
+          } finally {
+            boxes.forEach(function (box) {
+              box.checked = (user.grants || []).includes(box.value);
+              box.disabled = false;
+            });
+          }
+        });
+      });
     } finally {
       if (refreshBtn) refreshBtn.disabled = false;
     }

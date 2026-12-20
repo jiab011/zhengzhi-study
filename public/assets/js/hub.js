@@ -31,7 +31,7 @@
   var authModal = document.getElementById('authModal');
 
   var loadedProgressScripts = {};
-  var cachedModules = [];
+  var dashboardVersion = 0;
   var currentUser = null;
   var lastMeState = null;
 
@@ -205,7 +205,45 @@
       '</div>';
   }
 
-  function renderGrid(modules, summaries) {
+  function localLink(href) {
+    return typeof href === 'string' && /^\/(?![\\/])/.test(href) && !/[\x00-\x1f]/.test(href);
+  }
+
+  function renderActions(mod, actions, fallback) {
+    if (!Array.isArray(actions) || !actions.length) {
+      return '<a class="hub-enter-btn" href="' + esc(moduleHref(mod)) + '">' + fallback + '</a>';
+    }
+    return '<div class="hub-actions">' + actions.map(function (action) {
+      if (action.kind === 'button') {
+        return '<button type="button" class="hub-secondary" data-hub-action="' + esc(action.key) + '">' +
+          esc(action.label) + '</button>';
+      }
+      var href = localLink(action.href) ? action.href : moduleHref(mod);
+      return '<a class="hub-enter-btn" href="' + esc(href) + '">' + esc(action.label) + '</a>';
+    }).join('') + '</div>';
+  }
+
+  async function openMix(button, mod, state) {
+    button.disabled = true;
+    try {
+      if (!window.ZZHubMix) {
+        await new Promise(function (resolve, reject) {
+          var script = document.createElement('script');
+          script.src = '/assets/js/hub-mix.js';
+          script.onload = resolve;
+          script.onerror = reject;
+          document.head.appendChild(script);
+        });
+      }
+      if (button.isConnected) await window.ZZHubMix.open(mod, state, currentUser);
+    } catch (error) {
+      window.alert('调配组卷加载失败，请稍后重试');
+    } finally {
+      button.disabled = false;
+    }
+  }
+
+  function renderGrid(modules, summaries, stateMap) {
     if (!gridEl) return;
     if (countEl) {
       countEl.textContent = '共 ' + modules.length + ' 个可用学科模块';
@@ -228,13 +266,17 @@
         : '<span class="hub-card-badge">共 ' + sum.total + ' 题</span>';
 
       var statsHtml = sum.parts.map(function (p, pIdx) {
-        var pPct = p.total > 0 ? Math.min(100, Math.round((p.done / p.total) * 100)) : 0;
+        var link = localLink(p.href);
+        var base = p.total == null ? sum.total : p.total;
+        var pPct = base > 0 ? Math.min(100, Math.round((p.done / base) * 100)) : 0;
         return (
-          '<div class="hub-stat-row" data-stat-idx="' + pIdx + '">' +
+          (link ? '<a href="' + esc(p.href) + '" class="hub-stat-row is-link"' : '<div class="hub-stat-row"') +
+          ' data-stat-idx="' + pIdx + '">' +
             '<span class="hub-stat-label">' + esc(p.label) + '</span>' +
             '<div class="hub-bar-track"><div class="hub-bar-fill" style="width:' + pPct + '%"></div></div>' +
-            '<span class="hub-stat-num"><b>' + p.done + '</b>/' + p.total + '</span>' +
-          '</div>'
+            '<span class="hub-stat-num"><b>' + esc(p.done) + '</b>' +
+              (p.total == null ? ' 题' : '/' + esc(p.total)) + '</span>' +
+          (link ? '</a>' : '</div>')
         );
       }).join('');
 
@@ -257,13 +299,17 @@
           (statsHtml ? '<div class="hub-stat-list">' + statsHtml + '</div>' : '') +
           '<div class="hub-card-foot">' +
             '<span class="hub-card-hint">' + esc(hintText) + '</span>' +
-            '<a class="hub-enter-btn" href="' + esc(moduleHref(mod)) + '">' + ctaLabel + '</a>' +
+            renderActions(mod, sum.actions, ctaLabel) +
           '</div>' +
         '</article>'
       );
     }).join('');
 
     gridEl.innerHTML = html;
+    gridEl.querySelectorAll('[data-hub-action="mix"]').forEach(function (button) {
+      var mod = modules.find(m => m.id === button.closest('article').dataset.moduleId);
+      button.onclick = function () { openMix(button, mod, stateMap[mod.id]); };
+    });
   }
 
   function loadLocalBlankOverrides(moduleId) {
@@ -298,18 +344,26 @@
     return map;
   }
 
-  async function refreshDashboard(authUI) {
+  async function refreshDashboard(authUI, initialModules) {
+    var version = ++dashboardVersion;
+    gridEl.replaceChildren();
+    overviewEl.replaceChildren();
+    countEl.textContent = '';
+    var cachedModules = initialModules || await fetchModules();
+    if (version !== dashboardVersion) return;
     var fetched = await Promise.all([
       fetchStatesForModules(cachedModules, currentUser, lastMeState),
       fetchBlankOverridesForModules(cachedModules),
+      Promise.all(cachedModules.map(ensureProgressScript)),
     ]);
+    if (version !== dashboardVersion) return;
     var stateMap = fetched[0];
     var overridesMap = fetched[1];
     var summaries = cachedModules.map(function (mod) {
       return summarizeModule(mod, stateMap[mod.id], overridesMap[mod.id]);
     });
     renderOverview(summaries, authUI);
-    renderGrid(cachedModules, summaries);
+    renderGrid(cachedModules, summaries, stateMap);
   }
 
   async function init() {
@@ -328,14 +382,13 @@
       window.ZZAuth.me(),
     ]);
 
-    cachedModules = results[0];
+    if (dashboardVersion) return;
     var meRes = results[1];
     currentUser = meRes && meRes.user ? meRes.user : null;
     lastMeState = meRes && meRes.state ? meRes.state : null;
     authUI.setUser(currentUser);
 
-    await Promise.all(cachedModules.map(ensureProgressScript));
-    await refreshDashboard(authUI);
+    await refreshDashboard(authUI, results[0]);
   }
 
   init();

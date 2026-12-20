@@ -1,0 +1,23 @@
+{
+  "id": "xingce",
+  "title": "北宋行测文理",
+  "subtitle": "行测文 · 行测理专项 · 分类/按书双视图",
+  "badge": "行",
+  "icon": "行",
+  "order": 50,
+  "visibility": "authorized",
+  "enabled": true,
+  "route": "/xingce",
+  "entry": "index.html",
+  "dataUrl": "/data/xingce/manifest.json",
+  "totals": {
+    "questions": 834
+  },
+  "stats": [
+    {
+      "key": "questions",
+      "label": "已刷",
+      "total": 834
+    }
+  ]
+}

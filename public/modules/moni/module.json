@@ -1,0 +1,27 @@
+{
+  "id": "moni",
+  "title": "开刷模拟题",
+  "subtitle": "11大类精刷 · 智能调配 · 错题本",
+  "badge": "模",
+  "icon": "模",
+  "order": 30,
+  "visibility": "public",
+  "enabled": true,
+  "route": "/moni",
+  "entry": "index.html",
+  "dataUrl": "/data/moni/manifest.json",
+  "card": {
+    "type": "quiz"
+  },
+  "totals": {
+    "questions": 1700,
+    "papers": 34
+  },
+  "stats": [
+    {
+      "key": "questions",
+      "label": "已刷",
+      "total": 1700
+    }
+  ]
+}

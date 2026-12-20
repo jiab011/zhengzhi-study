@@ -1,0 +1,80 @@
+[
+  {
+    "id": "cc-p01",
+    "title": "全真冲刺模拟卷（一）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p01.json"
+  },
+  {
+    "id": "cc-p02",
+    "title": "全真冲刺模拟卷（二）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p02.json"
+  },
+  {
+    "id": "cc-p03",
+    "title": "全真冲刺模拟卷（三）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p03.json"
+  },
+  {
+    "id": "cc-p04",
+    "title": "全真冲刺模拟卷（四）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p04.json"
+  },
+  {
+    "id": "cc-p05",
+    "title": "全真冲刺模拟卷（五）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p05.json"
+  },
+  {
+    "id": "cc-p06",
+    "title": "全真冲刺模拟卷（六）",
+    "durationMin": 60,
+    "scoring": {
+      "gongji": 0.88,
+      "yanyu": 0.93,
+      "luoji": 0.93,
+      "shuzi": 0.93
+    },
+    "count": 50,
+    "file": "papers/p06.json"
+  }
+]

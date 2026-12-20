@@ -1,0 +1,205 @@
+{
+  "moduleId": "moni",
+  "total": 1700,
+  "categories": [
+    {
+      "id": "falv",
+      "title": "法律",
+      "group": "gongji",
+      "count": 79,
+      "subs": [],
+      "file": "falv.json"
+    },
+    {
+      "id": "makesi",
+      "title": "马哲",
+      "group": "gongji",
+      "count": 61,
+      "subs": [],
+      "file": "makesi.json"
+    },
+    {
+      "id": "zhengzhi",
+      "title": "政治理论",
+      "group": "gongji",
+      "count": 312,
+      "subs": [],
+      "file": "zhengzhi.json"
+    },
+    {
+      "id": "wenshi",
+      "title": "文史",
+      "group": "gongji",
+      "count": 293,
+      "subs": [],
+      "file": "wenshi.json"
+    },
+    {
+      "id": "shengqing",
+      "title": "省情地理",
+      "group": "gongji",
+      "count": 159,
+      "subs": [],
+      "file": "shengqing.json"
+    },
+    {
+      "id": "jingji",
+      "title": "经济",
+      "group": "gongji",
+      "count": 37,
+      "subs": [],
+      "file": "jingji.json"
+    },
+    {
+      "id": "gongwen",
+      "title": "公文",
+      "group": "gongji",
+      "count": 49,
+      "subs": [],
+      "file": "gongwen.json"
+    },
+    {
+      "id": "yanyu",
+      "title": "言语理解",
+      "group": "xingce",
+      "count": 239,
+      "subs": [
+        {
+          "id": "yanyu.pianduan",
+          "title": "片段阅读",
+          "count": 82
+        },
+        {
+          "id": "yanyu.tiankong",
+          "title": "逻辑填空",
+          "count": 89
+        },
+        {
+          "id": "yanyu.paixu",
+          "title": "语句排序/衔接",
+          "count": 31
+        },
+        {
+          "id": "yanyu.xijie",
+          "title": "细节判断",
+          "count": 37
+        }
+      ],
+      "file": "yanyu.json"
+    },
+    {
+      "id": "luoji",
+      "title": "逻辑判断",
+      "group": "xingce",
+      "count": 313,
+      "subs": [
+        {
+          "id": "luoji.dingyi",
+          "title": "定义判断",
+          "count": 92
+        },
+        {
+          "id": "luoji.leibi",
+          "title": "类比推理",
+          "count": 69
+        },
+        {
+          "id": "luoji.xingshi",
+          "title": "形式逻辑",
+          "count": 62
+        },
+        {
+          "id": "luoji.lunzheng",
+          "title": "论证逻辑",
+          "count": 90
+        }
+      ],
+      "file": "luoji.json"
+    },
+    {
+      "id": "ziliao",
+      "title": "资料分析",
+      "group": "xingce",
+      "count": 77,
+      "subs": [
+        {
+          "id": "ziliao.liang",
+          "title": "增长量",
+          "count": 12
+        },
+        {
+          "id": "ziliao.lv",
+          "title": "增长率",
+          "count": 15
+        },
+        {
+          "id": "ziliao.jiqi",
+          "title": "基期与现期",
+          "count": 23
+        },
+        {
+          "id": "ziliao.bili",
+          "title": "比重与比值",
+          "count": 15
+        },
+        {
+          "id": "ziliao.pingjun",
+          "title": "平均数与倍数",
+          "count": 12
+        }
+      ],
+      "file": "ziliao.json"
+    },
+    {
+      "id": "shuliang",
+      "title": "数量关系",
+      "group": "xingce",
+      "count": 81,
+      "subs": [
+        {
+          "id": "shuliang.gongcheng",
+          "title": "工程问题",
+          "count": 9
+        },
+        {
+          "id": "shuliang.xingcheng",
+          "title": "行程问题",
+          "count": 10
+        },
+        {
+          "id": "shuliang.jingji",
+          "title": "经济利润与浓度",
+          "count": 21
+        },
+        {
+          "id": "shuliang.jihe",
+          "title": "几何问题",
+          "count": 5
+        },
+        {
+          "id": "shuliang.pailie",
+          "title": "排列组合与概率",
+          "count": 15
+        },
+        {
+          "id": "shuliang.fangcheng",
+          "title": "方程与基础计算",
+          "count": 16
+        },
+        {
+          "id": "shuliang.zuiyou",
+          "title": "最值与容斥",
+          "count": 5
+        }
+      ],
+      "file": "shuliang.json"
+    }
+  ],
+  "paperCount": 34,
+  "pools": {
+    "zhengzhi": {
+      "count": 200,
+      "file": "pool-zhengzhi.json"
+    }
+  }
+}

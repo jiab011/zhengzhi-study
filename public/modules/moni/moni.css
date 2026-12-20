@@ -1,0 +1,32 @@
+/* Common paper shell for the three question banks. */
+main { width: min(1160px, 94%); margin: 24px auto 100px; }
+#progress, #search, .choice, .segment {
+  border: 1px solid var(--border); border-radius: 99px; background: var(--surface);
+  color: var(--ink); padding: 6px 14px; font: 14px/1.55 var(--font-sans);
+}
+#progress { color: var(--green); white-space: nowrap; background: var(--green-soft); }
+#search { width: min(26vw, 335px); }
+#modes, .tabs, .segment { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+#modes { justify-content: space-between; margin-bottom: 18px; }
+.segment { padding: 3px; background: var(--surface-soft); gap: 2px; }
+.segment .choice { background: transparent; border-color: transparent; }
+.choice { cursor: pointer; transition: background .16s; }
+.choice:hover { border-color: var(--border-strong); background: var(--surface-tint); }
+.choice[aria-pressed="true"] { background: var(--ink); color: white; }
+.choice:disabled { opacity: .5; cursor: default; }
+#filters { margin-bottom: 20px; }
+#filters .tabs { margin: 10px 0; }
+.subs .choice, .chapters .choice { font-size: 13px; padding: 4px 12px; }
+.subs .choice[aria-pressed=true], .chapters .choice[aria-pressed=true] { color: var(--red); background: var(--red-soft); border-color: var(--red-border); }
+#notice { color: var(--red); }
+.loading, .empty { text-align: center; padding: 38px 12px; color: var(--ink-muted); }
+.loading::after { content: ""; display: block; width: min(680px, 90%); height: 165px; margin: 24px auto; border-radius: 14px; background: repeating-linear-gradient(var(--surface-soft) 0 20px, transparent 20px 42px); }
+@media(max-width: 950px) {
+  .topbar { height: auto; flex-wrap: wrap; gap: 8px; padding: 10px 3%; position: static; }
+  .topbar-left, .topbar-controls { width: 100%; flex-wrap: wrap; gap: 8px; }
+  .topbar-left .brand { font-size: 16px; }
+  #progress, .choice, .topbar-back { font-size: 12px; padding: 5px 9px; }
+  #search { flex: 1; min-width: 130px; }
+  main { margin-top: 15px; }
+  .qz-exam-bar { top: 0; flex-wrap: wrap; }
+}

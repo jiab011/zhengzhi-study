@@ -228,6 +228,11 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
         password_hash TEXT NOT NULL,
         created_at INTEGER NOT NULL
       );
+      CREATE TABLE module_states (
+        user_id INTEGER, module_id TEXT, state_json TEXT, updated_at INTEGER,
+        PRIMARY KEY (user_id, module_id)
+      );
+      INSERT INTO module_states VALUES (2, 'gongji', '{"v":1}', 123);
       CREATE TABLE user_states (
         user_id INTEGER PRIMARY KEY,
         state_json TEXT NOT NULL,
@@ -254,6 +259,9 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
       // 1. Verify schema migration added `role` column and preserved existing password hashes
       const ro = new DatabaseSync(dbPath, { readOnly: true });
       try {
+        assert.equal(ro.prepare('SELECT COUNT(*) AS n FROM module_grants').get().n, 0);
+        assert.deepEqual({ ...ro.prepare('SELECT * FROM module_states').get() },
+          { user_id: 2, module_id: 'gongji', state_json: '{"v":1}', updated_at: 123 });
         const cols = ro.prepare('PRAGMA table_info(users)').all().map(c => c.name);
         assert.ok(cols.includes('role'), 'users table must gain role column');
         const rows = ro.prepare('SELECT username_lower, password_hash, role FROM users ORDER BY id').all().map(r => ({ ...r }));
@@ -285,6 +293,14 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
       assert.equal(wangruiLogin.user.isAdmin, false);
       assert.deepEqual(wangruiLogin.state.notes, { 'u-1': '老数据保留' });
       const wangruiCookie = cookie;
+      for (const id of ['moni', 'chongci']) {
+        const url = '/api/modules/' + id + '/state';
+        assert.deepEqual((await api(url)).state, {});
+        const state = { v: 1, ans: { legacy: { answer: 'A' } } };
+        await api(url, 'PUT', { state });
+        assert.deepEqual((await api(url)).state, state);
+      }
+      assert.deepEqual((await api('/api/me')).state.notes, wangruiLogin.state.notes);
 
       cookie = '';
       const litianyuLogin = await api('/api/login', 'POST', { username: 'litianyu', password: 'litianyu-old-pw' });
@@ -385,7 +401,7 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
         ]
       );
       for (const u of adminData.users) {
-        assert.deepEqual(Object.keys(u).sort(), ['createdAt', 'id', 'role', 'username']);
+        assert.deepEqual(Object.keys(u).sort(), ['createdAt', 'grants', 'id', 'role', 'username']);
       }
       assert.deepEqual(adminData.invited, [
         { username: 'hansongyao', registered: true },
@@ -396,6 +412,51 @@ async function legacyDbMigrationAndAuthPolicies(tmpRoot) {
   } finally {
     cookie = prevCookie;
   }
+}
+
+async function quizAccess(admin, member) {
+  const regular = cookie;
+  const endpoint = '/api/admin/users/' + member.id + '/grants';
+  const publicIds = ['zhengzhi', 'gongji', 'moni', 'chongci'];
+  async function check(allowed) {
+    const ids = (await api('/api/modules')).modules.map(m => m.id);
+    assert.deepEqual(ids, allowed ? [...publicIds, 'xingce'] : publicIds);
+    for (const url of ['/xingce', '/modules/xingce/module.json', '/data/xingce/manifest.json', '/api/modules/xingce/state']) {
+      const status = allowed && !url.endsWith('/module.json') ? 200 : 404;
+      const { headers } = await request(url, status, 'GET', { cookie });
+      assert.equal(headers['cache-control'], 'no-store');
+      assert.match(headers.vary, /\bCookie\b/i);
+    }
+  }
+  async function exercise(id, owner) {
+    await request('/' + id, 200, 'GET', { cookie });
+    for (const file of fs.globSync('**/*.json', { cwd: path.join(root, 'public/data', id) })) {
+      await api('/data/' + id + '/' + file.replaceAll('\\', '/'));
+    }
+    if (!owner) return;
+    const url = '/api/modules/' + id + '/state';
+    const state = { owner, ans: { example: { answer: 'B' } } };
+    await api(url, 'PUT', { state });
+    assert.deepEqual((await api(url)).state, state);
+  }
+  cookie = '';
+  await check(false);
+  for (const id of ['moni', 'chongci']) await exercise(id);
+  cookie = regular;
+  await check(false);
+  for (const id of ['moni', 'chongci']) await exercise(id, member.id);
+  cookie = admin;
+  await check(true);
+  await exercise('xingce', 'jiabao');
+  await api(endpoint, 'PUT', { modules: ['xingce'] });
+  cookie = regular;
+  await check(true);
+  await exercise('xingce', member.id);
+  cookie = admin;
+  await api(endpoint, 'PUT', { modules: [] });
+  cookie = regular;
+  await check(false);
+  console.log('[PASS] Real quiz routes, shards, grants, privacy, revocation and progress');
 }
 
 async function accounts(db) {
@@ -412,6 +473,7 @@ async function accounts(db) {
     ...adminCredentials,
     confirmPassword: adminCredentials.password,
   }, 201);
+  const quizAdmin = cookie;
   assert.equal(adminInit.user.role, 'admin');
   assert.equal(adminInit.user.isAdmin, true);
   assert.deepEqual((await api('/api/admin/users')).invited, [
@@ -428,6 +490,7 @@ async function accounts(db) {
   };
   const registered = await api('/api/register', 'POST', signup, 201);
   const { user } = registered;
+  await quizAccess(quizAdmin, user);
   assert.equal(user.role, 'user');
   assert.equal(user.isAdmin, false);
   assert.match(cookie, /^zz_sid=[a-f0-9]{64}$/);
@@ -523,6 +586,70 @@ async function accounts(db) {
   console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
 }
 
+async function controlledAccess(member) {
+  const memberCookie = cookie;
+  const endpoint = '/api/admin/users/' + member.id + '/grants';
+  const grant = { modules: ['restricted'] };
+  const state = '/api/modules/restricted/state';
+  const overrides = '/api/modules/restricted/blank-overrides';
+  function checkPrivacy({ headers }) {
+    assert.equal(headers['cache-control'], 'no-store');
+    assert.match(headers.vary, /\bCookie\b/i);
+  }
+  async function checkAccess(allowed) {
+    const list = await request('/api/modules', 200, 'GET', { cookie });
+    checkPrivacy(list);
+    const item = JSON.parse(list.bytes).modules.find(m => m.id === 'restricted');
+    assert.equal(!!item, allowed);
+    if (allowed) {
+      assert.deepEqual(item.card, { type: 'quiz' });
+      assert(!('visibility' in item || 'entry' in item));
+    }
+    for (const url of ['/restricted', '/restricted/', '/restricted/index.html',
+      '/modules/restricted/index.html', '/data/%72estricted/manifest.json', state, overrides]) {
+      const result = await request(url, allowed ? 200 : 404, 'GET', { cookie });
+      checkPrivacy(result);
+      if (!allowed) assert.deepEqual(JSON.parse(result.bytes), { error: 'Not found' });
+    }
+    if (!allowed) {
+      for (const url of [state, overrides]) checkPrivacy(await request(url, 404, 'PUT', { cookie }, '{}'));
+    }
+    checkPrivacy(await request('/restricted', allowed ? 304 : 404, 'HEAD', { cookie, 'If-None-Match': '*' }));
+  }
+  cookie = '';
+  await checkAccess(false);
+  cookie = memberCookie;
+  await checkAccess(false);
+  await api(endpoint, 'PUT', grant, 403);
+  const admin = await api('/api/login', 'POST', adminCredentials);
+  const adminCookie = cookie;
+  assert.deepEqual(admin.user.grants, grant.modules);
+  await checkAccess(true);
+  assert.deepEqual((await api('/api/admin/users')).controlledModules, [{ id: 'restricted', title: '受控' }]);
+  await request(endpoint, 403, 'PUT', { cookie, Origin: 'https://other.invalid', 'Content-Type': 'application/json' }, JSON.stringify(grant));
+  await request(endpoint, 415, 'PUT', { cookie }, '{}');
+  await api('/api/admin/users/' + admin.user.id + '/grants', 'PUT', grant, 400);
+  await api('/api/admin/users/999999/grants', 'PUT', grant, 404);
+  for (const modules of [null, 'restricted', ['restricted', 'alpha']]) await api(endpoint, 'PUT', { modules }, 400);
+  const allowed = await request(endpoint, 200, 'PUT', { cookie, Origin: 'http://' + host + ':' + port,
+    'Content-Type': 'application/json; charset=utf-8' }, JSON.stringify(grant));
+  assert.deepEqual(JSON.parse(allowed.bytes), { ok: true, userId: member.id, grants: grant.modules });
+  assert.deepEqual((await api('/api/admin/users')).users.find(u => u.id === member.id).grants, grant.modules);
+  cookie = memberCookie;
+  assert.deepEqual((await api('/api/me')).user.grants, grant.modules);
+  await checkAccess(true);
+  for (const [url, key] of [[state, 'state'], [overrides, 'overrides']]) {
+    await api(url, 'PUT', { [key]: { n: 1 } });
+    assert.deepEqual((await api(url))[key], { n: 1 });
+  }
+  cookie = adminCookie;
+  assert.deepEqual((await api(endpoint, 'PUT', { modules: [] })).grants, []);
+  cookie = memberCookie;
+  assert.deepEqual((await api('/api/me')).user.grants, []);
+  await checkAccess(false);
+  console.log('[PASS] Controlled routes, cache isolation, grant validation, immediate authorization and revocation');
+}
+
 async function fixtures(tmp) {
   fs.copyFileSync(path.join(root, 'server.mjs'), path.join(tmp, 'server.mjs'));
   const dir = path.join(tmp, 'public/modules');
@@ -534,6 +661,16 @@ async function fixtures(tmp) {
     }));
     fs.writeFileSync(path.join(folder, 'start.html'), id);
   }
+  const restricted = path.join(dir, 'restricted');
+  const data = path.join(tmp, 'public/data/restricted');
+  fs.mkdirSync(restricted);
+  fs.mkdirSync(data, { recursive: true });
+  fs.writeFileSync(path.join(restricted, 'module.json'), JSON.stringify({
+    id: 'restricted', title: '受控', route: '/restricted', order: 30, enabled: true,
+    entry: 'index.html', visibility: 'authorized', card: { type: 'quiz', private: true },
+  }));
+  fs.writeFileSync(path.join(restricted, 'index.html'), 'restricted');
+  fs.writeFileSync(path.join(data, 'manifest.json'), '{}');
   const outside = path.join(tmp, 'private');
   fs.mkdirSync(outside);
   fs.writeFileSync(path.join(outside, 'hidden.txt'), 'secret');
@@ -551,6 +688,7 @@ async function fixtures(tmp) {
     assert.deepEqual((await api('/api/modules/alpha/state')).state, state);
     assert.deepEqual(await api('/api/modules/beta/state'), { state: {}, updatedAt: 0 });
     assert.deepEqual(await api('/api/me'), before);
+    await controlledAccess(before.user);
     console.log('[PASS] Restart, module discovery, order, disabled modules, independent state and symlink rejection');
   });
 }
@@ -568,6 +706,10 @@ try {
     try { await gongjiState(snapshot); } finally { snapshot.close(); }
   });
   await withServer(root, tmp, async () => {
+    for (const id of ['moni', 'chongci']) {
+      const { state } = await api('/api/modules/' + id + '/state');
+      assert.deepEqual(state.ans, { example: { answer: 'B' } });
+    }
     assert.deepEqual(await api(gongjiPath), savedGongji);
     assert.deepEqual(await api(gjOverrides), savedOverrides);
     assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);

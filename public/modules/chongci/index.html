@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>全真模考冲刺</title>
+<link rel="stylesheet" href="/assets/css/tokens.css">
+<link rel="stylesheet" href="/assets/css/shell.css">
+<link rel="stylesheet" href="/assets/css/quiz.css">
+<link rel="stylesheet" href="/modules/chongci/chongci.css">
+</head>
+<body data-bank="chongci">
+<header class="topbar">
+  <div class="topbar-left">
+    <a class="topbar-back" href="/">← 全部模块</a>
+    <div class="brand"><span class="brand-mark">冲</span>全真模考冲刺</div>
+    <span id="progress">已刷 …</span>
+  </div>
+  <div class="topbar-controls">
+    <input id="search" type="search" placeholder="搜索题干、选项、解析或材料" aria-label="全局搜索" disabled>
+    <div class="auth-area" id="authArea"><button class="btn-auth" id="btnOpenAuth">登录 / 注册</button></div>
+  </div>
+</header>
+<main>
+  <nav id="modes" aria-label="练习模式"></nav>
+  <div id="filters"></div>
+  <div id="notice" role="status"></div>
+  <div id="content"><div class="loading">正在整理题库…</div></div>
+</main>
+<div class="modal-backdrop" id="authModal" role="dialog" aria-modal="true" aria-label="账号登录与注册">
+  <div class="auth-modal">
+    <div class="auth-modal-top">
+      <div class="auth-tabs">
+        <button class="auth-tab active" type="button" data-auth-tab="login">登录</button>
+        <button class="auth-tab" type="button" data-auth-tab="register">注册</button>
+      </div>
+      <button class="mini-btn" id="btnCloseAuth" type="button">✕</button>
+    </div>
+    <form id="authForm" autocomplete="on">
+      <div class="auth-field">
+        <label class="auth-label" for="authUsername">账号</label>
+        <input class="auth-input" id="authUsername" name="username" type="text" autocomplete="username" required />
+      </div>
+      <div class="auth-field">
+        <label class="auth-label" for="authPassword">密码</label>
+        <input class="auth-input" id="authPassword" name="password" type="password" autocomplete="current-password" required />
+      </div>
+      <div class="auth-field" id="authConfirmWrap" style="display:none;">
+        <label class="auth-label" for="authConfirm">确认密码</label>
+        <input class="auth-input" id="authConfirm" name="confirmPassword" type="password" autocomplete="new-password" />
+      </div>
+      <div class="auth-err" id="authErr"></div>
+      <button class="auth-submit" id="authSubmitBtn" type="submit">登录</button>
+    </form>
+  </div>
+</div>
+<script src="/assets/js/core/api.js"></script>
+<script src="/assets/js/core/auth.js"></script>
+<script src="/assets/js/core/quiz-cats.js"></script>
+<script src="/assets/js/core/quiz-data.js"></script>
+<script src="/assets/js/core/quiz-state.js"></script>
+<script src="/assets/js/core/quiz-highlight.js"></script>
+<script src="/assets/js/core/quiz-mix.js"></script>
+<script src="/assets/js/core/quiz-engine.js"></script>
+<script src="/modules/moni/moni.js"></script>
+<script src="/modules/chongci/chongci.js"></script>
+</body>
+</html>

@@ -1,0 +1,29 @@
+{
+  "id": "chongci",
+  "title": "全真模考冲刺",
+  "subtitle": "全真限时模考 · 水平诊断 · 分类复盘",
+  "badge": "冲",
+  "icon": "冲",
+  "order": 40,
+  "visibility": "public",
+  "enabled": true,
+  "route": "/chongci",
+  "entry": "index.html",
+  "dataUrl": "/data/chongci/manifest.json",
+  "totals": {
+    "papers": 6,
+    "questions": 300
+  },
+  "stats": [
+    {
+      "key": "questions",
+      "label": "已刷",
+      "total": 300
+    },
+    {
+      "key": "papers",
+      "label": "完成套卷",
+      "total": 6
+    }
+  ]
+}

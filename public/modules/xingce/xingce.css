@@ -1,0 +1,2 @@
+@import url("/modules/moni/moni.css");
+.chapters { padding: 14px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: var(--radius-lg); }

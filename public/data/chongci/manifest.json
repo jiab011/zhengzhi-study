@@ -1,0 +1,268 @@
+{
+  "moduleId": "chongci",
+  "total": 300,
+  "categories": [
+    {
+      "id": "falv",
+      "title": "法律",
+      "group": "gongji",
+      "count": 13,
+      "subs": []
+    },
+    {
+      "id": "makesi",
+      "title": "马哲",
+      "group": "gongji",
+      "count": 11,
+      "subs": []
+    },
+    {
+      "id": "zhengzhi",
+      "title": "政治理论",
+      "group": "gongji",
+      "count": 50,
+      "subs": []
+    },
+    {
+      "id": "wenshi",
+      "title": "文史",
+      "group": "gongji",
+      "count": 72,
+      "subs": []
+    },
+    {
+      "id": "shengqing",
+      "title": "省情地理",
+      "group": "gongji",
+      "count": 16,
+      "subs": []
+    },
+    {
+      "id": "jingji",
+      "title": "经济",
+      "group": "gongji",
+      "count": 12,
+      "subs": []
+    },
+    {
+      "id": "gongwen",
+      "title": "公文",
+      "group": "gongji",
+      "count": 6,
+      "subs": []
+    },
+    {
+      "id": "yanyu",
+      "title": "言语理解",
+      "group": "xingce",
+      "count": 36,
+      "subs": [
+        {
+          "id": "yanyu.pianduan",
+          "title": "片段阅读",
+          "count": 9
+        },
+        {
+          "id": "yanyu.tiankong",
+          "title": "逻辑填空",
+          "count": 20
+        },
+        {
+          "id": "yanyu.paixu",
+          "title": "语句排序/衔接",
+          "count": 1
+        },
+        {
+          "id": "yanyu.xijie",
+          "title": "细节判断",
+          "count": 6
+        }
+      ]
+    },
+    {
+      "id": "luoji",
+      "title": "逻辑判断",
+      "group": "xingce",
+      "count": 60,
+      "subs": [
+        {
+          "id": "luoji.dingyi",
+          "title": "定义判断",
+          "count": 18
+        },
+        {
+          "id": "luoji.leibi",
+          "title": "类比推理",
+          "count": 12
+        },
+        {
+          "id": "luoji.xingshi",
+          "title": "形式逻辑",
+          "count": 14
+        },
+        {
+          "id": "luoji.lunzheng",
+          "title": "论证逻辑",
+          "count": 16
+        }
+      ]
+    },
+    {
+      "id": "ziliao",
+      "title": "资料分析",
+      "group": "xingce",
+      "count": 12,
+      "subs": [
+        {
+          "id": "ziliao.liang",
+          "title": "增长量",
+          "count": 1
+        },
+        {
+          "id": "ziliao.lv",
+          "title": "增长率",
+          "count": 2
+        },
+        {
+          "id": "ziliao.jiqi",
+          "title": "基期与现期",
+          "count": 3
+        },
+        {
+          "id": "ziliao.bili",
+          "title": "比重与比值",
+          "count": 1
+        },
+        {
+          "id": "ziliao.pingjun",
+          "title": "平均数与倍数",
+          "count": 5
+        }
+      ]
+    },
+    {
+      "id": "shuliang",
+      "title": "数量关系",
+      "group": "xingce",
+      "count": 12,
+      "subs": [
+        {
+          "id": "shuliang.gongcheng",
+          "title": "工程问题",
+          "count": 1
+        },
+        {
+          "id": "shuliang.xingcheng",
+          "title": "行程问题",
+          "count": 1
+        },
+        {
+          "id": "shuliang.jingji",
+          "title": "经济利润与浓度",
+          "count": 1
+        },
+        {
+          "id": "shuliang.jihe",
+          "title": "几何问题",
+          "count": 1
+        },
+        {
+          "id": "shuliang.pailie",
+          "title": "排列组合与概率",
+          "count": 3
+        },
+        {
+          "id": "shuliang.fangcheng",
+          "title": "方程与基础计算",
+          "count": 4
+        },
+        {
+          "id": "shuliang.zuiyou",
+          "title": "最值与容斥",
+          "count": 1
+        }
+      ]
+    }
+  ],
+  "papersIndex": "papers/index.json",
+  "shards": [
+    {
+      "id": "cc-p01",
+      "title": "全真冲刺模拟卷（一）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p01.json"
+    },
+    {
+      "id": "cc-p02",
+      "title": "全真冲刺模拟卷（二）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p02.json"
+    },
+    {
+      "id": "cc-p03",
+      "title": "全真冲刺模拟卷（三）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p03.json"
+    },
+    {
+      "id": "cc-p04",
+      "title": "全真冲刺模拟卷（四）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p04.json"
+    },
+    {
+      "id": "cc-p05",
+      "title": "全真冲刺模拟卷（五）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p05.json"
+    },
+    {
+      "id": "cc-p06",
+      "title": "全真冲刺模拟卷（六）",
+      "durationMin": 60,
+      "scoring": {
+        "gongji": 0.88,
+        "yanyu": 0.93,
+        "luoji": 0.93,
+        "shuzi": 0.93
+      },
+      "count": 50,
+      "file": "papers/p06.json"
+    }
+  ]
+}

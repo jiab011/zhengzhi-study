@@ -93,7 +93,15 @@
     });
   }
 
+  function putUserGrants(userId, modules) {
+    return requestJson('/api/admin/users/' + encodeURIComponent(userId) + '/grants', {
+      method: 'PUT',
+      body: { modules: modules },
+    });
+  }
+
   global.ZZApi = {
+    putUserGrants: putUserGrants,
     isOnline: isOnline,
     requestJson: requestJson,
     getModules: getModules,

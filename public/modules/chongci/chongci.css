@@ -1,0 +1,9 @@
+@import url("/modules/moni/moni.css");
+.paper-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit,minmax(min(100%,325px),1fr)); }
+.paper-grid .qz-card { background: #fffefc; padding: 22px; }
+.paper-grid h2 { font: bold 21px var(--font-serif); margin: 0 0 12px; }
+.paper-grid p { color: var(--ink-muted); }
+.score-dialog { width: min(720px,94vw); max-height: 86vh; border: 1px solid var(--border); background: var(--bg); border-radius: 16px; }
+.score-dialog::backdrop { background: rgb(38 30 22 / 38%); }
+.score-dialog .tabs { justify-content: flex-end; }
+.qz-exam-bar { flex-wrap: wrap; }

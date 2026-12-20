@@ -572,3 +572,17 @@
     gap: 6px;
   }
 }
+
+.admin-user-row { flex-wrap: wrap; }
+.admin-grants {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  width: 100%;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+.admin-grants label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
+.admin-grants input { accent-color: var(--green); }
+.admin-grants [role="status"] { color: var(--crimson); margin-left: auto; }

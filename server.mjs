@@ -37,6 +37,15 @@ db.exec(`
     created_at INTEGER NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS module_grants (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    module_id TEXT NOT NULL,
+    granted_by TEXT NOT NULL,
+    granted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, module_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_module_grants_module ON module_grants(module_id);
+
   CREATE TABLE IF NOT EXISTS sessions (
     token TEXT PRIMARY KEY,
     user_id INTEGER NOT NULL,
@@ -83,6 +92,13 @@ db.prepare("UPDATE users SET role = 'admin' WHERE username_lower = ?").run(SUPER
 const stmtFindUserByLower = db.prepare('SELECT id, username, username_lower, password_hash, role, created_at FROM users WHERE username_lower = ?');
 const stmtInsertUser = db.prepare('INSERT INTO users (username, username_lower, password_hash, role, created_at) VALUES (?, ?, ?, ?, ?)');
 const stmtListUsers = db.prepare('SELECT id, username, username_lower, role, created_at FROM users ORDER BY id ASC');
+const grantQuery = 'SELECT user_id, module_id FROM module_grants';
+const stmtHasGrant = db.prepare(grantQuery + ' WHERE user_id=? AND module_id=?');
+const stmtListGrantsForUser = db.prepare(grantQuery + ' WHERE user_id=? ORDER BY module_id');
+const stmtListAllGrants = db.prepare(grantQuery + ' ORDER BY module_id');
+const stmtSetGrant = db.prepare('INSERT INTO module_grants (user_id,module_id,granted_by,granted_at) VALUES (?,?,?,?)');
+const stmtRevokeGrant = db.prepare('DELETE FROM module_grants WHERE user_id=? AND module_id=?');
+const stmtGrantTarget = db.prepare('SELECT username_lower FROM users WHERE id=?');
 const stmtInsertSession = db.prepare('INSERT INTO sessions (token, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)');
 const stmtFindSession = db.prepare(`
   SELECT s.token, s.expires_at, u.id AS user_id, u.username, u.username_lower, u.role
@@ -148,6 +164,7 @@ function publicFile(rel) {
 }
 
 const modules = [];
+const controlledIds = new Set();
 const entries = new Map([['/', 'index.html']]);
 for (const dir of fs.readdirSync(path.join(PUBLIC_ROOT, 'modules'), { withFileTypes: true })) {
   if (!dir.isDirectory()) continue;
@@ -156,20 +173,51 @@ for (const dir of fs.readdirSync(path.join(PUBLIC_ROOT, 'modules'), { withFileTy
     console.warn('Skipping directory without module.json:', dir.name);
     continue;
   }
-  const { id, enabled, route, title, subtitle, icon, order, stats, entry } =
+  const { id, enabled, route, title, subtitle, icon, order, stats, entry, visibility = 'public', card } =
     JSON.parse(fs.readFileSync(manifest.file, 'utf8'));
   if (!enabled) continue;
   const rel = 'modules/' + id + '/' + entry;
-  if (id !== dir.name || !/^[a-z0-9_-]+$/.test(id) || !/^\/[a-z0-9_-]+$/.test(route) ||
+  if (!['public', 'authorized'].includes(visibility) || id !== dir.name || !/^[a-z0-9_-]+$/.test(id) || !/^\/[a-z0-9_-]+$/.test(route) ||
       ['/assets', '/modules', '/data', '/api', '/healthz'].includes(route) || entries.has(route) ||
       !entry?.endsWith('.html') || !publicFile(rel)) {
     throw new Error('Invalid module: ' + dir.name);
   }
-  modules.push({ id, route, title, subtitle, icon, order, stats });
+  if (visibility === 'authorized') controlledIds.add(id);
+  const meta = { id, route, title, subtitle, icon, order, stats };
+  if (['default', 'quiz'].includes(card?.type)) meta.card = { type: card.type };
+  modules.push(meta);
   for (const suffix of ['', '/', '/index.html']) entries.set(route + suffix, rel);
 }
 modules.sort((a, b) => a.order - b.order);
 const moduleIds = new Set(modules.map(m => m.id));
+
+const controlledModules = modules.filter(m => controlledIds.has(m.id)).map(({ id, title }) => ({ id, title }));
+
+function canAccessModule(user, id) {
+  return !controlledIds.has(id) || !!(user && (user.isAdmin || stmtHasGrant.get(user.id, id)));
+}
+
+function grantsFor(user) {
+  return user.isAdmin ? [...controlledIds] :
+    stmtListGrantsForUser.all(user.id).map(r => r.module_id).filter(id => controlledIds.has(id));
+}
+
+function replaceGrants(userId, modules, admin) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const previous = new Set(stmtListGrantsForUser.all(userId).map(r => r.module_id));
+    for (const id of previous) {
+      if (controlledIds.has(id) && !modules.has(id)) stmtRevokeGrant.run(userId, id);
+    }
+    for (const id of modules) {
+      if (!previous.has(id)) stmtSetGrant.run(userId, id, admin.username, Date.now());
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 class StaticStore {
   cache = new Map();
@@ -190,7 +238,11 @@ class StaticStore {
     return asset;
   }
 
-  serve(req, res, pathname) {
+  serve(req, res, pathname, user) {
+    const entry = entries.get(pathname);
+    const [group, id] = (entry ?? pathname.slice(1)).split('/');
+    const controlled = ['modules', 'data'].includes(group) && controlledIds.has(id);
+    if (controlled && !canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
     if (!['GET', 'HEAD'].includes(req.method)) {
       return sendJson(res, 405, { error: 'Method not allowed' }, { Allow: 'GET, HEAD' });
     }
@@ -198,12 +250,12 @@ class StaticStore {
       res.writeHead(302, { Location: '/zhengzhi', 'Cache-Control': 'no-cache' });
       return res.end();
     }
-    const [, group, id] = pathname.split('/');
     const allowed = group === 'assets' || (['modules', 'data'].includes(group) && moduleIds.has(id));
-    const rel = entries.get(pathname) ?? (allowed && pathname.slice(1));
+    const rel = entry ?? (allowed && pathname.slice(1));
     const asset = rel && this.load(rel);
     if (!asset) return sendJson(res, 404, { error: 'Not found' });
-    const headers = { ETag: asset.etag, Vary: 'Accept-Encoding', 'Cache-Control': 'no-cache' };
+    const headers = { ETag: asset.etag, Vary: controlled ? 'Cookie, Accept-Encoding' : 'Accept-Encoding',
+      'Cache-Control': controlled ? 'no-store' : 'no-cache' };
     const tags = (req.headers['if-none-match'] || '').split(/\s*,\s*/);
     if (tags.includes('*') || tags.includes(asset.etag) || tags.includes(asset.etag.slice(2))) {
       res.writeHead(304, headers);
@@ -289,7 +341,7 @@ function makeSessionCookie(token, maxAgeSec, secure) {
   return attrs.join('; ');
 }
 
-function toPublicUser(row) {
+function toPublicUser(row, includeGrants = true) {
   const lower = String(row.username_lower ?? row.username ?? '').toLowerCase();
   const isAdmin = lower === SUPER_ADMIN_LOWER;
   return {
@@ -297,6 +349,7 @@ function toPublicUser(row) {
     username: row.username,
     role: isAdmin ? 'admin' : 'user',
     isAdmin,
+    ...(includeGrants ? { grants: grantsFor({ id: row.id, isAdmin }) } : {}),
   };
 }
 
@@ -310,7 +363,7 @@ function getAuthUser(req) {
     stmtDeleteSession.run(token);
     return null;
   }
-  const pub = toPublicUser({ id: row.user_id, username: row.username, username_lower: row.username_lower, role: row.role });
+  const pub = toPublicUser({ id: row.user_id, username: row.username, username_lower: row.username_lower, role: row.role }, false);
   return { ...pub, token: row.token };
 }
 
@@ -410,6 +463,7 @@ function sendJson(res, status, obj, extraHeaders = {}) {
   res.writeHead(status, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
+    Vary: 'Cookie',
     ...extraHeaders,
   });
   res.end(body);
@@ -483,7 +537,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && pathname === '/api/modules') {
-      return sendJson(res, 200, { modules });
+      const user = getAuthUser(req);
+      return sendJson(res, 200, { modules: modules.filter(m => canAccessModule(user, m.id)) });
     }
 
     // GET /api/me
@@ -492,7 +547,7 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 200, { user: null });
       const { state, updatedAt } = loadUserStudyState(user.id);
       return sendJson(res, 200, {
-        user: { id: user.id, username: user.username, role: user.role, isAdmin: user.isAdmin },
+        user: { id: user.id, username: user.username, role: user.role, isAdmin: user.isAdmin, grants: grantsFor(user) },
         state,
         updatedAt,
       });
@@ -525,17 +580,47 @@ const server = http.createServer(async (req, res) => {
       if (!user.isAdmin) return sendJson(res, 403, { error: '仅管理员可访问账号总览' });
       const rows = stmtListUsers.all();
       const registeredLowers = new Set(rows.map(r => r.username_lower));
+      const byUser = new Map();
+      for (const { user_id, module_id } of stmtListAllGrants.all()) {
+        if (!controlledIds.has(module_id)) continue;
+        if (!byUser.has(user_id)) byUser.set(user_id, []);
+        byUser.get(user_id).push(module_id);
+      }
       const users = rows.map(r => ({
         id: r.id,
         username: r.username,
         role: r.username_lower === SUPER_ADMIN_LOWER ? 'admin' : 'user',
         createdAt: r.created_at,
+        grants: r.username_lower === SUPER_ADMIN_LOWER ? [...controlledIds] : byUser.get(r.id) ?? [],
       }));
       const invited = INVITED_USERNAMES.map(name => ({
         username: name,
         registered: registeredLowers.has(name),
       }));
-      return sendJson(res, 200, { users, invited });
+      return sendJson(res, 200, { users, invited, controlledModules });
+    }
+
+    const grantMatch = /^\/api\/admin\/users\/(\d+)\/grants$/.exec(pathname);
+    if (req.method === 'PUT' && grantMatch) {
+      const admin = getAuthUser(req);
+      if (!admin?.isAdmin) return sendJson(res, 403, { error: '仅管理员可修改权限' });
+      const origin = req.headers.origin;
+      if (origin !== undefined && origin !== (isSecureRequest(req) ? 'https://' : 'http://') + req.headers.host) {
+        return sendJson(res, 403, { error: '请求来源无效' });
+      }
+      if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') {
+        return sendJson(res, 415, { error: '请提交 JSON 数据' });
+      }
+      const userId = Number(grantMatch[1]);
+      const target = Number.isSafeInteger(userId) && stmtGrantTarget.get(userId);
+      if (!target) return sendJson(res, 404, { error: 'Not found' });
+      if (target.username_lower === SUPER_ADMIN_LOWER) return sendJson(res, 400, { error: '超级管理员始终拥有全部权限' });
+      const body = await readJsonBody(req);
+      if (!Array.isArray(body?.modules) || !body.modules.every(id => controlledIds.has(id))) {
+        return sendJson(res, 400, { error: '模块列表无效' });
+      }
+      replaceGrants(userId, new Set(body.modules), admin);
+      return sendJson(res, 200, { ok: true, userId, grants: grantsFor({ id: userId }) });
     }
 
     // POST /api/register
@@ -657,10 +742,12 @@ const server = http.createServer(async (req, res) => {
       const id = legacy ? 'zhengzhi' : match[1];
       if (!legacy && !moduleIds.has(id)) return sendJson(res, 404, { error: 'Not found' });
       const user = getAuthUser(req);
+      if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
       if (!user) return sendJson(res, 401, { error: '请先登录' });
       if (req.method === 'GET') return sendJson(res, 200, loadUserStudyState(user.id, id));
 
       const body = await readJsonBody(req, MAX_STATE_BYTES);
+      if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
       const wrapped = legacy ? body?.state && typeof body.state === 'object' : Object.hasOwn(body ?? {}, 'state');
       const st = wrapped ? body.state : body;
       if (!legacy && (!st || typeof st !== 'object')) return sendJson(res, 400, { error: '请求格式错误' });
@@ -678,11 +765,12 @@ const server = http.createServer(async (req, res) => {
     if (blankMatch && ['GET', 'PUT'].includes(req.method)) {
       const id = blankMatch[1];
       if (!moduleIds.has(id)) return sendJson(res, 404, { error: 'Not found' });
-      if (req.method === 'GET') return sendJson(res, 200, loadBlankOverrides(id));
-
       const user = getAuthUser(req);
+      if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
+      if (req.method === 'GET') return sendJson(res, 200, loadBlankOverrides(id));
       if (!user) return sendJson(res, 401, { error: '请先登录后再修改全局挖空' });
       const body = await readJsonBody(req, MAX_OVERRIDES_BYTES);
+      if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
       const wrapped = Object.hasOwn(body ?? {}, 'overrides');
       const raw = wrapped ? body.overrides : body;
       if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -698,7 +786,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, overrides: clean, updatedAt: now, updatedBy: user.username });
     }
 
-    if (!pathname.startsWith('/api/')) return store.serve(req, res, pathname);
+    if (!pathname.startsWith('/api/')) return store.serve(req, res, pathname, getAuthUser(req));
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     const status = err?.status || 500;
