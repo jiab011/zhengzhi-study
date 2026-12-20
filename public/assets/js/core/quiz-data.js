@@ -122,6 +122,14 @@
       var src = resolveImage(moduleId, im.src);
       return src ? { src: src, w: typeof im.w === 'number' ? im.w : null, h: typeof im.h === 'number' ? im.h : null, alt: str(im.alt) } : null;
     }).filter(Boolean) : [];
+    var optionImages = Array.isArray(raw.optionImages) ? raw.optionImages.map(function (im) {
+      if (!im) return null;
+      if (typeof im === 'string') im = { src: im };
+      if (!isObj(im)) return null;
+      var src = resolveImage(moduleId, im.src);
+      return src ? { src: src, w: typeof im.w === 'number' ? im.w : null, h: typeof im.h === 'number' ? im.h : null, alt: str(im.alt) } : null;
+    }) : null;
+    if (optionImages && !optionImages.some(Boolean)) optionImages = null;
     return {
       id: id,
       book: str(raw.book) || str(raw.bookId),
@@ -137,6 +145,7 @@
       type: str(raw.type) || 'single',
       stem: typeof raw.stem === 'string' ? raw.stem : '',
       options: options,
+      optionImages: optionImages,
       answer: str(raw.answer).toUpperCase(),
       explain: typeof raw.explain === 'string' ? raw.explain : str(raw.explanation),
       explainSrc: str(raw.explainSrc),
@@ -148,7 +157,7 @@
         if (typeof im === 'string') im = { src: im };
         if (!isObj(im)) return null;
         var src = resolveImage(moduleId, im.src);
-        return src ? { src: src, alt: str(im.alt) } : null;
+        return src ? { src: src, w: typeof im.w === 'number' ? im.w : null, h: typeof im.h === 'number' ? im.h : null, alt: str(im.alt) } : null;
       }).filter(Boolean) : []
       // src（试卷/机构溯源）故意不保留：任何界面都不得展示来源。
     };

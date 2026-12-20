@@ -427,6 +427,13 @@ async function quizAccess(admin, member) {
       assert.equal(headers['cache-control'], 'no-store');
       assert.match(headers.vary, /\bCookie\b/i);
     }
+    const media = await request('/data/xingce/media/li-img-002.png', allowed ? 200 : 404, 'GET', { cookie });
+    assert.equal(media.headers['cache-control'], 'no-store');
+    assert.match(media.headers.vary, /\bCookie\b/i);
+    if (allowed) {
+      assert.equal(media.headers['content-type'], 'image/png');
+      assert.ok(media.bytes.length > 0 && media.bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])));
+    }
   }
   async function exercise(id, owner) {
     await request('/' + id, 200, 'GET', { cookie });

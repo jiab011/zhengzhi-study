@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import vm from 'node:vm';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
@@ -41,7 +42,29 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
   const rows = [],
     materialIds = new Set();
   let tables = 0,
-    svg = 0;
+    svg = 0,
+    images = 0;
+  const mediaPrefix = '/data/' + id + '/media/';
+  const mediaRoot = path.resolve('public/data', id, 'media');
+  const referencedMedia = new Set();
+  function checkImage(im, ctx) {
+    assert(im && typeof im === 'object' && !Array.isArray(im), ctx);
+    assert(typeof im.src === 'string' && im.src.startsWith(mediaPrefix), ctx + ': ' + im?.src);
+    assert(!im.src.includes('..') && !im.src.includes('\\') && !/[?#\x00-\x1f]/.test(im.src), ctx + ': ' + im.src);
+    const rel = im.src.slice(mediaPrefix.length);
+    assert(rel.length > 0 && rel.split('/').every((s) => s && !s.startsWith('.') && !/[. ]$/.test(s)), ctx + ': ' + im.src);
+    assert(/\.(?:png|jpe?g|webp)$/i.test(im.src), ctx + ': ' + im.src);
+    if (im.alt !== undefined) assert(typeof im.alt === 'string', ctx + '.alt');
+    if (im.w !== undefined) assert(typeof im.w === 'number' && Number.isFinite(im.w) && im.w > 0, ctx + '.w');
+    if (im.h !== undefined) assert(typeof im.h === 'number' && Number.isFinite(im.h) && im.h > 0, ctx + '.h');
+    const diskPath = path.resolve('public', ...im.src.slice(1).split('/'));
+    assert(diskPath.startsWith(mediaRoot + path.sep), ctx + ' path escape: ' + im.src);
+    assert(fs.existsSync(diskPath), ctx + ' missing file: ' + diskPath);
+    const st = fs.statSync(diskPath);
+    assert(st.isFile() && st.size > 0, ctx + ' empty file: ' + diskPath);
+    referencedMedia.add(im.src);
+    images++;
+  }
   function check({ questions, materials = [] }) {
     const local = new Set();
     for (const mat of materials) {
@@ -57,6 +80,10 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
       if (mat.table) {
         tables++;
         assert(mat.table.headers.length && mat.table.rows.length, mat.id);
+      }
+      if (mat.images !== undefined) {
+        assert(Array.isArray(mat.images), mat.id + '.images');
+        mat.images.forEach((im, idx) => checkImage(im, mat.id + '.images[' + idx + ']'));
       }
     }
     for (const obj of [...materials, ...questions]) {
@@ -76,7 +103,32 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
       assert(q.id && !seen.has(q.id) && q.stem.trim(), q.id);
       seen.add(q.id);
       assert.equal(q.options.length, 4, q.id);
-      assert(q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === 4, q.id);
+      if (q.images !== undefined) {
+        assert(Array.isArray(q.images), q.id + '.images');
+        q.images.forEach((im, idx) => checkImage(im, q.id + '.images[' + idx + ']'));
+      }
+      if (q.explainImages !== undefined) {
+        assert(Array.isArray(q.explainImages), q.id + '.explainImages');
+        q.explainImages.forEach((im, idx) => checkImage(im, q.id + '.explainImages[' + idx + ']'));
+      }
+      if (q.optionImages != null) {
+        assert(Array.isArray(q.optionImages) && q.optionImages.length === 4, q.id + '.optionImages');
+        let optImgCount = 0;
+        q.optionImages.forEach((im, idx) => {
+          if (im !== null) {
+            checkImage(im, q.id + '.optionImages[' + idx + ']');
+            optImgCount++;
+          }
+        });
+        assert(optImgCount > 0, q.id + '.optionImages');
+        assert(
+          q.options.every((o, idx) => o.trim() || q.optionImages[idx] !== null) &&
+            new Set(q.options.map((o, idx) => o.trim() + '\0' + (q.optionImages[idx]?.src || ''))).size === 4,
+          q.id,
+        );
+      } else {
+        assert(q.options.every((o) => o.trim()) && new Set(q.options.map((o) => o.trim())).size === 4, q.id);
+      }
       assert(/^[ABCD]$/.test(q.answer), q.id);
       const c = ZZQuizCats.getCat(q.cat);
       assert(c && (c.subs.length ? c.subs.some((s) => s.id === q.sub) : !q.sub), q.id);
@@ -161,10 +213,20 @@ for (const [id, expected] of Object.entries({ moni: 1700, chongci: 300, xingce: 
   if (id !== 'xingce') assert.equal(mod.totals.papers, id === 'moni' ? 34 : 6);
   for (const s of mod.stats) assert.equal(s.total, mod.totals[s.key]);
   for (const f of fs.globSync('**/*.json', { cwd: dir })) assert(files.has(f.replaceAll('\\', '/')), f);
+  if (fs.existsSync(mediaRoot)) {
+    for (const f of fs.globSync('**/*', { cwd: mediaRoot })) {
+      const full = path.join(mediaRoot, f);
+      if (!fs.statSync(full).isFile()) continue;
+      const url = mediaPrefix + f.replaceAll('\\', '/');
+      assert(referencedMedia.has(url), 'unreferenced media file: ' + url);
+    }
+  }
   console.log(id, {
     questions: rows.length,
     tables,
     svg,
+    images,
+    uniqueMedia: referencedMedia.size,
     needsVerify: rows.filter((q) => q.needsVerify).length,
   });
 }
