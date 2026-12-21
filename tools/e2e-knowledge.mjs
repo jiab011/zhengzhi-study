@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
+import '../public/assets/js/core/knowledge-index.js';
 
 const root = resolve(import.meta.dirname,'..');
 const temp = mkdtempSync(join(tmpdir(),'ks-headless-'));
@@ -226,9 +227,9 @@ async function chooseHit(source,key,action = 'view') {
 }
 
 const referenceCases = {
-  '尔雅':['k-4-1-06-02-b02-r07','k-4-1-06-02-b02-r07:c1','《尔雅》','常识'],
-  '2.6.02.01':['','k-2-6-02-01','2.6.02.01','时事政治'],
-  '图5-16':['k-5-2-03-03-b02','k-5-2-03-03-b02:title','图5-16','公文'],
+  '尔雅':['k-4-1-06-02-b02','k-4-1-06-02-b02:i7','《尔雅》','常识'],
+  '年内施行日':['','k-2-6-02-01','年内施行日','时事政治'],
+  '图5-16':['k-5-2-03-03-b03','k-5-2-03-03-b03:title','图5-16','公文'],
   '治安计时':['k-a-1-04-05-b01-r07','k-a-1-04-05-b01-r07:c0','治安计时','全书高频速查总表']
 };
 async function appendixLinks(preview) {
@@ -244,6 +245,7 @@ async function appendixLinks(preview) {
   },row,preview);
   for (const id of targets) {
     const before = await origin();
+    if (await evaluate(() => innerWidth === 320)) assert(before[1] > 0,'expected a horizontally scrolled table');
     await click(row+' a['+tag+'="'+id+'"]');
     if (preview) {
       await has('.ks-paper [data-ks-slot="'+id+'"]');
@@ -329,6 +331,7 @@ async function referenceTrip(module,sel,term,live = false) {
   }
   await click('.ks-back');
   const drift = await compare(sel,prior);
+  if (sel === card) assert.equal(drift,0,'T254 reference trip');
   console.log('PASS',phase,live ? 'safe reader' : 'page','return drift',drift);
 }
 
@@ -412,6 +415,7 @@ async function golden(width,height) {
   assert(await evaluate(() => !document.querySelector('.ks-word')));
   await click('.ks-back');
   const drift = await compare(card,before);
+  assert.equal(drift,0,'T254 lecture trip');
   assert(!requests.slice(count).some(restricted));
   console.log('PASS T254',width,height,'5 rows, 5 blanks, pulse, return drift',drift);
   await referenceTrip('gongji',card,width === 1440 ? '治安计时' : '尔雅');
@@ -458,7 +462,7 @@ async function cross() {
   const d2 = await compare(mcq,p);
   assert(await evaluate(() => document.body.matches('.hide-xh.wrong-only')));
   console.log('PASS public books, keyboard, browser back, drift',drift,d2);
-  await referenceTrip('zhengzhi',mcq,'2.6.02.01');
+  await referenceTrip('zhengzhi',mcq,'年内施行日');
 }
 async function normal(module,sel,term='尔雅') {
   await go('/'+module);
@@ -502,8 +506,10 @@ async function mobile() {
   assert(await inBounds());
   await click('.ks-back');
   await has(card+'.ks-arrived');
+  await size(320,844);
+  await referenceTrip('gongji',card,'治安计时');
   await size(1280,800);
-  console.log('PASS 390x844, toolbar/preview/capsule in bounds');
+  console.log('PASS mobile toolbar/preview/capsule and horizontally scrolled appendix links');
 }
 
 const openLayer = async (term='尔雅') => {
@@ -690,7 +696,7 @@ async function bookshelf(member,password) {
   assert(await evaluate(s => {
     const n = document.querySelector(s);
     return n.classList.contains('is-book') && n.querySelector('a.face.book')?.getAttribute('href') === '/zhishiku' &&
-      n.querySelector('.hub-reading').textContent === '6 卷 · 832 词条' &&
+      n.querySelector('.hub-reading').textContent === '6 卷 · 844 词条' &&
       !n.querySelector('.hub-retry,.hub-meter,.hub-detail *,progress') && !window.ZZModuleProgress.zhishiku;
   },card));
   await evaluate(s => document.querySelector(s+' .hub-card-grip').focus(),card);
@@ -775,6 +781,11 @@ async function browseBook() {
   const chapters = headings.filter(h => h.level === 3).map(h => h.id);
   const files = await Promise.all(catalog.sections.map(s => api('/data/zhishiku/'+s.file,undefined,'','GET')));
   const expected = files.flatMap(f => f.data.units.flatMap(u => [...u.lead,u].flatMap(n => n.blocks)));
+  const index = globalThis.ZZKnowledgeIndex, texts = new Map();
+  for (const [i,{data}] of files.entries()) for (const unit of data.units) {
+    const entries = index.project(index.source('zhishiku'),catalog.sections[i],unit);
+    for (const e of entries) for (const f of e.fields) texts.set(f.slot,f.plain);
+  }
   await go('/zhishiku#k-1');
   await has('#k-1');
   const all = [];
@@ -790,13 +801,19 @@ async function browseBook() {
         if (document.documentElement.scrollWidth>innerWidth || page.querySelector('input,textarea,.gj-mcq,.gj-blank,.gj-paikeng,.qz-card')) {
           throw Error('Unexpected control or overflow '+id);
         }
+        const slots = select('[data-ks-slot]');
+        if (slots.some(n => /(?:[A-Z]|\d+)(?:\.\d+){2,}|^来源|\{\{|\]\(|\*\*|(?:单选|多选|选择|填空)题/.test(n.textContent))) {
+          throw Error('Unexpected markup or question '+id);
+        }
         result.push({
-          ids:select('[id]').map(n => n.id),
+          ids:select('[id]:not(figure)').map(n => n.id),
+          figures:select('figure').map(n => n.id),
           units:select('article').length,rows:select('tbody tr').length,tables:select('table').length,
+          groups:select('ol').length,items:select('ol > li').length,notes:select('aside.zsk-note').length,
           codes:select('figure pre code').map(n => n.textContent),
           links:select('a[data-zsk-to]').map(n => n.getAttribute('href').slice(1)),
-          cites:select('a[href^="https://"][target="_blank"][rel="noopener noreferrer"]').length,
-          slots:select('[data-ks-slot]').length
+          cites:select('a[href^="http"]').length,
+          slots:slots.map(n => [n.dataset.ksSlot,n.textContent])
         });
         page.querySelector('.zsk-next')?.click();
       }
@@ -807,18 +824,83 @@ async function browseBook() {
   const sum = name => all.reduce((n,chapter) => n+chapter[name],0);
   const ids = all.flatMap(c => c.ids), links = all.flatMap(c => c.links), codes = all.flatMap(c => c.codes);
   assert.deepEqual(ids,headings.map(h => h.id));
+  assert.deepEqual(all.flatMap(c => c.figures),expected.filter(b => b.type === 'figure').map(b => b.anchor));
   assert.deepEqual(codes,expected.filter(b => b.type === 'figure').map(b => b.text));
   assert.deepEqual(links,expected.flatMap(b => Object.values(b.deco || {}).flatMap(d =>
     (d.links || []).filter(l => l.to).map(l => l.to))));
   const targets = new Set(ids);
   assert(links.every(id => targets.has(id)));
-  assert.deepEqual([all.length,sum('units'),sum('tables'),sum('rows'),codes.length,links.length,sum('cites'),sum('slots')],
-    [131,832,523,2448,19,697,911,12194]);
+  assert.equal(texts.size,13290);
+  for (const [slot,value] of all.flatMap(c => c.slots)) {
+    assert.equal(value,texts.get(slot),slot+' search/DOM mismatch');
+    texts.delete(slot);
+  }
+  assert.equal(texts.size,0);
+  assert.deepEqual([all.length,sum('units'),sum('tables'),sum('rows'),sum('groups'),sum('items'),sum('notes'),
+    codes.length,links.length,sum('cites')],[131,844,316,1742,537,2765,182,19,716,0]);
+  await clean();
+  await checkV2Layout();
   await send('Emulation.setEmulatedMedia',{features:[]});
-  console.log('PASS reference deep link 06 → 04, part and chapter links, 131 chapters, 832 units, 523 tables, 19 exact figures, 697 resolved links');
+  console.log('PASS reference 06 → 04, 131 chapters, 844 units, 316 tables, 537 lists, 2765 items, 19 exact figures, 716 resolved links');
 }
 
-const studyUnit = 'k-4-1-06-02', studyPara = studyUnit+'-b01', studyCell = studyUnit+'-b02-r07:c1';
+async function checkV2Layout() {
+  const measure = [];
+  for (const width of [1366,1048,390,320]) {
+    await size(width,width > 960 ? 768 : 844);
+    await go('/zhishiku#k-1-1-01-05');
+    await has('article#k-1-1-01-05');
+    const {heights,sidebar} = await evaluate(async () => {
+      await document.fonts.ready;
+      const page = document.querySelector('#zskContent');
+      if (getComputedStyle(page).backgroundColor !== 'rgb(255, 255, 255)' ||
+          getComputedStyle(page.querySelector('h2')).backgroundColor !== 'rgb(219, 221, 220)' ||
+          document.documentElement.scrollWidth > innerWidth) throw Error('Paper or width');
+      const heights = ['十个明确','十四个坚持'].map((name,i) => {
+        const article = document.getElementById('k-1-1-01-0'+(i+5));
+        const h = article.querySelector('h4'), list = article.querySelector('ol');
+        if (!h.textContent.endsWith(name) || getComputedStyle(h).textAlign !== 'center' ||
+            list.children.length !== [10,14][i] || list.scrollWidth > list.clientWidth) throw Error(name);
+        return Math.ceil(list.getBoundingClientRect().bottom-h.getBoundingClientRect().top);
+      });
+      return {heights,sidebar:document.getElementById('zskSidebar').offsetWidth};
+    });
+    assert.equal(sidebar,width > 960 ? 288 : 0);
+    assert(heights.every(h => h > 0 && h <= (width > 960 ? 520 : 760)),width+' '+heights);
+    measure.push([width,...heights]);
+  }
+  await click('#zskToggleToc');
+  await has('#zskSidebar:not([hidden]) [data-zsk-go="k-1-1-01-05"][aria-current]');
+  await press('Escape');
+  await has('#zskSidebar[hidden]');
+  await size(1366,768);
+  await go('/zhishiku#fig-5-01');
+  await until(() => Math.abs(document.getElementById('fig-5-01')?.getBoundingClientRect().top-70) < 1);
+  const edges = await evaluate(() => {
+    const rows = new Map();
+    for (const n of document.querySelectorAll('#fig-5-01 code > span')) {
+      const {x,width,y} = n.getBoundingClientRect();
+      rows.set(Math.round(y),x+width);
+    }
+    return [...rows.values()];
+  });
+  assert.equal(edges.length,10);
+  assert.equal(new Set(edges).size,1,'diagram right edges');
+  for (const [id,term] of [['k-2-3-02-01','做强做优做大实体经济》分十五则'],['k-2-1-01-02','执政考验'],
+    ['k-1-1-03-p01','民主集中制的含义与运用'],['k-2-3-02-p01','产业升级与产业转移的时空统筹']]) {
+    await evaluate(id => { location.hash = id; },id);
+    await until((id,term) => document.getElementById(id)?.textContent.includes(term) &&
+      Math.abs(document.getElementById(id).getBoundingClientRect().top-70) < 1 &&
+      document.querySelector('#zskTree [aria-current]')?.dataset.zskGo === id,id,term);
+  }
+  await go('/zhishiku#k-5-1-02');
+  await has('#k-5-1-02');
+  assert.equal(await evaluate(() => document.querySelectorAll('li a.zsk-link > strong').length),15);
+  await clean();
+  console.log('PASS V2 titles, new points, figure anchor, dense group heights [width,10,14]',measure);
+}
+
+const studyUnit = 'k-4-1-06-02', studyPara = studyUnit+'-b01', studyCell = 'k-4-1-06-04-b02-r01:c1';
 const star = '[data-zsk-star="'+studyUnit+'"]';
 const studyKey = user => 'zhishiku_study_'+(user ? 'user_'+user.id : 'guest');
 const stateOf = key => evaluate(k => JSON.parse(localStorage.getItem(k)),key);
@@ -847,6 +929,68 @@ async function bookReturn() {
   assert.equal(await spot(),'图5-16');
   await click('.ks-back');
   console.log('PASS reference as search host, unique results, cross-book and local return drift',outward,await compare(origin,before));
+}
+
+async function legacyStudy() {
+  const key = studyKey(), from = studyUnit+'-b02-r07:c1', to = studyUnit+'-b02:i7';
+  const prefix = 'zhishiku:k-4-1-06:';
+  await evaluate((key,state) => localStorage.setItem(key,JSON.stringify(state)),key,{
+    v:1,bookmarks:{[studyUnit]:{on:true,t:123}},
+    marks:{[from]:[
+      {id:'old-note',t:123,kind:'note',start:0,end:4,q:'《尔雅》',note:'旧表批注'},
+      {id:'ambiguous',t:124,kind:'hl',c:0,start:16,end:22,q:'《说文解字》'}
+    ]},
+    drawings:{[prefix+from]:[{id:'old-ink',v:2,anchor:'R',t:123,pts:[[.02,6],[.05,7]]}]},
+    inkAnchors:{'old-ink':{slot:from,at:1,width:600,height:25,x:24,y:12,w:16,h:16}}
+  });
+  await go('/zhishiku?book=zhishiku#'+studyUnit);
+  await has(star+'[aria-pressed="true"]');
+  await has('[data-zsk-ink="'+to+'"] .shell-draw-path');
+  await has('[data-gj-slot="'+to+'"] .ta-note.is-inline');
+  await click(star);
+  const saved = await stateOf(key);
+  assert.deepEqual(saved.marks[from].map(m => m.id),['ambiguous']);
+  assert.deepEqual(saved.marks[to].map(m => [m.id,m.start,m.note]),[['old-note',3,'旧表批注']]);
+  assert.equal(saved.drawings[prefix+to][0].id,'old-ink');
+  assert.equal(saved.inkAnchors['old-ink'].at,4);
+  assert(!await evaluate(() => !!document.querySelector('[data-mark-id="ambiguous"]')));
+  console.log('PASS legacy bookmark, quote and ink from old table to list, ambiguous quote preserved');
+}
+
+// No chapter in this release uses the optional level. Inject it only into
+// this document's two fetch responses and leave the shipped content intact.
+async function optionalSection() {
+  const {identifier} = await send('Page.addScriptToEvaluateOnNewDocument',{source:
+    '('+function () {
+      const get = window.fetch;
+      const section = {id:'k-1-1-01-s01',parent:'k-1-1-01',title:'第一节　专题导读',kind:'section',level:4};
+      window.fetch = async function (url,...args) {
+        const res = await get.call(this,url,...args);
+        if (!/^\/data\/zhishiku\/(manifest|vol01)\.json$/.test(url)) return res;
+        const data = await res.json();
+        if (data.sections) {
+          const toc = data.sections[0].toc;
+          for (const h of toc) if (h.parent === section.parent) Object.assign(h,{parent:section.id,level:5});
+          toc.splice(toc.findIndex(h => h.id === section.parent)+1,0,section);
+        } else {
+          data.units[0].lead.push({...section,blocks:[]});
+          for (const u of data.units) if (u.id.startsWith(section.parent+'-')) u.sectionTitle = section.title;
+        }
+        return Response.json(data);
+      };
+    }+')()'});
+  await go('/zhishiku#k-1-1-01-s01');
+  await send('Page.removeScriptToEvaluateOnNewDocument',{identifier});
+  await has('h4#k-1-1-01-s01');
+  await has('details.zsk-level-4[open] a[data-zsk-go="k-1-1-01-01"][aria-current]');
+  assert.equal(await evaluate(() => document.querySelectorAll('#zskContent article h5').length),8);
+  await search('专题导读');
+  await click('.ks-view');
+  await has('.ks-dialog .ks-level-4 mark');
+  assert(await evaluate(() => document.querySelector('.ks-dialog .ks-level-5').textContent.includes('时代主题') &&
+    document.querySelector('.ks-dialog .ks-head').textContent.includes('第一节　专题导读')));
+  await click('.ks-exit');
+  console.log('PASS optional section branch, H5 positions, breadcrumb and preview');
 }
 
 async function selectText(slot,quote) {
@@ -1038,7 +1182,7 @@ async function studyTools(user) {
     !document.querySelector('#zskContent :is(.ta-note,.ta-hl,.shell-draw-path)'),star));
   await click(star);
   await has('#zskStars a');
-  for (const [i,q] of ['体例','断限','编年'].entries()) {
+  for (const [i,q] of ['编年','通史','断代史'].entries()) {
     await selectText(studyPara,q);
     await click('.ta-pop [data-hl="'+i+'"]');
   }
@@ -1055,7 +1199,13 @@ async function studyTools(user) {
   assert(!await evaluate(() => !!document.querySelector('.ta-note')));
   await selectText(studyPara,'纪传');
   await saveNote('amber',note);
-  await selectText(studyCell,'《尔雅》');
+  await has('[data-gj-slot="'+studyPara+'"] .ta-note.is-inline');
+  await selectText(studyPara,'人物');
+  await saveNote('amber',note.repeat(5));
+  await has('[data-gj-slot="'+studyPara+'"] .ta-note.is-block');
+  assert.deepEqual(await evaluate(id => [...document.querySelectorAll('[data-gj-slot="'+id+'"] .ta-note')]
+    .map(n => n.previousSibling.textContent.at(-1)),studyPara),['传','。']);
+  await selectText(studyCell,'《短歌行》');
   await saveNote('clay',note+'长注'.repeat(120));
   await has('.gj-table-block :is(td,th) .ta-note.is-block:not([data-cell])[data-tint="clay"]');
   await click('.gj-table-block :is(td,th) .ta-note .ta-more');
@@ -1091,7 +1241,7 @@ async function studyTools(user) {
   await delay(450);
   const saved = await stateOf(key);
   assert(saved.bookmarks[studyUnit].on);
-  assert.equal(saved.marks[studyPara].length,4);
+  assert.equal(saved.marks[studyPara].length,5);
   assert.equal(saved.marks[studyCell].length,1);
   assert.equal(Object.keys(saved.inkAnchors).length,2);
   assert.equal(saved.position.chapter,'k-4-1-06');
@@ -1283,7 +1433,7 @@ async function coldReference() {
     observer.observe(document.querySelector('.ks-list'),{childList:true});
     record.start = performance.now();
   });
-  await type('2.6.02.01');
+  await type('年内施行日');
   await until(() => window.coldTimes.done);
   const {first,done,long} = await evaluate(() => window.coldTimes);
   assert(first < done,'no streamed results while final volume is slow');
@@ -1298,7 +1448,7 @@ async function coldReference() {
   assert.deepEqual(volumeRequests(retry),['vol04.json']);
   assert(!await evaluate(() => document.querySelector('.ks-list').innerText.includes('部分讲义暂不可用')));
   await search('尔雅');
-  assert.equal(await evaluate(() => JSON.parse(document.querySelector('.ks-hit').dataset.key)[4]),'k-4-1-06-02-b02-r07');
+  assert.equal(await evaluate(() => JSON.parse(document.querySelector('.ks-hit').dataset.key)[4]),'k-4-1-06-02-b02');
   assert.deepEqual(volumeRequests(retry),['vol04.json']);
   console.log('PASS cold reference first/complete ms (includes 140ms debounce and 450ms delayed last volume)',
     first,done,'long tasks ms',long,'bad volume retried alone');
@@ -1605,6 +1755,8 @@ try {
   await wrongAnswers();
   await browseBook();
   await bookReturn();
+  await legacyStudy();
+  await optionalSection();
   await go('/moni');
   await privacy();
   assert.deepEqual(errors,[]);

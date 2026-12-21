@@ -401,7 +401,7 @@ if (JSDOM) {
     const cached = () => JSON.parse(w.localStorage.getItem(signedIn ? 'zz.hub.homeOrder.1' : 'zz.hub.homeOrder'));
     assert.deepEqual(order(), visibleOrder);
     const reference = grid.querySelector('.hub-card.is-book[data-module-id="zhishiku"]');
-    assert.match(reference.querySelector('.hub-reading').textContent, /6 卷 · 832 词条/);
+    assert.equal(reference.querySelector('.hub-reading').textContent, '6 卷 · 844 词条');
     assert(!reference.querySelector('.hub-retry, progress, [role="progressbar"]'));
     assert.equal(uploads.length, Number(signedIn));
     assert.equal(grid.querySelector('.hub-label strong').textContent, '5');

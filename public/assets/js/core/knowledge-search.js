@@ -22,6 +22,14 @@
     root.append(n);
     return n;
   }
+  // The book's text diagrams use a two-cell CJK grid. Font fallback can
+  // otherwise make ± wider than a digit and shift a whole border.
+  function diagramText(root,text) {
+    for (const ch of text) {
+      if (ch === '\n') root.append(ch);
+      else el(root,'span',ch,/[\x20-\x7e±]/.test(ch) ? 'ks-half' : 'ks-full');
+    }
+  }
   function button(root,text,click,cls) {
     const b = el(root,'button',text,cls);
     b.type = 'button';
@@ -465,5 +473,5 @@
       }
     });
   }
-  window.ZZKnowledge = {el,button,notice,mount,mountBook,accessChanged,ownerOf,beforeSubmit:() => current?.beforeSubmit()};
+  window.ZZKnowledge = {el,button,diagramText,notice,mount,mountBook,accessChanged,ownerOf,beforeSubmit:() => current?.beforeSubmit()};
 })();

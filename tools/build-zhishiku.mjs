@@ -11,8 +11,8 @@ if (!source) throw Error('用法 node tools/build-zhishiku.mjs --source <书稿�
 
 const anchors = new Map();
 const number = i => String(i).padStart(2,'0');
-const anchor = /^<a id="(k-[a0-9-]+)"><\/a>$/;
-const heading = /^(#{1,4}) (.+)$/;
+const anchor = /^<a id="(k-[a-z0-9-]+|fig-5-\d\d)"><\/a>$/;
+const heading = /^(#{1,5}) (.+)$/;
 const fence = '\x60\x60\x60';
 
 // Consume fenced text as one token, including every newline before the closing
@@ -52,24 +52,18 @@ function scan(volume) {
 function inline(raw,slot,block,filename,check) {
   const deco = {};
   let plain = '', last = 0;
-  for (const m of raw.matchAll(/\*\*([^*\n]+)\*\*|\[([^\]\n]+)\]\(([^)\n]+)\)/g)) {
+  // Fifteen statutory document types are both links and bold terms.
+  for (const m of raw.matchAll(/\*\*([^*\n]+)\*\*|\[[^\]\n]+\]\([^) \n]+\)/g)) {
     plain += raw.slice(last,m.index);
     const start = plain.length;
-    plain += m[1] || m[2];
+    const content = m[1] || m[0];
+    const link = /^\[([^\]]+)\]\(([^#]*)#(k-[a-z0-9-]+)\)$/.exec(content);
+    plain += link ? link[1] : content;
     const span = {start,end:plain.length};
-    if (m[1]) {
-      (deco.bold ||= []).push(span);
-    } else {
-      const href = m[3];
-      if (href.startsWith('https://')) {
-        check(URL.canParse(href) && new URL(href).hostname,'无效引文地址');
-        span.url = href;
-      } else {
-        const parts = /^([^#]*)#(k-[a0-9-]+)$/.exec(href);
-        check(parts && anchors.get(parts[2]) === (parts[1] || filename),'书内链接与目标不符 ' + href);
-        span.to = parts[2];
-      }
-      (deco.links ||= []).push(span);
+    if (m[1]) (deco.bold ||= []).push(span);
+    if (link) {
+      check(anchors.get(link[3]) === (link[2] || filename),'书内链接与目标不符 ' + content);
+      (deco.links ||= []).push({...span,to:link[3]});
     }
     last = m.index + m[0].length;
   }
@@ -80,11 +74,17 @@ function inline(raw,slot,block,filename,check) {
 }
 
 function parse({id:sectionId,title,filename,tokens}) {
-  const aliases = {}, toc = [], units = [], stack = [];
+  const aliases = {}, figures = {}, toc = [], units = [], stack = [];
   let current, lead = [];
   for (let pos = 0; pos < tokens.length; pos++) {
-    const {raw,id,check} = tokens[pos];
-    if (id) {
+    const {id,check} = tokens[pos];
+    let {raw} = tokens[pos];
+    if (id?.startsWith('fig-')) {
+      check(current?.chapterTitle && sectionId === 'vol05','图锚位置不符');
+      raw = tokens[++pos]?.raw;
+      check(raw?.startsWith('**图' + id.slice(4) + '　'),'图锚与题注不符');
+      figures[id] = current.id;
+    } else if (id) {
       if (id === 'k-a-1') {
         check(current?.id === 'k-a' && tokens[pos+1]?.id === 'k-a-1-01','附录别名位置不符');
         aliases[id] = 'k-a';
@@ -94,17 +94,20 @@ function parse({id:sectionId,title,filename,tokens}) {
       check(h,'锚点后缺少标题');
       const level = h[1].length, title = h[2];
       const parent = level === 1 ? null : stack[level === 3 && sectionId === 'vol06' ? 1 : level-1];
-      check(level === 1 || parent && id.startsWith(parent.id + '-'),'标题层级不符');
-      const item = {id,level,title,parent:parent?.id ?? null};
+      const kind = level === 4 && /^第[一二三四五六七八九十百]+节　/.test(title) ? 'section'
+        : [null,'volume','part','chapter','unit','unit'][level];
+      check(level === 1 || parent && parent.kind !== 'unit','标题层级不符');
+      const item = {id,level,kind,title,parent:parent?.id ?? null};
       toc.push(item);
       stack.length = level;
       stack[level] = item;
-      if (level < 4) {
+      if (kind !== 'unit') {
         current = {...item,blocks:[]};
         lead.push(current);
       } else {
-        current = {id,title,partTitle:stack[2]?.title,chapterTitle:parent.title,lead,blocks:[]};
-        if (!stack[2]) delete current.partTitle;
+        current = {id,title,chapterTitle:stack[3].title,lead,blocks:[]};
+        if (stack[2]) current.partTitle = stack[2].title;
+        if (level === 5) current.sectionTitle = parent.title;
         units.push(current);
         lead = [];
       }
@@ -132,34 +135,45 @@ function parse({id:sectionId,title,filename,tokens}) {
         const id = key + '-r' + number(i+1);
         return {id,cells:row.map((v,j) => text(v,id + ':c' + j))};
       });
-    } else if (/^(- |1\. )/.test(raw)) {
+    } else if (raw.startsWith('1. ')) {
       b.type = 'list';
-      b.ordered = raw.startsWith('1.');
+      b.ordered = true;
       b.items = lines.map((line,j) => {
-        const prefix = b.ordered ? (j+1) + '. ' : '- ';
+        const prefix = (j+1) + '. ';
         check(line.startsWith(prefix),'列表编号无效',j);
         return text(line.slice(prefix.length),key + ':i' + j);
       });
+    } else if (raw.startsWith('> ')) {
+      check(lines.length >= 3 && lines.length % 2 === 1,'提示框段落有误');
+      b.type = 'note';
+      b.tag = text(lines[0].slice(2),key + ':title');
+      b.items = [];
+      for (let i = 2; i < lines.length; i += 2) {
+        check(lines[i-1] === '>' && lines[i].startsWith('> '),'提示框缺少分隔行',i);
+        b.items.push(text(lines[i].slice(2),key + ':i' + b.items.length));
+      }
     } else if (/^\*\*图5-\d\d　/.test(raw)) {
-      check(lines.length === 1 && tokens[pos+1]?.code,'图题后缺少图体');
+      check(id && lines.length === 1 && tokens[pos+1]?.code,'图题缺少锚点或图体');
       b.type = 'figure';
+      b.anchor = id;
       b.caption = text(raw,key + ':title');
       b.text = tokens[++pos].code;
     } else {
       check(lines.length === 1 && !/^(?:[<#\x60]|>(?! )|\d+\. )/.test(raw),'未知段落结构');
       b.type = 'para';
-      b.style = raw.startsWith('来源　') ? 'source' : raw.startsWith('> ') ? 'quote' : 'body';
-      b.text = text(b.style === 'quote' ? raw.slice(2) : raw,key);
+      b.text = text(raw,key);
+      b.style = b.text === '【考点精析】' ? 'analysis'
+        : /^\*\*(?:[一二三四五六七八九十]+、|（[一二三四五六七八九十]+）)[^*]+\*\*$/.test(raw) ? 'minor' : 'body';
     }
     current.blocks.push(b);
   }
-  return {section:{id:sectionId,title,file:sectionId+'.json',aliases,toc},
-    shard:{schemaVersion:1,id:'zhishiku',sectionId,units}};
+  return {section:{id:sectionId,title,file:sectionId+'.json',aliases,figures,toc},
+    shard:{schemaVersion:2,id:'zhishiku',sectionId,units}};
 }
 
 const inputs = volumes.map(scan);
 const parsed = inputs.map(parse);
-const manifest = {schemaVersion:1,id:'zhishiku',title:'公基知识大全',sections:parsed.map(p => p.section)};
+const manifest = {schemaVersion:2,id:'zhishiku',title:'公基知识大全',sections:parsed.map(p => p.section)};
 const decoded = verify(manifest,parsed.map(p => p.shard));
 for (const [i,file] of inputs.entries()) {
   if (!decoded[i].equals(file.buffer)) throw Error(file.filename + ' 往返验证失败');

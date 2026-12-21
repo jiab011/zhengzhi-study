@@ -45,28 +45,33 @@
 
   // Keep IDs as the only join keys, including the appendix without a part.
   function catalog(manifest) {
-    const nodes = new Map(), aliases = new Map(), roots = [], chapters = [];
-    for (const { id: section, toc, aliases: names } of manifest.sections) {
+    const nodes = new Map(), aliases = new Map(), figures = new Map(), roots = [], chapters = [];
+    for (const { id: section, toc, aliases: names, figures: charts } of manifest.sections) {
       for (const [from, to] of entries(names)) aliases.set(from, to);
+      let chapter;
       for (const item of toc) {
         const parent = nodes.get(item.parent);
         const n = { ...item, section, children: [] };
         nodes.set(n.id, n);
         (parent ? parent.children : roots).push(n);
-        if (n.level === 3) {
+        if (n.kind === 'chapter') {
           n.index = chapters.length;
+          n.units = 0;
           chapters.push(n);
+          chapter = n;
         }
-        if (n.level === 4) {
+        if (n.kind === 'unit') {
+          chapter.units++;
           for (let p = n; p && !p.first; p = nodes.get(p.parent)) {
             p.first = n.id;
-            p.chapter = n.parent;
+            p.chapter = chapter.id;
           }
         }
       }
+      for (const [id, owner] of entries(charts)) figures.set(id, { ...nodes.get(owner), id });
     }
-    const resolve = id => nodes.get(aliases.get(id) || id);
-    const unit = id => nodes.get(id)?.level === 4 && nodes.get(id);
+    const resolve = id => nodes.get(aliases.get(id) || id) || figures.get(id);
+    const unit = id => nodes.get(id)?.kind === 'unit' && nodes.get(id);
     function slotOwner(slot) {
       if (typeof slot !== 'string') return;
       const id = slot.split('-b')[0];
@@ -87,7 +92,7 @@
 
   function cleanUI(book, ui) {
     return { collapsed: !!ui?.collapsed, tocTop: finite(ui?.tocTop),
-      expanded: [...new Set(list(ui?.expanded).filter(id => book.nodes.get(id)?.level < 4))] };
+      expanded: [...new Set(list(ui?.expanded).filter(id => book.nodes.get(id)?.children.length))] };
   }
 
   function cleanMark(m) {
@@ -258,6 +263,41 @@
     return { ...m, start, end: start + m.q.length };
   }
 
+  // V2 sometimes turns a table row into a list item. Keep the original
+  // record if there is any ambiguity, even if another unit contains the quote.
+  function recoverMarks(s) {
+    const { marks, drawings, inkAnchors } = s.data;
+    for (const [from, records] of entries(marks)) {
+      const owner = s.book.slotOwner(from);
+      if (!s.slots.has(owner.id)) continue;
+      const prior = s.slots.get(from);
+      for (const m of records) {
+        if (prior?.text.includes(m.q)) continue;
+        const matches = [...s.slots].filter(([id, slot]) =>
+          slot.text.includes(m.q) && s.book.slotOwner(id) === owner);
+        if (matches.length !== 1) continue;
+        const [to, slot] = matches[0], start = slot.text.indexOf(m.q);
+        if (slot.text.lastIndexOf(m.q) !== start) continue;
+        (marks[to] ||= []).push({ ...m, start, end: start + m.q.length });
+        marks[from] = marks[from].filter(item => item !== m);
+        if (!marks[from].length) delete marks[from];
+
+        // Only a stroke anchored inside the matched quote has a known
+        // destination. Do not infer a new position from block order.
+        const prefix = 'zhishiku:' + owner.chapter + ':';
+        const key = prefix + from;
+        for (const stroke of drawings[key] || []) {
+          const a = inkAnchors[stroke.id];
+          if (!a || a.at < m.start || a.at >= m.end || drawings[prefix + to]?.length >= 400) continue;
+          inkAnchors[stroke.id] = { ...a, slot: to, at: start + a.at - m.start };
+          (drawings[prefix + to] ||= []).push(stroke);
+          drawings[key] = drawings[key].filter(item => item !== stroke);
+          if (!drawings[key].length) delete drawings[key];
+        }
+      }
+    }
+  }
+
   function linkNode(s, root, link) {
     if (reader) return el(root, 'span', 'zsk-reference');
     const dest = s.book.resolve(link.to);
@@ -268,17 +308,6 @@
       a.title = dest.title;
       return a;
     }
-    if (typeof link.url !== 'string' || !/^https:\/\//i.test(link.url)) return root;
-    try {
-      const url = new URL(link.url);
-      if (url.protocol === 'https:' && url.hostname && !url.username && !url.password) {
-        const a = el(root, 'a', 'zsk-citation');
-        a.setAttribute('href', link.url);
-        a.target = '_blank';
-        a.rel = 'noopener noreferrer';
-        return a;
-      }
-    } catch { /* A bad address leaves its label as ordinary text. */ }
     return root;
   }
 
@@ -310,7 +339,8 @@
         else n.dataset.c = m.noteColor;
         n.dataset.markId = m.id;
       }
-      n.append(text.slice(start, end));
+      if (node.tagName === 'CODE') ZZKnowledge.diagramText(n, text.slice(start, end));
+      else n.append(text.slice(start, end));
       start = end;
     }
     node.replaceChildren(parts);
@@ -332,7 +362,6 @@
     host.dataset.zskInk = id;
     node.dataset.ksSlot = node.dataset.gjSlot = id;
     s.slots.set(id, { node, host, text, deco: block?.deco?.[id] });
-    paint(s, id);
   }
 
   function scrollArea(root, label, id) {
@@ -345,16 +374,17 @@
   }
 
   const widths = {
-    'k-a-1-01': [23,23,41,13], 'k-a-1-02': [16,20,24,28,12],
-    'k-a-1-03': [15,32,23,16,14], 'k-a-1-04': [19,34,34,13]
+    2: [30,70], 3: [22,37,41], 4: [19,25,28,28], 5: [20,20,20,20,20],
+    'k-a-1-01': [24,25,51], 'k-a-1-02': [22,22,26,30],
+    'k-a-1-03': [18,44,38], 'k-a-1-04': [19,40,41]
   };
 
   function renderTable(s, root, b) {
     const wrap = el(root, 'div', 'gj-table-block');
     const box = scrollArea(wrap, '对照表 · ' + b.columns.join('、'), b.id);
     const table = el(box, 'table', 'gj-table');
-    const proportions = widths[s.chapter.id] || b.columns.map(() => 100 / b.columns.length);
-    table.style.minWidth = Math.ceil(13500 / Math.min(...proportions)) + 'px';
+    const proportions = widths[s.chapter.id] || widths[b.columns.length];
+    table.style.minWidth = Math.max(b.columns.length * 104,Math.ceil(7200 / Math.min(...proportions))) + 'px';
     const cols = el(table, 'colgroup');
     for (const width of proportions) el(cols, 'col').style.width = width + '%';
     function row(group, cells, id) {
@@ -377,18 +407,26 @@
     let n;
     switch (b.type) {
       case 'para':
-        n = el(root, b.style === 'quote' ? 'blockquote' : 'p', 'gj-block zsk-' + b.style);
+        n = el(root, 'p', 'gj-block zsk-' + b.style);
         slot(s, n, b.id, b.text, b);
         break;
       case 'list':
-        n = el(root, b.ordered ? 'ol' : 'ul');
+        n = el(root, 'ol', 'zsk-dense');
         b.items.forEach((item, j) => slot(s, el(n, 'li', 'gj-block'), b.id + ':i' + j, item, b));
         break;
+      case 'note': {
+        n = el(root, 'aside', 'zsk-note');
+        slot(s, el(n, 'div', 'gj-block zsk-tag'), b.id + ':title', b.tag, b);
+        const body = el(n, 'div', 'zsk-note-body');
+        b.items.forEach((item, j) => slot(s, el(body, 'p', 'gj-block'), b.id + ':i' + j, item, b));
+        break;
+      }
       case 'table':
         n = renderTable(s, root, b);
         break;
       case 'figure': {
         n = el(root, 'figure');
+        n.id = b.anchor;
         slot(s, el(n, 'figcaption', 'gj-block'), b.id + ':title', b.caption, b);
         const box = scrollArea(n, b.caption, b.id);
         const host = el(box, 'div', 'zsk-chart');
@@ -425,15 +463,14 @@
     const first = units[0], parent = book.nodes.get(chapter.parent);
     const volume = parent.level === 1 ? parent : book.nodes.get(parent.parent);
     if (!first.lead.some(n => n.level === 1)) {
-      el(page, 'div', parent === volume ? 'zsk-part' : 'zsk-volume', volume.title);
+      el(page, 'div', 'zsk-volume', volume.title);
     }
     if (first.partTitle && !first.lead.some(n => n.level === 2)) {
       el(page, 'div', 'zsk-part', first.partTitle);
     }
     for (const unit of units) {
       for (const lead of unit.lead) {
-        const style = lead.level === 3 ? 'zsk-chapter' : lead.level === 2 || parent === volume ? 'zsk-part' : 'zsk-volume';
-        const h = el(page, 'h' + lead.level, style + ' gj-block');
+        const h = el(page, 'h' + lead.level, 'zsk-' + lead.kind + ' gj-block');
         h.id = lead.id;
         slot(s, h, lead.id, lead.title);
         for (const b of lead.blocks) renderBlock(s, page, b);
@@ -441,7 +478,7 @@
       const card = el(page, 'article');
       card.id = card.dataset.zskUnit = unit.id;
       const title = el(card, 'div', 'zsk-entry-head');
-      slot(s, el(title, 'h4', 'gj-block'), unit.id, unit.title);
+      slot(s, el(title, 'h' + book.unit(unit.id).level, 'gj-block'), unit.id, unit.title);
       if (s.study) {
         const star = action(title, '', () => bookmark(s, unit.id), 'zsk-star');
         star.dataset.zskStar = unit.id;
@@ -449,6 +486,8 @@
       }
       for (const b of unit.blocks) renderBlock(s, card, b);
     }
+    recoverMarks(s);
+    for (const id of s.slots.keys()) paint(s, id);
     if (!reader) {
       const nav = el(page, 'nav', 'zsk-pager');
       nav.setAttribute('aria-label', '章节导航');
@@ -483,7 +522,7 @@
       if (kept.length) marks[id] = kept;
       else delete marks[id];
       if (!s.study.commit({ ...s.data, marks, deleted })) return false;
-      // The layout helper may have moved a long table note below the table.
+      // Diagram notes live outside the preformatted slot.
       for (const n of content.querySelectorAll('[data-note-slot="' + CSS.escape(id) + '"]')) n.remove();
       paint(s, id);
       ta.schedule();
@@ -681,7 +720,7 @@
   }
 
   function branch(s, root, n) {
-    if (n.level === 4) {
+    if (n.kind === 'unit') {
       tocLink(root, n);
       return;
     }
@@ -875,7 +914,7 @@
         const vol = await api.readVolume(chapter.section);
         if (!active()) return;
         const units = vol.units.filter(unit => s.book.unit(unit.id)?.chapter === chapter.id);
-        if (!units.length || units.length !== chapter.children.length) throw Error('本章暂不可用');
+        if (!units.length || units.length !== chapter.units) throw Error('本章暂不可用');
         s.chapter = chapter;
         s.units = units;
         renderChapter(s);
@@ -893,7 +932,9 @@
         s.tocTop = finite(pos?.tocTop ?? opts.ui?.tocTop ?? s.data.ui.tocTop);
         sidebar.scrollTop = s.tocTop;
       }
-      if (!reader && !opts.initial && !opts.ui) replaceAnchor(opts.shared ? '' : dest.id);
+      // A newer fragment may already be in the URL while its hashchange is
+      // still queued. A fragment-driven navigation never rewrites it.
+      if (!reader && !opts.initial && !opts.ui && !opts.fragment) replaceAnchor(opts.shared ? '' : dest.id);
       if (opts.from) {
         s.stack.push(opts.from);
         if (s.stack.length > 40) s.stack.shift();
@@ -1083,7 +1124,7 @@
     window.addEventListener('scroll', () => rememberSoon(session), { passive: true });
     window.addEventListener('hashchange', () => {
       const id = location.hash.slice(1);
-      if (session?.book?.resolve(id)) navigate(session, id);
+      if (session?.book?.resolve(id)) navigate(session, id, { fragment: true });
     });
     window.addEventListener('pagehide', () => { if (session) remember(session); });
     window.addEventListener('online', () => sync.querySelector('button')?.click());

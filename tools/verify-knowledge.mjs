@@ -26,15 +26,17 @@ for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts],['zhishiku
   assert.ok(all.every(e => !e.target.mcq && !e.block.mcqs && !e.fields.some(f => f.role === '题干')));
   counts[name] = [units.length,count('block'),count('row'),blanks.length,count('pk')];
   if (name === 'zhishiku') {
-    assert.equal(all.length,6922);
+    assert.equal(all.length,6673);
     const fields = all.flatMap(e => e.fields);
-    assert.equal(fields.length,12194);
-    assert.equal(new Set(fields.map(f => f.slot)).size,12194);
+    assert.equal(fields.length,13290);
+    assert.equal(new Set(fields.map(f => f.slot)).size,13290);
+    assert.equal(fields.flatMap(f => f.links || []).length,716);
+    assert(!fields.some(f => /^来源|(?:[A-Z]|\d+)(?:\.\d+){2,}|\{\{|\]\(/.test(f.plain)));
     assert(all.every(e => e.source === reference && e.article && e.breadcrumb[0] === reference.title));
     assert.equal(K.find(all,'https://www.gov.cn/').length,0);
   }
 }
-assert.deepEqual(counts,{ gongji:[57,462,709,1060,372], zhengzhi:[60,729,0,836,519], zhishiku:[832,3642,2448,0,0] });
+assert.deepEqual(counts,{ gongji:[57,462,709,1060,372], zhengzhi:[60,729,0,836,519], zhishiku:[844,4087,1742,0,0] });
 assert.equal(K.source('xingce'),undefined);
 for (const file of ['../falv.json','%2ffalv.json','falv.json?','/data/xingce/a.json','__proto__']) {
   assert.ok(!K.validSection({id:'falv',file}));
@@ -75,9 +77,9 @@ const query = async term => {
 const [erya,quoted] = await Promise.all([query('尔雅'),query('《尔雅》')]);
 assert.deepEqual(quoted.map(h => h.key),erya.map(h => h.key));
 assert.deepEqual(erya.map(h => h.source.id),['zhishiku','zhishiku','gongji','gongji']);
-assert.deepEqual(erya.slice(0,2).map(h => h.target.slot),['k-4-1-06-02-b02-r07:c1','k-3-1-01-01-b02']);
+assert.deepEqual(erya.slice(0,2).map(h => h.target.slot),['k-4-1-06-02-b02:i7','k-3-1-01-01-b02']);
 assert(!erya.some(h => h.field.plain.includes('拉斐尔')));
-assert.equal(K.direct(erya)[0].target.row,'k-4-1-06-02-b02-r07');
+assert.equal(K.direct(erya)[0].target.block,'k-4-1-06-02-b02');
 const [table,pit] = erya.filter(h => h.source.id === 'gongji');
 assert.equal(table.target.slot,'gj-sq-u01-b01-r01:c1');
 assert.equal(table.block.rows.length,5);
@@ -94,8 +96,9 @@ for (const i of [0,1]) assert.ok(politics.some(h => h.target.block === 'u-23-b-'
 const p = politics.find(h => h.target.block === 'u-23-b-0');
 assert.equal((await idx.resolve({...p.target,block:'u-23-b-9'},p.match)).target.block,p.target.block);
 assert.ok((await query('民事权利能力')).some(h => h.tier === 100));
-for (const [q,slot] of [['2.6.02.01','k-2-6-02-01'],['２．６．０２．０１','k-2-6-02-01'],
-  ['图5-16','k-5-2-03-03-b02:title'],['治安计时','k-a-1-04-05-b01-r07:c0']]) {
+for (const [q,slot] of [['年内施行日','k-2-6-02-01'],['知识点１　年内施行日','k-2-6-02-01'],
+  ['民主集中制的含义与运用','k-1-1-03-p01'],['形势判断与执政考验','k-2-1-01-02'],
+  ['十五则','k-2-3-02-01-b01'],['图5-16','k-5-2-03-03-b03:title'],['治安计时','k-a-1-04-05-b01-r07:c0']]) {
   const [hit] = await query(q);
   assert.equal(hit.target.slot,slot);
   assert.equal((await idx.resolve(hit.target,hit.match)).field,hit.field);
@@ -120,13 +123,13 @@ corrupt = book => { book.sections[0].file = '../xingce/manifest.json'; };
 await assert.rejects(retry.readManifest());
 corrupt = (shard,path) => { if (path.endsWith('/vol04.json')) shard.units.reverse(); };
 const partial = [], first = requests.length;
-const incomplete = await retry.query('2.6.02.01',hits => partial.push(hits[0]));
+const incomplete = await retry.query('年内施行日',hits => partial.push(hits[0]));
 assert.equal(requests.slice(first).find(p => p.includes('/vol')),'/data/zhishiku/vol02.json');
 assert.equal(incomplete.failures,1);
 assert(partial.length && incomplete.hits[0].target.slot === 'k-2-6-02-01');
 corrupt = null;
 const beforeRetry = requests.length;
-assert.equal((await retry.query('2.6.02.01')).failures,0);
+assert.equal((await retry.query('年内施行日')).failures,0);
 assert.deepEqual(requests.slice(beforeRetry),['/data/zhishiku/vol04.json']);
 const f = K.markup('正文','test','Ａ**{{甲}}**《乙》C',{},{i:0});
 assert.equal(f.plain,'Ａ甲《乙》C');
@@ -158,4 +161,6 @@ assert.equal((await book.query('不能跨格命中')).hits.length,0);
 assert.equal((await book.query('古辞书')).hits[0].field.plain,'《尔雅》');
 assert.equal((await book.query('onerror')).hits[0].field.plain,'<img onerror=bad()>');
 assert.equal((await book.resolve(more.hits[0].target,more.hits[0].match)).block.type,'正文');
-console.log('OK knowledge', counts, 'warm ms', timings, 'p95', timings.toSorted((a,b)=>a-b)[28]);
+const p95 = timings.toSorted((a,b)=>a-b)[28];
+assert(p95 <= 100,'热搜 p95 超过 100ms');
+console.log('OK knowledge', counts, 'warm ms', timings, 'p95', p95);

@@ -494,6 +494,9 @@ async function referenceBook(admin, regular) {
   }
   for (const method of ['GET', 'HEAD']) await request('/modules/zhishiku/module.json', 404, method);
   const manifest = await api('/data/zhishiku/manifest.json');
+  assert.equal(manifest.schemaVersion, 2);
+  assert.equal(manifest.sections.flatMap(s => s.toc).filter(h => h.kind === 'unit').length, 844);
+  assert.equal((await api('/api/modules')).modules.find(m => m.id === 'zhishiku').subtitle, '6 卷 · 844 词条');
   assert.deepEqual(manifest.sections.map(s => s.file), Array.from({ length: 6 }, (_, i) => 'vol0' + (i + 1) + '.json'));
   for (const file of ['manifest.json', ...manifest.sections.map(s => s.file)]) {
     const url = '/data/zhishiku/' + file;

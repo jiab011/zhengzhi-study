@@ -20,16 +20,6 @@
         a.onclick = e => { e.preventDefault(); follow(span.to,a); };
         return a;
       }
-      try {
-        const url = new URL(span.url);
-        if (url.protocol === 'https:' && url.hostname && !url.username && !url.password) {
-          const a = el(parent,'a','','ks-citation');
-          a.setAttribute('href',span.url);
-          a.target = '_blank';
-          a.rel = 'noopener noreferrer';
-          return a;
-        }
-      } catch {}
       return parent;
     }
     function write(parent, f) {
@@ -63,7 +53,9 @@
         }
         previous = blank;
         if (f.bold.some(inside)) node = el(node,'strong');
-        node.append(document.createTextNode(hidden && blank ? '　?　' : f.plain.slice(start,end)));
+        const text = hidden && blank ? '　?　' : f.plain.slice(start,end);
+        if (reference && f.role === '图体') ZZKnowledge.diagramText(node,text);
+        else node.append(document.createTextNode(text));
       }
       if (word || parent.querySelector('mark')) parent.closest('tr')?.classList.add('ks-match');
     }
@@ -78,7 +70,7 @@
       if (b.rows) {
         const box = reference ? scrollBox(container,'div','表格 · 可横向滚动') : container;
         const table = el(box,'table','','ks-table');
-        table.style.minWidth = Math.min(b.headers.length * 135, 1300) + 'px';
+        table.style.minWidth = Math.min(b.headers.length * (reference ? 108 : 135), 1300) + 'px';
         if (b.caption) write(el(table,'caption'),b.caption);
         const head = el(el(table,'thead'),'tr');
         for (const [i,f] of b.headers.entries()) {
@@ -104,14 +96,18 @@
           write(el(figure,'figcaption'),b.fields[0]);
           write(el(scrollBox(figure,'pre','图示 · 可横向滚动'),'code'),b.fields[1]);
         } else if (b.type === '列表') {
-          const list = el(container,b.ordered ? 'ol' : 'ul','','ks-items');
+          const list = el(container,'ol','','ks-items');
           for (const f of b.fields) write(el(list,'li'),f);
+        } else if (b.type === '引用') {
+          const note = el(container,'aside','','ks-callout');
+          write(el(note,'div'),b.fields[0]);
+          for (const f of b.fields.slice(1)) write(el(note,'p'),f);
         } else if (b.level) {
           const title = el(container,'h3','','ks-heading ks-level-'+b.level);
           title.setAttribute('aria-level',b.level);
           write(title,b.fields[0]);
         } else {
-          const n = el(container,b.type === '引用' ? 'blockquote' : 'p','',b.type === '来源' ? 'ks-source' : '');
+          const n = el(container,'p','','ks-'+b.style);
           write(n,b.fields[0]);
         }
       } else if (b.type === '排坑') {
@@ -129,6 +125,7 @@
       }
       if (!nested && b.children) for (const child of b.children) block(child,true);
     }
+    container.classList.toggle('ks-book',reference);
     if (reference) {
       for (const child of hit.article.children) block(child,true);
     } else {

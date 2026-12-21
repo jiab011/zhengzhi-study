@@ -95,7 +95,7 @@
     const result = [], blocks = [], black = source.id === 'zhengzhi';
     const root = { source:source.id, section:section.id, unit:unit.id };
     const path = [...new Set([source.title, section.title, unit.partTitle, unit.chapterTitle,
-      unit.title, unit.bookRef].filter(Boolean))];
+      unit.sectionTitle, unit.title, unit.bookRef].filter(Boolean))];
     requireData(safe(unit.id) && safe(section.id) && Array.isArray(unit.blocks));
     function add(coords, block, fields) {
       const target = { ...root, ...coords };
@@ -105,13 +105,13 @@
     }
     if (source.id === daquan.id) {
       // One shared article per unit. Lead headings are searchable by their
-      // original anchors and are rendered in place before the H4 heading.
+      // original anchors, including a section when points are at level 5.
       const titles = [], article = {type:'单元',title:unit.title,fields:titles,children:blocks};
       add({kind:'unit'},article,titles);
       for (const node of [...unit.lead,unit]) {
         const name = field('标题',node.id,node.title);
         titles.push(name);
-        blocks.push({type:'标题',level:node.level || 4,fields:[name]});
+        blocks.push({type:'标题',level:node.level || (unit.sectionTitle ? 5 : 4),fields:[name]});
         for (const b of node.blocks) {
           const id = b.id, fields = [];
           const slot = (role,key,text) => {
@@ -128,16 +128,17 @@
             fields.push(...block.headers);
             block.rows = b.rows.map(r => ({id:r.id,
               cells:r.cells.map((v,j) => slot(j ? '表格' : '首列',r.id+':c'+j,v))}));
-          } else if (b.type === 'list') {
-            block.type = '列表';
-            block.ordered = b.ordered;
+          } else if (b.type === 'list' || b.type === 'note') {
+            block.type = b.type === 'list' ? '列表' : '引用';
+            if (b.tag) fields.push(slot('提示',id+':title',b.tag));
             fields.push(...b.items.map((v,j) => slot('正文',id+':i'+j,v)));
           } else if (b.type === 'figure') {
             block.type = '图示';
             fields.push(slot('标题',id+':title',b.caption),field('图体',id,b.text));
           } else {
             requireData(b.type === 'para');
-            block.type = {body:'正文',source:'来源',quote:'引用'}[b.style];
+            block.type = '正文';
+            block.style = b.style;
             fields.push(slot(block.type,id,b.text));
           }
           blocks.push(block);
@@ -237,10 +238,10 @@
   }
 
   const literal = s => s.normalize('NFKC').toLowerCase().replace(/\s/g,'');
+  const titleText = s => literal(s.replace(/^(?:(?:知识点|速查)\d+|第[一二三四五六七八九十百]+(?:部分|章|节))　/,''));
   function searchTerm(raw) {
     const text = literal(raw).replace(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu,'');
-    const point = /^[1-5a]\.\d\.\d\d(?:\.\d\d)?$/.test(text) ? 'k-' + text.replaceAll('.','-') : '';
-    return {raw,text,point,compact:normalize(raw,false).compact};
+    return {raw,text,compact:normalize(raw,false).compact};
   }
   function match(f, term, query) {
     if (!term || !f.compact.includes(term)) return [];
@@ -286,7 +287,10 @@
       for (const f of e.fields) {
         const ranges = match(f,term,reference && query);
         if (!ranges.length) continue;
-        const tier = reference && f.slot === query.point ? 110 : e.target.pk ? 40 : rank(f,term,ranges[0]);
+        let tier = e.target.pk ? 40 : rank(f,term,ranges[0]);
+        if (reference && f.role === '标题' && titleText(f.plain) === query.text) tier = 110;
+        // A complete work title 《尔雅》 beats a mention inside 《尔雅·释地》.
+        if (reference && f.plain[ranges[0].start] === '《') tier = Math.max(tier,85);
         matches.push({ f, ranges, tier, exact:+f.plain.includes(raw), start:ranges[0].start });
       }
       if (!matches.length) continue;
@@ -366,45 +370,55 @@
   const directories = new WeakMap();
   const validVolume = id => typeof id === 'string' && /^vol0[1-6]$/.test(id);
   function checkManifest(book) {
-    requireData(book.schemaVersion === 1 && book.id === daquan.id && book.title === daquan.title &&
+    requireData(book.schemaVersion === 2 && book.id === daquan.id && book.title === daquan.title &&
       Array.isArray(book.sections) && book.sections.length === 6);
     const directory = new Map();
     for (const [i,section] of book.sections.entries()) {
-      const {id,file,title,toc,aliases} = section, appendix = i === 5;
+      const {id,file,title,toc,aliases,figures} = section, appendix = i === 5;
       requireData(validVolume(id) && id === 'vol'+nn(i+1) && file === id+'.json' &&
         typeof title === 'string' && title && Array.isArray(toc) && toc.length &&
+        figures && typeof figures === 'object' && !Array.isArray(figures) &&
         aliases && !Array.isArray(aliases) && typeof aliases === 'object' &&
         Object.keys(aliases).length === +appendix && (!appendix || aliases['k-a-1'] === 'k-a'));
       const stack = [], pending = [];
-      let previous = 0;
+      let previous;
       for (const h of toc) {
-        const {level,id,title} = h;
+        const {level,kind,id,title} = h;
         const parent = level === 1 ? null : stack[appendix && level === 3 ? 1 : level-1];
-        const prefix = appendix && level === 3 ? 'k-a-1' : parent;
-        requireData([1,2,3,4].includes(level) && !(appendix && level === 2) &&
-          (previous === 4 || level > previous) && h.parent === parent && safe(id) && !directory.has(id) &&
-          typeof title === 'string' && title && (level === 1 ? id === 'k-'+(appendix ? 'a' : i+1) :
-            parent && id.startsWith(prefix+'-') && (level === 2 ? /^\d$/ : /^\d\d$/).test(id.slice(prefix.length+1))));
-        if (level >= 3) requireData(title.startsWith(id.slice(2).replaceAll('-','.').toUpperCase() + (level === 3 ? '　' : ' ')));
-        previous = level;
+        requireData([1,2,3,4,5].includes(level) && !(appendix && (level === 2 || level === 5)) &&
+          (!previous || previous.kind === 'unit' || level > previous.level) &&
+          safe(id) && !directory.has(id) && !pending.some(p => p.id === id) && typeof title === 'string' &&
+          title && !/(?:[A-Z]|\d+)(?:\.\d+){2,}/.test(title) && h.parent === (parent?.id ?? null) &&
+          (level === 1 ? id === 'k-'+(appendix ? 'a' : i+1) : parent && parent.kind !== 'unit' &&
+            id.startsWith((level === 5 ? stack[3] : parent).id+'-')));
+        if (level === 1) requireData(kind === 'volume' && /^(?:第[一二三四五]部分|附录)　.+/.test(title));
+        else if (level === 2) requireData(kind === 'part' && /^第.+篇《.+》$/.test(title));
+        else if (level === 3) requireData(kind === 'chapter' && /^第.+章　.+/.test(title));
+        else if (kind === 'section') requireData(level === 4 && !appendix && /^第.+节　.+/.test(title));
+        else requireData(kind === 'unit' && (appendix ? /^速查\d+　.+/ : /^知识点\d+　.+/).test(title));
+        previous = h;
         stack.length = level;
-        stack[level] = id;
+        stack[level] = h;
         pending.push(h);
-        if (level === 4) {
+        if (kind === 'unit') {
           for (const item of pending) directory.set(item.id,{section,unit:id,slot:item.id});
           pending.length = 0;
         }
       }
       requireData(!pending.length);
       if (appendix) directory.set('k-a-1',directory.get('k-a'));
+      for (const [anchor,unit] of Object.entries(figures)) {
+        const dest = directory.get(unit);
+        requireData(i === 4 && /^fig-5-(?:0[1-9]|1\d)$/.test(anchor) && dest?.section === section && dest.unit === unit);
+      }
     }
     directories.set(book,directory);
     return book;
   }
   function checkVolume(shard,section,directory) {
-    requireData(shard.schemaVersion === 1 && shard.id === daquan.id &&
+    requireData(shard.schemaVersion === 2 && shard.id === daquan.id &&
       shard.sectionId === section.id && Array.isArray(shard.units));
-    let cursor = 0, part, chapter;
+    let cursor = 0, part, chapter, sectionTitle, figures = 0;
     function content(node,heading) {
       requireData(node.id === heading.id && node.title === heading.title && Array.isArray(node.blocks) &&
         !node.mcqs && !node.paikengGroups);
@@ -413,37 +427,38 @@
         requireData(b.id === id && !b.blanks && !b.mcqs &&
           (!('deco' in b) || b.deco && typeof b.deco === 'object' && !Array.isArray(b.deco)));
         let seen = 0;
-        function slot(key,value,empty = false) {
-          requireData(typeof value === 'string' && (empty || value) && !/\{\{|\}\}/.test(value));
+        function slot(key,value) {
+          requireData(typeof value === 'string' && value && !/\{\{|\}\}|^来源|(?:[A-Z]|\d+)(?:\.\d+){2,}/.test(value));
           const d = b.deco?.[key];
           if (!d) return;
           seen++;
           requireData((d.bold || d.links) && (!('bold' in d) || Array.isArray(d.bold)) &&
             (!('links' in d) || Array.isArray(d.links)));
-          let end = 0;
+          let end = 0, previous;
           for (const span of [...(d.bold || []),...(d.links || [])].sort((a,b) => a.start-b.start)) {
+            const nested = previous && !previous.to && span.to && previous.start === span.start && previous.end === span.end;
             requireData(Number.isInteger(span.start) && Number.isInteger(span.end) &&
-              end <= span.start && span.start < span.end && span.end <= value.length);
+              (nested || end <= span.start) && span.start < span.end && span.end <= value.length);
+            previous = span;
             end = span.end;
           }
-          for (const link of d.links || []) {
-            if ('to' in link) requireData(!('url' in link) && directory.has(link.to));
-            else {
-              requireData(typeof link.url === 'string' && /^https:\/\/[^\s]+$/.test(link.url));
-              const url = new URL(link.url);
-              requireData(url.protocol === 'https:' && url.hostname && !url.username && !url.password);
-            }
-          }
+          for (const link of d.links || []) requireData(!('url' in link) && directory.has(link.to));
         }
         if (b.type === 'para') {
-          requireData(['body','quote','source'].includes(b.style));
+          requireData(['body','minor','analysis'].includes(b.style));
           slot(id,b.text);
-        } else if (b.type === 'list') {
-          requireData(typeof b.ordered === 'boolean' && Array.isArray(b.items) && b.items.length);
+        } else if (b.type === 'list' || b.type === 'note') {
+          requireData(Array.isArray(b.items) && b.items.length);
+          if (b.type === 'note') {
+            requireData(['【知识链接】','【知识延伸】'].includes(b.tag));
+            slot(id+':title',b.tag);
+          } else requireData(b.ordered === true && !b.tag);
           b.items.forEach((v,j) => slot(id+':i'+j,v));
         } else if (b.type === 'figure') {
+          requireData(b.anchor === 'fig-5-'+nn(++figures) && section.figures[b.anchor] === node.id);
           slot(id+':title',b.caption);
-          requireData(typeof b.text === 'string' && b.text.endsWith('\n'));
+          slot(id,b.text);
+          requireData(b.text.endsWith('\n'));
         } else {
           requireData(b.type === 'table' && Array.isArray(b.columns) && b.columns.length >= 2 && b.columns.length <= 5 &&
             Array.isArray(b.align) && b.align.length === b.columns.length && b.align.every(a => a === 'left' || a === 'right') &&
@@ -451,7 +466,7 @@
           b.columns.forEach((v,j) => slot(id+':h:'+j,v));
           b.rows.forEach((r,j) => {
             requireData(r.id === id+'-r'+nn(j+1) && Array.isArray(r.cells) && r.cells.length === b.columns.length);
-            r.cells.forEach((v,k) => slot(r.id+':c'+k,v,true));
+            r.cells.forEach((v,k) => slot(r.id+':c'+k,v));
           });
         }
         if (b.deco) requireData(Object.keys(b.deco).length === seen);
@@ -461,16 +476,18 @@
       requireData(Array.isArray(u.lead));
       for (const lead of u.lead) {
         const h = section.toc[cursor++];
-        requireData(h && h.level < 4 && lead.level === h.level && lead.parent === h.parent);
+        requireData(h && h.kind !== 'unit' && lead.kind === h.kind && lead.level === h.level && lead.parent === h.parent);
         content(lead,h);
         if (h.level === 2) part = h.title;
-        if (h.level === 3) chapter = h.title;
+        if (h.level === 3) { chapter = h.title; sectionTitle = undefined; }
+        if (h.level === 4) sectionTitle = h.title;
       }
       const h = section.toc[cursor++];
-      requireData(h?.level === 4 && u.partTitle === part && u.chapterTitle === chapter && u.blocks?.length);
+      requireData(h?.kind === 'unit' && u.partTitle === part && u.chapterTitle === chapter &&
+        u.sectionTitle === sectionTitle && h.level === (sectionTitle ? 5 : 4) && u.blocks?.length);
       content(u,h);
     }
-    requireData(cursor === section.toc.length);
+    requireData(cursor === section.toc.length && figures === Object.keys(section.figures).length);
     return shard;
   }
   function create(host) {
@@ -541,10 +558,20 @@
         const book = await readManifest(), directory = directories.get(book);
         const dest = target && directory.get(target.unit);
         if (target && (!dest || target.section != null && dest.section.id !== target.section)) return [];
-        const exact = term && directory.get(term.point);
+        // Chinese titles and their unnumbered names both prioritize a volume.
+        function priority(section) {
+          if (!term) return 0;
+          let match = 0;
+          for (const h of section.toc) {
+            const title = literal(h.title);
+            if (title === term.text || titleText(h.title) === term.text) return 2;
+            if (title.includes(term.text)) match = 1;
+          }
+          return match;
+        }
         return book.sections.filter(s => !dest || s === dest.section).map(section => ({
           section,dest,order:book.sections.indexOf(section),
-          priority:section === exact?.section ? 2 : +(!!term && section.toc.some(h => literal(h.title).includes(term.text))),
+          priority:priority(section),
           load:async () => (await readVolume(section.id)).units
         })).sort((a,b) => b.priority-a.priority);
       }
