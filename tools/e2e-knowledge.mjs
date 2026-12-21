@@ -91,7 +91,7 @@ async function until(fn,...args) {
       const r = await evaluate(fn,...args);
       if (r) return r;
     } catch (err) {
-      if (!/context|navigation|destroyed|Cannot read properties of null/i.test(err.message)) throw err;
+      if (!/context|navigation|Inspected target navigated|destroyed|Cannot read properties of null/i.test(err.message)) throw err;
     }
     await delay(40);
   }
@@ -552,6 +552,136 @@ async function practiceTrips() {
     assert.equal(await compare(quiz,before),0);
   }
   console.log('PASS cross-book practice destinations, expanded panels and exact return');
+}
+
+// /moni → 排坑 → 讲义。两个返回入口分别回到自己的来源，不能互相消耗。
+async function pitTrips() {
+  const start = requests.length;
+  await size(1440,900);
+  await go('/moni');
+  const gjState = await evaluate(() => localStorage.getItem('gongji_study_guest'));
+  await has(quiz);
+  await center(quiz);
+  await click(quiz);
+  const before = await position(quiz);
+  await search('党的建设是中国共产党在中国革命中的三大法宝');
+  await chooseHit('gongji','gj-zz-pk25','jump');
+  await has('.ks-back');
+  await spot();
+  const pit = '[data-gj-pk-card="gj-zz-pk25"]';
+  const link = pit+' [data-gj-jump-quote^="《论联合政府》"]';
+  const panel = '[data-gj-practice-toggle="gj-zz-u01:pk"]';
+  await has(pit);
+  if (!await evaluate(s => !!document.querySelector(s),link)) await click('[data-gj-pk-judge-ok=gj-zz-pk25]');
+  await has(link);
+  await click(pit+' [data-tri="?"]');
+  await selectText('gj-zz-u01-b02-r03:c2','《论联合政府》');
+  await saveNote('amber','排坑跳转前的原文批注');
+  await delay(250);
+  const tap = async (s,dx=0) => {
+    const [x,y,hit] = await evaluate(s => {
+      const n = document.querySelector(s), r = n.getBoundingClientRect();
+      const x = r.x+r.width/2, y = r.y+r.height/2;
+      return [x,y,n.contains(document.elementFromPoint(x,y))];
+    },s);
+    assert(hit,'blocked '+s);
+    await drag([x,y],[x+dx,y]);
+  };
+  const outer = () => evaluate(() => sessionStorage.getItem('zz.ks.return.v1'));
+  const ticket = await outer();
+  assert(ticket);
+  const back = '.ks-local-back';
+  const recall = async (s,prior,dx=0) => {
+    await tap(back,dx);
+    await has(s+'.gj-jump-flash');
+    await delay(210);
+    assert.deepEqual(await position(s),prior);
+    assert(await evaluate(() => !document.querySelector('.ks-local-return') && !!document.querySelector('.ks-back')));
+    assert.equal(await outer(),ticket);
+  };
+  for (const width of [1440,1280,900,390,320]) {
+    await size(width,width<500 ? 844 : 900);
+    const drawing = width === 900;
+    if (drawing) await click('.shell-draw-toggle');
+    await delay(200);
+    await center(link);
+    const prior = await position(pit);
+    await tap(link,drawing ? 4.9 : 0);
+    await until(() => {
+      const n = document.querySelector('[data-gj-slot="gj-zz-u01-b02-r03:c2"] .gj-span-flash');
+      const r = n?.getBoundingClientRect();
+      return n?.textContent === '《论联合政府》（1945，三大优良作风）' && Math.abs(r.y+r.height/2-innerHeight/2)<2;
+    });
+    assert.equal((await position(back)).text,'← 返回排坑第 2 题');
+    assert(await evaluate(() => {
+      const boxes = ['.ks-local-return','.ks-return','#gjFabTop'].map(s=>document.querySelector(s).getBoundingClientRect());
+      return document.documentElement.scrollWidth <= innerWidth && boxes.every((r,i) =>
+        r.width && r.height && r.left>=0 && r.top>=0 && r.right<=innerWidth && r.bottom<=innerHeight &&
+        boxes.slice(i+1).every(b=>r.bottom<=b.top || r.top>=b.bottom || r.right<=b.left || r.left>=b.right));
+    }),'return controls overlap at '+width);
+    await recall(pit,prior,drawing ? 4.9 : 0);
+    await has(panel+'[aria-expanded=true]');
+    await has(pit+' [data-tri="?"][aria-pressed=true]');
+    if (drawing) {
+      assert(await evaluate(() => document.body.classList.contains('shell-drawing') && !document.querySelector('.shell-draw-path')));
+      await click('.shell-draw-toggle');
+    }
+  }
+  await size(1440,900);
+  await center(link);
+  await click(link);
+  await tap('.ks-local-dismiss');
+  assert(!await evaluate(() => !!document.querySelector('.ks-local-return')));
+  assert.equal(await outer(),ticket);
+
+  // Repeated clicks reuse one chip. Rebuild the source after closing both panels and switching sections.
+  const first = '[data-gj-pk-card="gj-zz-pk01"]';
+  const firstLink = first+' [data-gj-jump-block]';
+  if (!await evaluate(s => !!document.querySelector(s),firstLink)) await click('[data-gj-pk-reveal="gj-zz-pk01"]');
+  await click(link);
+  await click(link);
+  await center(firstLink);
+  const prior = await position(first);
+  await click(firstLink);
+  assert.equal(await evaluate(() => document.querySelectorAll('.ks-local-return').length),1);
+  assert.equal((await position(back)).text,'← 返回排坑第 1 题');
+  await click(panel);
+  await click('[data-gj-unit-toggle="gj-zz-u01"]');
+  await click('[data-gj-section="falv"]');
+  await has('[data-gj-unit-toggle="gj-fl-u01"]');
+  await recall(first,prior);
+  await has(panel+'[aria-expanded=true]');
+
+  await openNotes();
+  await evaluate(() => {
+    const row = [...document.querySelectorAll('.mn-row')].find(n => n.textContent.includes('排坑跳转前的原文批注'));
+    row.querySelector('.mn-locate').click();
+  });
+  assert.equal((await position(back)).text,'← 返回原位');
+  assert.notEqual((await position(first)).y,prior.y);
+  await tap(back);
+  assert.deepEqual(await position(first),prior);
+  assert.equal(await outer(),ticket);
+
+  // A reference from a different unit in the same continuous chapter.
+  await evaluate(() => document.querySelector('[data-gj-unit-toggle="gj-zz-u03"][aria-expanded=false]')?.click());
+  await click('[data-gj-practice-toggle="gj-zz-u06:pk"]');
+  const other = '[data-gj-pk-card="gj-zz-pk36"]';
+  await click('[data-gj-pk-judge-ok=gj-zz-pk36]');
+  await delay(220);
+  await center(other);
+  const source = await position(other);
+  await click(other+' [data-gj-jump-block]');
+  await has('[data-gj-slot="gj-zz-u05-b100-r110:c1"] .gj-span-flash');
+  await recall(other,source);
+  await click(link);
+  await click('[data-gj-view="quiz"]');
+  assert(!await evaluate(() => !!document.querySelector('.ks-local-return')));
+  await click('.ks-back');
+  assert.equal(await compare(quiz,before),0);
+  await evaluate(v => v == null ? localStorage.removeItem('gongji_study_guest') : localStorage.setItem('gongji_study_guest',v),gjState);
+  assert(!requests.slice(start).some(restricted));
+  console.log('PASS nested pit returns 1440/1280/900/390/320, pen, latest, close, cross-unit/section, quiz, drift 0');
 }
 
 async function mobile() {
@@ -1922,6 +2052,7 @@ try {
   await normal('moni',quiz);
   await previewBlanks();
   await practiceTrips();
+  await pitTrips();
   await normal('chongci','.cc-paper-card',xh);
   await liveExams();
   await coldReference();

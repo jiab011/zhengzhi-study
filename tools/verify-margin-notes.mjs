@@ -668,7 +668,7 @@ async function until(fn, ...args) {
       const value = await run(fn, ...args);
       if (value) return value;
     } catch (err) {
-      if (!/context|navigation|destroyed/i.test(err.message)) throw err;
+      if (!/context|navigation|Inspected target navigated|destroyed/i.test(err.message)) throw err;
     }
     await delay(40);
   }
@@ -1365,8 +1365,10 @@ async function headerAlignment() {
   for (const id of ['gongji', 'zhengzhi', 'zhishiku', 'moni', 'chongci', 'cuoti', 'xingce']) {
     await size(1440, 900);
     await send('Page.navigate', { url: base + '/' + id });
+    // Search mounts asynchronously, sometimes a few frames after the drawing toolbar.
     await until(id => location.pathname === '/' + id && document.readyState === 'complete' &&
-      !!document.querySelector('.auth-area .user-pill') && !!document.querySelector('.shell-draw-toggle'), id);
+      ['.auth-area .user-pill', '.shell-draw-toggle', '.shell-clock', '.bar-more', '[role=combobox]']
+        .every(s => document.querySelector('header.module-bar ' + s)), id);
     for (const width of [1440, 1280, 1024, 860, 768, 390, 320]) {
       await size(width, 840);
       const [height, overflow, x] = await run(async () => {
@@ -1480,11 +1482,16 @@ async function referenceAccount(guest) {
   const local = await localState(bank);
   assert.deepEqual(local.marks, guest.marks);
   assert.deepEqual(local.marginNotes, []);
+  const origin = await run(() => [scrollX, scrollY]);
   await openNotes();
   assert(await run(() => !!row('待核对记录')?.textContent.includes('待重新定位') && !row('游客专属词句')));
   await run(() => click(row('知识表格旁').querySelector('.mn-locate')));
   await settle();
   assert(await run(s => rect(s).top > 56 && rect(s).bottom < innerHeight, bookRow));
+  assert.equal(await run(() => $('.ks-local-back').textContent), '← 返回原位');
+  await click('.ks-local-back');
+  assert.deepEqual(await run(() => [scrollX, scrollY]), origin);
+  assert(await run(() => !$('.ks-local-return')));
   await annotate(bookPara, '按时', '知识长注' + longText);
   await annotate(bookPara, '按国', '知识朱红' + longText, 'clay');
   await center(bookPara);

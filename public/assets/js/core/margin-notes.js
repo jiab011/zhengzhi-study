@@ -331,7 +331,7 @@
     let items = [], slots = [], visible = [], slotRects = [], source, group, hot, preview, draft;
     let view, sheet, margin = false, candidate, shift = 0, frame = 0, dirty = true, disposed = false;
     let showTimer, hideTimer, noticeTimer, pinned = false, restoring = false, dragging = false;
-    let over = null, plus, pendingFocus, drawerSource, recovering = false;
+    let over = null, plus, pendingFocus, drawerSource, recovering = false, locationReturn;
     const hadStyle = paper.hasAttribute('style');
     const originalTranslate = paper.style.translate;
     let printing = false;
@@ -402,6 +402,10 @@
     }
     function resetProjection() {
       dirty = false;
+      if (locationReturn && !paper.contains(locationReturn.target)) {
+        locationReturn.dismiss();
+        locationReturn = null;
+      }
       const next = project(paper, host.getAnchors() || {});
       if (!draft) hidePop();
       for (const n of items) if (n.card) sizes?.unobserve(n.card);
@@ -872,7 +876,25 @@
       closeDrawer();
       hidePop();
       if (!n.el?.isConnected) return refresh();
-      n.el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'center' });
+      // 抽屉定位也会横向滚动宽表。只恢复原滚动容器，切换章节后不套用旧坐标。
+      const offsets = [];
+      for (let el = n.el.parentElement; el && el !== document.body; el = el.parentElement) {
+        if (el.scrollWidth > el.clientWidth || el.scrollHeight > el.clientHeight) {
+          offsets.push([el, el.scrollLeft, el.scrollTop]);
+        }
+      }
+      const left = global.scrollX, top = global.scrollY;
+      const dismiss = global.ZZReturnAnchor?.showLocal?.('原位', () => {
+        if (disposed || !paper.contains(n.el)) return;
+        pendingFocus = hot = null;
+        for (const [el, x, y] of offsets) el.scrollTo({ left: x, top: y, behavior: 'instant' });
+        global.scrollTo({ left, top, behavior: 'instant' });
+        schedule();
+      });
+      if (dismiss) locationReturn = { target: n.el, dismiss };
+      const folded = n.state === 'collapsed';
+      n.el.scrollIntoView({ behavior: 'instant', block: 'center', inline: folded ? 'nearest' : 'center' });
+      if (folded) return;
       const r = n.sources[0].getBoundingClientRect();
       const y = n.free ? r.top + r.height * n.note.target.fraction : mid(r);
       const scroll = host.getScrollRoot?.() || global;
@@ -902,10 +924,7 @@
         if (n.state === 'collapsed') {
           add(row, 'span', 'pending', '待展开');
           if (n.el?.isConnected) {
-            icon(button(row, 'icon mn-locate', '定位到所在章节', () => {
-              closeDrawer();
-              n.el.scrollIntoView({ behavior: 'instant', block: 'center', inline: 'nearest' });
-            }), 'locate');
+            icon(button(row, 'icon mn-locate', '定位到所在章节', () => locate(n)), 'locate');
           }
           continue;
         }
@@ -1090,6 +1109,7 @@
     function destroy() {
       if (disposed) return;
       disposed = true;
+      locationReturn?.dismiss();
       abort.abort();
       clearTimers();
       clearTimeout(noticeTimer);

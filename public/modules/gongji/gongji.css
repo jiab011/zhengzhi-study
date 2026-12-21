@@ -1290,7 +1290,6 @@
 .gj-span-flash {
   background: #FDE047;
   color: #713F12;
-  padding: 1px 3px;
   border-radius: 4px;
   box-shadow: 0 0 0 2px rgba(217, 119, 6, 0.45);
   animation: gjPulse 0.7s ease-in-out 3;

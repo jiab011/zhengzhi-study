@@ -2392,6 +2392,7 @@
   }
 
   function updateViewButtons() {
+    if (activeView === 'quiz') ZZReturnAnchor.clearLocal();
     if (!viewSwitchEl) return;
     viewSwitchEl.querySelectorAll('[data-gj-view]').forEach(function (btn) {
       btn.classList.toggle('active', btn.dataset.gjView === activeView);
@@ -3385,7 +3386,7 @@
     return hits;
   }
 
-  function applyJumpFlash(targetEl) {
+  function applyJumpFlash(targetEl, viewportTop) {
     clearTimeout(jumpFlashTimer);
     if (lastJumpFlashEl && lastJumpFlashEl !== targetEl) {
       lastJumpFlashEl.classList.remove('gj-jump-flash');
@@ -3406,8 +3407,13 @@
         currentInTree(key);
         if (activeView === 'unit' && key !== '__orphan__') { state.ui.unitId = key; saveState(true); }
       }
-      const offset = stack() + 12;
-      window.scrollTo({ top: window.scrollY + targetEl.getBoundingClientRect().top - offset, behavior: 'instant' });
+      const offset = viewportTop ?? (stack() + 12);
+      const align = () => window.scrollTo({ top: window.scrollY + targetEl.getBoundingClientRect().top - offset, behavior: 'instant' });
+      align();
+      // 原文的平滑滚动还没结束就点返回时，合成线程可能晚一帧送达最后的滚动量。
+      if (viewportTop != null) requestAnimationFrame(() => {
+        if (targetEl.isConnected && lastJumpFlashEl === targetEl && !flashTarget) align();
+      });
     }
     jumpFlashTimer = setTimeout(function () {
       if (targetEl) targetEl.classList.remove('gj-jump-flash');
@@ -3458,6 +3464,7 @@
       await selectSection(hit.sectionId, false, { skipInitialRender: true });
       if (myJump !== jumpSeq) return false;
       if (activeSectionId !== hit.sectionId || !activeSectionData) return false;
+      if (opts?.openUnits) openUnits = new Set(opts.openUnits);
     }
 
     var needRender = sectionSwitched || viewChanged;
@@ -4788,12 +4795,55 @@
   }
 
   // ===== Span Jump & Flash =====
-  function jumpToBlockQuote(blockId, quote, slotKey) {
+  function clearQuoteFlash() {
+    clearTimeout(flashTimer);
+    const id = flashTarget?.blockId;
+    flashTarget = null;
+    if (!id || globalEditMode || !blockMap.has(id)) return;
+    const selector = '[data-block-id="' + cssEsc(id) + '"] .gj-table-scroll';
+    const left = contentRoot.querySelector(selector)?.scrollLeft;
+    rerenderBlock(id);
+    if (left) contentRoot.querySelector(selector).scrollLeft = left;
+  }
+
+  async function returnToPit(origin) {
+    clearQuoteFlash();
+    if (drawerOpen) hideDrawer();
+    const card = await jumpToSearchResult(origin, { scroll: false, openUnits: origin.openUnits });
+    if (!card?.isConnected) {
+      showToast('暂时无法返回该排坑题');
+      return false;
+    }
+    // 切换板块或收起单元后会重建题卡。结束父区的入场位移再量原题，避免几像素偏差。
+    const panel = card.closest('.gj-practice-content');
+    for (const animation of panel.getAnimations()) {
+      if (animation.animationName === 'gj-panel-in') animation.finish();
+    }
+    applyJumpFlash(card, origin.top);
+    card.querySelectorAll('[data-gj-jump-block]')[origin.link]?.focus({ preventScroll: true });
+  }
+
+  function jumpToBlockQuote(button) {
+    const { gjJumpBlock: blockId, gjJumpQuote: quote, gjJumpSlot: slotKey } = button.dataset;
     var entry = blockMap.get(blockId);
     if (!entry) {
       showToast('未在当前板块找到对应讲义段落');
       return;
     }
+    if (slotKey && !slotMap.get(slotKey)?.plainText.includes(quote)) {
+      showToast('当前版本的引文已变化，可切换至跟课正本查看');
+      return;
+    }
+    const card = button.closest('[data-gj-pk-card]');
+    const pkId = card.dataset.gjPkCard;
+    const meta = pkMap.get(pkId);
+    // 题号是组内显示序号，跨板块回跳按稳定 ID 重新找题、展开所属单元和排坑区。
+    const origin = {
+      sectionId: activeSectionId, unitId: meta.unitId, pkId, targetType: 'paikeng',
+      openUnits: [...openUnits], top: card.getBoundingClientRect().top,
+      link: [...card.querySelectorAll('[data-gj-jump-block]')].indexOf(button),
+    };
+    clearQuoteFlash();
     if (!openUnits.has(entry.unitId)) {
       openUnits.add(entry.unitId);
       if (globalEditMode) setGlobalEditMode(false, { silent: true });
@@ -4802,26 +4852,18 @@
       setGlobalEditMode(false);
     }
 
-    var prevBlockId = flashTarget ? flashTarget.blockId : null;
-    if (slotKey && !slotMap.get(slotKey)?.plainText.includes(quote)) {
-      showToast('当前版本的引文已变化，可切换至跟课正本查看');
-      return;
-    }
     flashTarget = { blockId, quote, slotKey };
-    if (prevBlockId && prevBlockId !== blockId) rerenderBlock(prevBlockId);
     rerenderBlock(blockId);
 
     const targetEl = contentRoot.querySelector(slotKey ? '[data-gj-slot="' + cssEsc(slotKey) + '"]' : '[data-block-id="' + cssEsc(blockId) + '"]');
     if (targetEl) {
-      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // 一格可有多行原著，窄屏上只居中整格可能看不到末行引文。
+      const mark = targetEl.querySelector('.gj-span-flash,.gj-blank-flash') || targetEl;
+      mark.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+        block: 'center', inline: 'center' });
+      ZZReturnAnchor.showLocal('排坑第 ' + meta.num + ' 题', () => returnToPit(origin));
     }
-
-    clearTimeout(flashTimer);
-    flashTimer = setTimeout(function () {
-      var oldId = flashTarget ? flashTarget.blockId : null;
-      flashTarget = null;
-      if (oldId) rerenderBlock(oldId);
-    }, 2800);
+    flashTimer = setTimeout(clearQuoteFlash, 2800);
   }
 
   // ===== Event Delegation =====
@@ -5598,7 +5640,7 @@
     // Jump to block & quote from paikeng span
     var jumpSpanBtn = e.target.closest('[data-gj-jump-block]');
     if (jumpSpanBtn) {
-      jumpToBlockQuote(jumpSpanBtn.dataset.gjJumpBlock, jumpSpanBtn.dataset.gjJumpQuote, jumpSpanBtn.dataset.gjJumpSlot);
+      jumpToBlockQuote(jumpSpanBtn);
       return;
     }
 

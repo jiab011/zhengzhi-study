@@ -1,5 +1,5 @@
 /* Shared surfaces are mounted on body to escape clipped toolbars. */
-:is(.ks-panel,.ks-dialog,.ks-layer,.ks-return,.ks-notice,.ks-word) {
+:is(.ks-panel,.ks-dialog,.ks-layer,.ks-return,.ks-local-return,.ks-notice,.ks-word) {
   --ks-ink:#302b25;
   --ks-dim:#71675b;
   --ks-line:#e6ddcf;
@@ -36,7 +36,7 @@
   box-shadow:0 1px 3px #61482816,0 14px 50px #48331b29,0 0 0 1px #cfc5b599;
   overflow:hidden;
 }
-.ks-tabs,.ks-line,.ks-tools,.ks-group,.ks-hit,.ks-filters,.ks-return { display:flex; align-items:center; gap:10px; }
+.ks-tabs,.ks-line,.ks-tools,.ks-group,.ks-hit,.ks-filters,.ks-return,.ks-local-return { display:flex; align-items:center; gap:10px; }
 .ks-tabs { gap:22px; padding:0 20px; border-bottom:1px solid var(--ks-line); color:var(--ks-dim); }
 .ks-tabs button { padding:12px 0; border-bottom:2px solid transparent; border-radius:0; }
 .ks-tabs [aria-selected=true] { color:var(--ks-red); border-bottom-color:currentColor; }
@@ -148,11 +148,11 @@ html.ks-lock { overflow:hidden; scrollbar-gutter:stable; }
 .ks-paper .ks-mark { background:#ffda65; box-shadow:0 0 0 2px #ffda65; }
 .ks-note { margin-top:14px; padding:12px 18px; border-left:3px solid #b58158; background:#f6eddf; }
 .ks-note b { color:var(--ks-red); font-size:13px; }
-.ks-return {
+.ks-return,.ks-local-return {
   z-index:2147483000;
   gap:0;
   position:fixed;
-  bottom:calc(26px + env(safe-area-inset-bottom));
+  bottom:calc(var(--ks-bottom,26px) + env(safe-area-inset-bottom) + var(--ks-outer,0px) + var(--ks-book,0px));
   right:max(86px,calc((100vw - 1120px)/2));
   background:#fff8e9;
   box-shadow:0 4px 25px #54341322,0 0 0 1px #d7b790;
@@ -160,8 +160,11 @@ html.ks-lock { overflow:hidden; scrollbar-gutter:stable; }
   border-radius:50px;
   padding:4px;
 }
-.ks-return .ks-back { padding:9px 14px; font-size:15px; font-weight:700; border-radius:26px; }
-.ks-return .ks-dismiss { font-size:20px; padding:3px 10px; color:#917659; border-radius:50%; }
+.ks-return .ks-back,.ks-local-return .ks-local-back { padding:9px 14px; font-size:15px; font-weight:700; border-radius:26px; }
+.ks-return .ks-dismiss,.ks-local-return .ks-local-dismiss { font-size:20px; padding:3px 10px; color:#917659; border-radius:50%; }
+/* 原题和附录的返回入口各占一层，关闭任一入口后自动补位。 */
+body:has(> .ks-return) > .ks-local-return { --ks-outer:66px; }
+body:has(> #zskBack:not([hidden])) > .ks-local-return { --ks-book:66px; }
 .ks-notice { position:fixed; z-index:2147483300; left:50%; bottom:110px; transform:translateX(-50%); border-radius:10px; padding:10px 18px; box-shadow:0 4px 22px #54341333; }
 .ks-layer { width:100%; height:100dvh; }
 .ks-layer > .ks-line { padding:8px 16px; border-bottom:1px solid var(--ks-line); }
@@ -190,7 +193,14 @@ html.ks-lock { overflow:hidden; scrollbar-gutter:stable; }
   .ks-head .ks-line button { padding:7px 6px; }
   .ks-paper { padding:0 12px 14px; }
   .ks-table th,.ks-table td { padding:9px; font-size:14px; }
-  .ks-return { right:50%; transform:translateX(50%); bottom:calc(16px + env(safe-area-inset-bottom)); }
+  .ks-return,.ks-local-return { right:50%; transform:translateX(50%); --ks-bottom:16px; }
+  /* 右侧预留画笔与回到顶部按钮。 */
+  body > .ks-local-return,body:has(> .ks-local-return) > .ks-return {
+    width:max-content;
+    max-width:calc(100% - 92px);
+    transform:translateX(min(50%,calc(50vw - 80px)));
+  }
+  .ks-local-return .ks-local-back { overflow:hidden; text-overflow:ellipsis; }
 }
 @media(prefers-reduced-motion:reduce) {
   .ks-word,.ks-arrived { animation:none; }

@@ -107,6 +107,39 @@
       return true;
     } catch { return false; }
   }
+
+  // 本页原文定位只留一个临时落点。它不占用跨模块的 history / sessionStorage 栈。
+  let local;
+  function clearLocal() {
+    local?.chip.remove();
+    local = null;
+  }
+  function showLocal(label, restore) {
+    if (reader) return;
+    const {el,button,notice} = ZZKnowledge;
+    const chip = local?.chip || el(document.body,'div','','ks-local-return');
+    chip.dataset.ksUi = '';
+    chip.replaceChildren();
+    const frame = local = {chip};
+    const close = () => { if (local === frame) clearLocal(); };
+    const back = button(chip,'← 返回' + label,async () => {
+      if (local !== frame || back.disabled) return;
+      back.disabled = true;
+      try {
+        if (await restore() !== false) close();
+      } catch {
+        if (local === frame) notice('原位置暂不可用，请重试');
+      } finally { back.disabled = false; }
+    },'ks-local-back');
+    const x = button(chip,'×',close,'ks-local-dismiss');
+    x.setAttribute('aria-label','关闭本页返回提示');
+    chip.onkeydown = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    };
+    back.focus({preventScroll:true});
+    return close;
+  }
+
   function mount(host, ui) {
     const {el,button,notice} = ZZKnowledge;
     const stack = reader ? [] : readStack(host.owner);
@@ -390,16 +423,17 @@
       await locate(ticketed ? f.to : incoming,ticketed ? f.match : null);
       return true;
     }
-    listen(window,'popstate',() => { if (!busy) resume(false); });
+    listen(window,'popstate',() => { clearLocal(); if (!busy) resume(false); });
     listen(window,'pageshow',e => {
       if (!e.persisted || reader) return;
       stack.splice(0,stack.length,...readStack(host.owner));
       active = null;
       resume(false);
     });
-    listen(window,'pagehide',() => { removeChip(); release(); });
+    listen(window,'pagehide',() => { clearLocal(); removeChip(); release(); });
     function dispose(forget) {
       epoch++;
+      clearLocal();
       removeChip();
       closeLayer();
       release();
@@ -407,6 +441,7 @@
     }
     function beforeSubmit() {
       epoch++;
+      clearLocal();
       if (live) {
         closeLayer();
         live = active = null;
@@ -416,5 +451,5 @@
     }
     return {jump, start:() => resume(true), dispose, beforeSubmit};
   }
-  window.ZZReturnAnchor = {mount,href,reader:!!reader,accept};
+  window.ZZReturnAnchor = {mount,href,reader:!!reader,accept,showLocal,clearLocal};
 })();
