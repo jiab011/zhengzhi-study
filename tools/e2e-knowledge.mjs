@@ -882,11 +882,32 @@ async function saveNote(color,note) {
 async function studyPositions() {
   await size(900,900);
   await go('/gongji?section=makesi');
-  for (const uid of ['gj-mk-u03','gj-mk-u04']) {
+  for (const uid of ['gj-mk-u02','gj-mk-u03','gj-mk-u04']) {
     const toggle = '[data-gj-unit-toggle="'+uid+'"]';
     await has(toggle);
     await evaluate(s => document.querySelector(s+'[aria-expanded=false]')?.click(),toggle);
   }
+  const widths = () => evaluate(() => [...document.querySelector('[data-gj-slot="gj-mk-u02-b01-r01:c0"]').closest('table').rows]
+    .flatMap(row => [...row.cells].map(c => c.getBoundingClientRect().width)));
+  const beforeNotes = await widths();
+  const long = 'https://example.org/' + 'abcdefgh'.repeat(12);
+  for (const [row,quote] of [[1,'第一方面'],[2,'第二方面']]) {
+    const key = 'gj-mk-u02-b01-r0'+row+':c0';
+    await selectText(key,quote);
+    await saveNote('amber',long);
+    await has('td[data-gj-slot="'+key+'"] .ta-note.is-block');
+    assert.deepEqual(await widths(),beforeNotes);
+  }
+  assert(!await evaluate(() => !!document.querySelector('.gj-table-block > .ta-note')));
+  const key = 'gj-mk-u02-b02';
+  for (const quote of ['不是“辩证关系问题”','唯一标准是','马克思主义哲学是']) {
+    await selectText(key,quote);
+    await saveNote('amber',quote === '马克思主义哲学是' ? '重要途径' : long);
+  }
+  await has('[data-gj-slot="gj-mk-u02-b02"] .ta-note.is-inline');
+  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('[data-gj-slot="gj-mk-u02-b02"] .ta-note')]
+    .map(n => [getComputedStyle(n).display,n.previousSibling.textContent.slice(-1)])),
+    [['block','。'],['block','；'],['inline','是']]);
   const para = '[data-gj-slot="gj-mk-u03-b01"]';
   await selectText('gj-mk-u03-b01','运动');
   await saveNote('amber','无条件的 绝对的 永恒的');
@@ -899,7 +920,7 @@ async function studyPositions() {
 
   // Every in-flow note above this table used to add its height to scrollY.
   await selectText('gj-mk-u04-b91','联系');
-  await saveNote('amber','事物之间的联系是客观存在的 笔记');
+  await saveNote('amber','事物之间的联系是客观存在的，不能以人的意志为转移。');
   await has('[data-gj-slot="gj-mk-u04-b91"] .ta-note.is-block');
   const blank = 'gj-mk-u04-b03-k02';
   const slot = '[data-gj-slot="gj-mk-u04-b03-r02:c1"]';
@@ -1036,10 +1057,10 @@ async function studyTools(user) {
   await saveNote('amber',note);
   await selectText(studyCell,'《尔雅》');
   await saveNote('clay',note+'长注'.repeat(120));
-  await has('.gj-table-block > .ta-note.is-block[data-cell][data-tint="clay"]');
-  await click('.gj-table-block > .ta-note .ta-more');
-  await has('.gj-table-block > .ta-note.expanded');
-  await click('.gj-table-block > .ta-note .ta-more');
+  await has('.gj-table-block :is(td,th) .ta-note.is-block:not([data-cell])[data-tint="clay"]');
+  await click('.gj-table-block :is(td,th) .ta-note .ta-more');
+  await has('.gj-table-block :is(td,th) .ta-note.expanded');
+  await click('.gj-table-block :is(td,th) .ta-note .ta-more');
   const layer = '[data-zsk-ink="'+studyPara+'"]';
   await click('.shell-draw-toggle');
   await center(layer);
@@ -1080,7 +1101,7 @@ async function studyTools(user) {
   await send('Page.reload');
   await until(() => performance.getEntriesByType('navigation')[0].type === 'reload' && !document.querySelector('#zskSearch').disabled);
   await has(star+'[aria-pressed="true"]');
-  await has('.gj-table-block > .ta-note.is-block');
+  await has('.gj-table-block :is(td,th) .ta-note.is-block');
   assert.deepEqual(await paths(),['#1C1917','#2563EB']);
   assert(Math.abs((await position(locationSlot)).top-prior.top)<=4,'reading position drift');
   await search(note);

@@ -227,16 +227,9 @@
     };
   }
 
-  // Keep the original source even when a table note moves outside its cell.
   const source = '.gj-para-line,[data-gj-slot],[data-mcq-mark-target],[data-gj-mcq-mark],[data-ta-exp],[data-xh-block]';
-  const origins = new WeakMap();
-  const measured = new WeakMap();
+  const placed = new WeakSet();
   let frame, observer;
-
-  function sourceSlot(el) {
-    const slot = el.closest(source);
-    return slot?.closest('td[data-gj-slot],th[data-gj-slot]') || slot;
-  }
 
   function sourceNodes(root) {
     return document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
@@ -251,7 +244,7 @@
 
   // A highlight can split the selected quote across several inline elements.
   // Political lecture notes instead store the original segment and UTF-16 end.
-  function selectedRect(slot, el) {
+  function anchorEnd(slot, el) {
     const { taSeg, taEnd, gjNoteId, markId, taIndex } = el.dataset;
     if (taSeg) {
       for (const seg of slot.querySelectorAll('[data-xh-seg]')) {
@@ -261,136 +254,74 @@
         for (let n; end > 0 && (n = walk.nextNode());) {
           if (n.nodeType !== Node.TEXT_NODE) continue;
           if (end > n.length) { end -= n.length; continue; }
-          const range = new Range();
-          range.setStart(n, end - 1);
-          range.setEnd(n, end);
-          return range.getBoundingClientRect();
+          if (end < n.length) n.splitText(end);
+          return n;
         }
       }
     }
-    const mark = [...slot.querySelectorAll('.gj-nm,.ta-line')].findLast(n =>
+    const marks = [...slot.querySelectorAll('.gj-nm,.ta-line')].filter(n =>
       gjNoteId ? n.dataset.gjNoteId === gjNoteId :
       markId ? n.dataset.markId === markId : taIndex != null && n.dataset.taIndex === taIndex);
-    return mark && [...mark.getClientRects()].at(-1);
+    if (!gjNoteId && marks.length) {
+      const group = [...marks, el];
+      const light = on => group.forEach(n => n.classList.toggle('is-hot', on));
+      for (const item of group) {
+        item.addEventListener('mouseenter', () => light(true));
+        item.addEventListener('mouseleave', () => light(false));
+      }
+    }
+    return marks.at(-1);
   }
 
-  // Find the break after the selected visual line, including soft wraps in a
-  // single text node. Never split a blank, a link or a control to insert a note.
-  function insertBelow(slot, y, el) {
-    const walk = sourceNodes(slot), range = new Range();
+  const stop = /[。；！？]/;
+  function sentenceEnd(body, anchor) {
+    if (stop.test(anchor.textContent.at(-1))) return anchor;
+    const walk = sourceNodes(body);
+    walk.currentNode = anchor;
     for (let n; (n = walk.nextNode());) {
-      if (n.nodeType === Node.TEXT_NODE) range.selectNodeContents(n);
-      else range.selectNode(n);
-      const rects = range.getClientRects();
-      if (!rects.length || rects[rects.length - 1].top <= y) continue;
-      if (n.nodeType !== Node.TEXT_NODE) {
-        if (rects[0].top > y) n.before(el);
-        else n.after(el);
-        return;
-      }
-      let lo = 0, hi = n.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >>> 1;
-        range.setEnd(n, mid + 1);
-        const lines = range.getClientRects();
-        if (lines.length && lines[lines.length - 1].top > y) hi = mid;
-        else lo = mid + 1;
-      }
-      if (lo) n = n.splitText(lo);
-      while (n.parentNode !== slot && !n.previousSibling) n = n.parentNode;
-      n.before(el);
-      return;
+      if (anchor.contains(n) || n.nodeType !== Node.TEXT_NODE) continue;
+      const i = n.data.search(stop);
+      if (i < 0) continue;
+      if (i + 1 < n.length) n.splitText(i + 1);
+      return n;
     }
-    slot.append(el);
+    return null;
   }
 
-  function showBlock(el) {
-    el.style.display = '';
-    el.classList.add('is-block');
-    const text = el.querySelector('.ta-text');
-    el.querySelector('.ta-more').hidden = !el.classList.contains('expanded') && text.scrollHeight <= text.clientHeight + 1;
-  }
-
-  function layoutSlot(slot, notes) {
-    const cell = slot.closest('td,th');
-    const body = (cell && slot.querySelector('.gj-para-line:last-child')) || slot.querySelector('[data-xh-block-main]') || slot;
-    const box = cell || body.closest('.mcq-opt,.gj-mcq-opt,.mcq-stem,.gj-mcq-stem,.mcq-exp,.gj-mcq-exp,.gj-block') || body;
-    const bounds = box.getBoundingClientRect();
-    // Removing earlier block notes to measure them collapses the page. Chrome
-    // then scroll-anchors every reinserted note above the question being answered.
-    const width = slot.getClientRects().length ? bounds.width : 0;
-    if (measured.get(slot) === width) return;
-    measured.set(slot, width);
-    if (!width) return;
-    for (const el of notes) {
-      el.classList.remove('is-block','is-inline');
-      el.style.left = el.style.top = '';
-      el.querySelector('.ta-more').hidden = true;
+  function place(el) {
+    const slot = el.closest(source);
+    const body = slot?.querySelector('[data-xh-block-main]') || slot;
+    const anchor = body && anchorEnd(body, el);
+    const text = el.querySelector('.ta-text').textContent;
+    const inline = !!anchor && !body.closest('td,th') && !/[\r\n]/.test(text) && [...text].length <= 20;
+    el.classList.toggle('is-inline', inline);
+    el.classList.toggle('is-block', !inline);
+    if (!anchor) return;
+    let end = inline ? anchor : sentenceEnd(body, anchor);
+    if (!end) { body.append(el); return; }
+    // Leave enclosing formatting when the boundary is its final character.
+    while (end.parentNode !== body && !end.nextSibling) end = end.parentNode;
+    while (end.nextSibling !== el && placed.has(end.nextSibling) &&
+           end.nextSibling.classList.contains(inline ? 'is-inline' : 'is-block')) {
+      end = end.nextSibling;
     }
-    const widths = notes.map(el => el.offsetWidth);
-    for (const el of notes) el.style.display = 'none';
-    const range = new Range();
-    range.selectNodeContents(body);
-    const lines = [...range.getClientRects()].filter(r => r.width && r.height);
-    const right = bounds.right - parseFloat(getComputedStyle(box).paddingRight) - 4;
-    const rows = new Map();
-    for (const [i, el] of notes.entries()) {
-      const anchor = !cell && !slot.matches('.gj-para-line') && selectedRect(body, el);
-      const rect = anchor || lines.at(-1);
-      const y = rect ? rect.top + rect.height / 2 : Infinity;
-      const line = lines.filter(r => r.top <= y && r.bottom >= y);
-      const last = line.at(-1);
-      if (!rows.has(last)) rows.set(last, { y, x: Math.max(...line.map(r => r.right)) + 6, inline: [], below: [] });
-      const row = rows.get(last);
-      if (last && widths[i] <= 175 && row.x + widths[i] <= right && !el.querySelector('.ta-text').textContent.includes('\n')) {
-        row.inline.push([el, row.x]);
-        row.x += widths[i] + 6;
-      } else row.below.push(el);
-    }
-    // Earlier insertions move subsequent lines. Track the bottom in viewport
-    // coordinates, since Chrome may also anchor the viewport during a resize.
-    const bottom = body.getBoundingClientRect().bottom;
-    for (const [last, row] of [...rows].sort((a,b) => a[1].y - b[1].y)) {
-      const y = row.y + body.getBoundingClientRect().bottom - bottom;
-      for (const [el, x] of row.inline) {
-        if (!slot.contains(el)) slot.append(el);
-        el.classList.add('is-inline');
-        el.style.display = '';
-        const parent = el.offsetParent, r = parent.getBoundingClientRect();
-        el.style.left = x - r.left - parent.clientLeft + 'px';
-        el.style.top = y - 10 - r.top - parent.clientTop + 'px';
-      }
-      let previous;
-      for (const el of row.below) {
-        if (cell) slot.closest('.gj-table-block').append(el);
-        else if (previous) previous.after(el);
-        else if (last && last !== lines.at(-1)) insertBelow(body, y, el);
-        else body.append(el);
-        showBlock(el);
-        previous = el;
-      }
-    }
+    if (end.nextSibling !== el) end.after(el);
   }
 
   function layout() {
     frame = 0;
-    const groups = new Map();
-    for (const el of document.querySelectorAll('main .ta-note')) {
-      const slot = origins.get(el) || sourceSlot(el);
-      if (!slot) { showBlock(el); continue; }
-      if (!origins.has(el)) measured.delete(slot);
-      origins.set(el, slot);
-      const cell = slot.closest('td,th');
-      if (cell && !el.dataset.cell) {
-        const label = '第' + (cell.parentElement.rowIndex + 1) + '行 · 第' + (cell.cellIndex + 1) + '列';
-        el.dataset.cell = label;
-        el.title = label + ' · ' + el.title;
-      }
-      if (!groups.has(slot)) groups.set(slot, []);
-      groups.get(slot).push(el);
+    const notes = document.querySelectorAll('main .ta-note');
+    for (const el of notes) {
+      if (placed.has(el)) continue;
+      place(el);
+      placed.add(el);
     }
-    for (const [slot, notes] of groups) layoutSlot(slot, notes);
-    observer?.takeRecords(); // do not invalidate our own moves and text splits
+    for (const el of notes) {
+      if (!el.classList.contains('is-block')) continue;
+      const text = el.querySelector('.ta-text');
+      el.querySelector('.ta-more').hidden = !el.classList.contains('expanded') && text.scrollHeight <= text.clientHeight + 1;
+    }
+    observer?.takeRecords();
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(layout); }
   const main = document.querySelector('main');
@@ -399,15 +330,10 @@
       for (const r of records) {
         if (r.target.closest('.shell-draw-layer,.ta-pop,.ta-note') ||
             (r.type === 'childList' && [...r.addedNodes,...r.removedNodes].every(n => n.classList?.contains('shell-draw-layer')))) continue;
-        measured.delete(sourceSlot(r.target));
         schedule();
       }
     });
     observer.observe(main, { childList: true, subtree: true, attributeFilter: ['hidden','open'] });
-    main.addEventListener('input', e => {
-      if (!e.target.matches('input.blank-input,input[data-gj-blank-input]')) return;
-      if (measured.delete(sourceSlot(e.target))) schedule();
-    });
     if (global.ResizeObserver) new ResizeObserver(schedule).observe(main);
   }
   document.addEventListener('click', e => {
@@ -416,7 +342,6 @@
     const note = e.target.closest('.ta-note');
     const expanded = note.classList.toggle('expanded');
     e.target.textContent = expanded ? '收起' : '展开';
-    if (!note.dataset.cell) measured.delete(origins.get(note));
     schedule();
   }, true);
   document.addEventListener('keydown', e => {
