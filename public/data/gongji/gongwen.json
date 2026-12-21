@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sectionId": "gongwen",
   "title": "公文",
   "placeholder": false,
@@ -8,9 +8,9 @@
   ],
   "stats": {
     "units": 3,
-    "blocks": 15,
-    "blanks": 31,
-    "paikeng": 23,
+    "blocks": 5,
+    "blanks": 0,
+    "paikeng": 38,
     "mcqs": 24
   },
   "units": [
@@ -24,186 +24,615 @@
         {
           "id": "gj-gw-u01-h01",
           "type": "heading",
-          "level": 3,
-          "text": "（一）十五种法定公文适用范围"
+          "sourceKeys": [
+            "p375"
+          ],
+          "pdfPage": 74,
+          "pdfPages": [
+            74
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "七、十五种法定公文"
         },
         {
-          "id": "gj-gw-u01-b01",
+          "id": "gj-gw-u01-b100",
           "type": "table",
-          "caption": "十五种法定公文适用范围（上）",
-          "columns": [
-            "文种",
-            "适用范围"
+          "sourceKeys": [
+            "102.0",
+            "102.1",
+            "102.2",
+            "102.3",
+            "102.4",
+            "102.5",
+            "102.6",
+            "102.7",
+            "102.8",
+            "102.9",
+            "102.10",
+            "102.11",
+            "102.12",
+            "102.13",
+            "102.14",
+            "102.15"
+          ],
+          "pdfPage": 74,
+          "pdfPages": [
+            74
+          ],
+          "blanks": [],
+          "sourceTableId": 102,
+          "hasHeader": true,
+          "colWidths": [
+            17.2833,
+            82.7167
+          ],
+          "headers": [
+            {
+              "id": "gj-gw-u01-b100-r100",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.0:0",
+                "102.0:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "102.0:0",
+                  "col": 0,
+                  "text": "文种",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "102.0:1",
+                  "col": 1,
+                  "text": "适用范围",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
-              "id": "gj-gw-u01-b01-r01",
+              "id": "gj-gw-u01-b100-r101",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.1:0",
+                "102.1:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "决议",
-                "会议讨论通过的重大决策事项（用于{{党的会议}}）"
+                {
+                  "sourceKey": "102.1:0",
+                  "col": 0,
+                  "text": "决议",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.1:1",
+                  "col": 1,
+                  "text": "会议讨论通过的重大决策事项（用于党的会议）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-r02",
+              "id": "gj-gw-u01-b100-r102",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.2:0",
+                "102.2:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "决定",
-                "对重要事项作出决策和部署、奖惩有关单位和人员、变更或者撤销下级机关不适当的决定事项"
+                {
+                  "sourceKey": "102.2:0",
+                  "col": 0,
+                  "text": "决定",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.2:1",
+                  "col": 1,
+                  "text": "对重要事项作出决策和部署、奖惩有关单位和人员、变更或撤销下级机关不适当的决定事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-r03",
+              "id": "gj-gw-u01-b100-r103",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.3:0",
+                "102.3:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "命令（令）",
-                "公布行政法规和规章、宣布施行重大强制性措施、批准授予和晋升衔级、嘉奖有关单位和人员"
+                {
+                  "sourceKey": "102.3:0",
+                  "col": 0,
+                  "text": "命令（令）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.3:1",
+                  "col": 1,
+                  "text": "公布行政法规和规章、宣布施行重大强制性措施、批准授予和晋升衔级、嘉奖有关单位和人员",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-r04",
+              "id": "gj-gw-u01-b100-r104",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.4:0",
+                "102.4:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "公报 / 公告 / 通告",
-                "公报：公布重要决定或重大事项；公告：向{{国内外}}宣布重要事项或法定事项；通告：在{{一定范围内}}公布应当遵守或周知的事项"
+                {
+                  "sourceKey": "102.4:0",
+                  "col": 0,
+                  "text": "公报",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.4:1",
+                  "col": 1,
+                  "text": "公布重要决定或重大事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-r05",
+              "id": "gj-gw-u01-b100-r105",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.5:0",
+                "102.5:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "意见",
-                "对重要问题提出见解和处理办法；可以{{三向行文}}（上行、下行、平行）的文种"
+                {
+                  "sourceKey": "102.5:0",
+                  "col": 0,
+                  "text": "公告",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.5:1",
+                  "col": 1,
+                  "text": "向国内外宣布重要事项或法定事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-r06",
+              "id": "gj-gw-u01-b100-r106",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.6:0",
+                "102.6:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "通知",
-                "发布、传达要求下级机关执行和有关单位周知或执行的事项，{{批转}}（下级）、转发公文；有“公文之王”“轻骑兵”之称"
-              ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-gw-u01-b01-k01",
-              "answer": "党的会议",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u01-b01-k02",
-              "answer": "国内外",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u01-b01-k03",
-              "answer": "一定范围内",
-              "alts": [
-                "一定范围"
+                {
+                  "sourceKey": "102.6:0",
+                  "col": 0,
+                  "text": "通告",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.6:1",
+                  "col": 1,
+                  "text": "在一定范围内公布应当遵守或周知的事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b01-k04",
-              "answer": "三向行文",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u01-b01-k05",
-              "answer": "批转",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-gw-u01-b02",
-          "type": "table",
-          "caption": "十五种法定公文适用范围（下）",
-          "columns": [
-            "文种",
-            "适用范围"
-          ],
-          "rows": [
-            {
-              "id": "gj-gw-u01-b02-r01",
+              "id": "gj-gw-u01-b100-r107",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.7:0",
+                "102.7:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "通报",
-                "{{表彰先进}}、批评错误、传达重要精神和告知重要情况"
+                {
+                  "sourceKey": "102.7:0",
+                  "col": 0,
+                  "text": "意见",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.7:1",
+                  "col": 1,
+                  "text": "对重要问题提出见解和处理办法；唯一可以三向行文的文种",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r02",
+              "id": "gj-gw-u01-b100-r108",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.8:0",
+                "102.8:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "报告",
-                "向上级机关汇报工作、反映情况、回复上级机关的询问"
+                {
+                  "sourceKey": "102.8:0",
+                  "col": 0,
+                  "text": "通知",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.8:1",
+                  "col": 1,
+                  "text": "发布、传达要求下级机关执行和有关单位周知或执行的事项，批转、转发公文；有“公文之王”“轻骑兵”之称",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r03",
+              "id": "gj-gw-u01-b100-r109",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.9:0",
+                "102.9:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "请示",
-                "向上级机关请求指示、批准"
+                {
+                  "sourceKey": "102.9:0",
+                  "col": 0,
+                  "text": "通报",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.9:1",
+                  "col": 1,
+                  "text": "表彰先进、批评错误、传达重要精神和告知重要情况",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r04",
+              "id": "gj-gw-u01-b100-r110",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.10:0",
+                "102.10:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "批复",
-                "答复下级机关{{请示}}事项（必须标注主送机关，不可省略）"
+                {
+                  "sourceKey": "102.10:0",
+                  "col": 0,
+                  "text": "报告",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.10:1",
+                  "col": 1,
+                  "text": "向上级机关汇报工作、反映情况、答复上级机关的询问",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r05",
+              "id": "gj-gw-u01-b100-r111",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.11:0",
+                "102.11:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "议案",
-                "各级人民政府按照法律程序向{{同级人大}}或人大常委会提请审议事项"
+                {
+                  "sourceKey": "102.11:0",
+                  "col": 0,
+                  "text": "请示",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.11:1",
+                  "col": 1,
+                  "text": "向上级机关请求指示、批准",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r06",
+              "id": "gj-gw-u01-b100-r112",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.12:0",
+                "102.12:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "函",
-                "{{不相隶属}}机关之间商洽工作、询问和答复问题、请求批准和答复审批事项（属商洽性、通用公文）"
+                {
+                  "sourceKey": "102.12:0",
+                  "col": 0,
+                  "text": "批复",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.12:1",
+                  "col": 1,
+                  "text": "答复下级机关请示事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-r07",
+              "id": "gj-gw-u01-b100-r113",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.13:0",
+                "102.13:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "纪要",
-                "记载会议主要情况和议定事项，是最典型的{{实录性}}公文"
-              ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-gw-u01-b02-k01",
-              "answer": "表彰先进",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u01-b02-k02",
-              "answer": "请示",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u01-b02-k03",
-              "answer": "同级人大",
-              "alts": [
-                "同级人民代表大会"
+                {
+                  "sourceKey": "102.13:0",
+                  "col": 0,
+                  "text": "议案",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.13:1",
+                  "col": 1,
+                  "text": "各级人民政府按照法律程序向同级人大或人大常委会提请审议事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u01-b02-k04",
-              "answer": "不相隶属",
-              "alts": []
+              "id": "gj-gw-u01-b100-r114",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.14:0",
+                "102.14:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "102.14:0",
+                  "col": 0,
+                  "text": "函",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.14:1",
+                  "col": 1,
+                  "text": "不相隶属机关之间商洽工作、询问和答复问题、请求批准和答复审批事项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             },
             {
-              "id": "gj-gw-u01-b02-k05",
-              "answer": "实录性",
-              "alts": []
+              "id": "gj-gw-u01-b100-r115",
+              "unitId": "gj-gw-u01",
+              "sourceKeys": [
+                "102.15:0",
+                "102.15:1"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "102.15:0",
+                  "col": 0,
+                  "text": "纪要",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "102.15:1",
+                  "col": 1,
+                  "text": "记载会议主要情况和议定事项，是最典型的实录性公文",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             }
           ]
         },
         {
           "id": "gj-gw-u01-b03",
           "type": "tip",
+          "sourceKeys": [
+            "p376",
+            "p377",
+            "p378"
+          ],
+          "pdfPage": 74,
+          "pdfPages": [
+            74
+          ],
+          "blanks": [],
+          "kind": "易错点",
           "tipKind": "易错点",
-          "title": "请示与报告四点区别及公告与通告区别",
-          "text": "1. 请示与报告四区别：请示是事前行文、要求批复、必须一文一事、只能主送一个上级机关（结语常用“妥否，请批示/请批准”）；报告是事中或事后行文、不要求批复、可以一文多事、不得夹带请示事项。2. 公告面向国内外、制发主体级别较高；通告限于一定范围。3. 法定公文共15种，不含“批示”“纲要”“方案”，且不得杂糅两个文种（如“通报决定”）。"
+          "title": "【易错点】",
+          "text": "1.请示与报告的四点区别：请示是事前行文、要求批复、必须一文一事、只能主送一个上级机关；报告是事中或事后行文、不要求批复、可以一文多事、不得夹带请示事项。\n2.公告面向国内外，通告限于一定范围；公告的制发主体级别较高。"
         }
       ],
       "paikengGroups": [
@@ -213,104 +642,201 @@
           "items": [
             {
               "id": "gj-gw-pk01",
+              "unitId": "gj-gw-u01",
               "isCorrect": false,
               "text": "请示是唯一可用于请求批准事项的法定公文文种",
               "wrong": "请示是唯一可用于请求批准事项的法定公文文种",
               "wrongPhrase": "是唯一",
               "corrections": [
-                "并非唯一"
+                "并非唯一",
+                "绝非唯一"
               ],
               "right": "请示并非唯一可用于请求批准事项的法定公文文种",
-              "note": "“请批”按隶属关系分两类：有隶属向上级用请示，无隶属用函。",
+              "note": "先看收文机关与发文机关的关系。向上级请求批准用请示，向不相隶属的机关请求批准用函，对方答复审批事项也用函。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
-                  "blockId": "gj-gw-u01-b02",
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r111:c0",
+                  "sourceKey": "102.11:0",
+                  "quote": "请示"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r111:c1",
+                  "sourceKey": "102.11:1",
+                  "quote": "向上级机关请求指示、批准"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r114:c0",
+                  "sourceKey": "102.14:0",
+                  "quote": "函"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r114:c1",
+                  "sourceKey": "102.14:1",
                   "quote": "不相隶属机关之间商洽工作、询问和答复问题、请求批准和答复审批事项"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u01-kp14",
+                "gj-gw-u01-kp18"
+              ],
+              "sourceKeys": [
+                "102.11:0",
+                "102.11:1",
+                "102.14:0",
+                "102.14:1"
               ]
             },
             {
               "id": "gj-gw-pk02",
+              "unitId": "gj-gw-u01",
               "isCorrect": false,
               "text": "“批示”“方案”属于党政机关15种法定公文文种",
               "wrong": "“批示”“方案”属于党政机关15种法定公文文种",
               "wrongPhrase": "属于",
               "corrections": [
-                "不属于",
-                "并非",
-                "不是"
+                "均非",
+                "都不是"
               ],
-              "right": "15种法定公文不含批示、纲要、方案，且同一公文标题不可杂糅两个文种",
-              "note": "高频辨析：“批复”是法定文种，“批示”不是；《关于……的通报决定》属文种杂糅错误。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b03",
-                  "quote": "法定公文共15种，不含“批示”“纲要”“方案”"
-                }
-              ],
+              "right": "“批示”“方案”均非党政机关15种法定公文文种",
+              "note": "“批复”用来答复下级的请示。逐项核对文种栏，“批示”和“方案”均未列入。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-h01",
+                  "slotKey": "gj-gw-u01-h01:heading",
+                  "sourceKey": "p375",
+                  "quote": "七、十五种法定公文"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r100:c0",
+                  "sourceKey": "102.0:0",
+                  "quote": "文种"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r112:c0",
+                  "sourceKey": "102.12:0",
+                  "quote": "批复"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r112:c1",
+                  "sourceKey": "102.12:1",
+                  "quote": "答复下级机关请示事项"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp01",
+                "gj-gw-u01-kp15"
+              ],
+              "sourceKeys": [
+                "p375",
+                "102.0:0",
+                "102.12:0",
+                "102.12:1"
               ]
             },
             {
               "id": "gj-gw-pk15",
+              "unitId": "gj-gw-u01",
               "isCorrect": true,
               "text": "意见可以用作上行文、下行文或平行文",
               "right": "意见可以用作上行文、下行文或平行文",
-              "note": "行文方向取决于发文机关和受文机关之间的关系。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b01",
-                  "quote": "可以三向行文（上行、下行、平行）的文种"
-                }
-              ],
+              "note": "意见用于就重要问题提出见解和处理办法。报上级供决策参考是上行，发下级指导工作是下行，送平级机关参考是平行。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r107:c0",
+                  "sourceKey": "102.7:0",
+                  "quote": "意见"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r107:c1",
+                  "sourceKey": "102.7:1",
+                  "quote": "对重要问题提出见解和处理办法；唯一可以三向行文的文种"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp08",
+                "gj-gw-u01-kp09"
+              ],
+              "sourceKeys": [
+                "102.7:0",
+                "102.7:1"
               ]
             },
             {
               "id": "gj-gw-pk03",
+              "unitId": "gj-gw-u01",
               "isCorrect": false,
               "text": "通知中转发上级机关公文应使用“批转”",
               "wrong": "通知中转发上级机关公文应使用“批转”",
               "wrongPhrase": "批转",
               "corrections": [
-                "转发",
-                "“转发”"
+                "转发"
               ],
               "right": "通知中转发上级机关公文应使用“转发”",
-              "note": "“批转”带有批示同意并转发下级文件之意，对象必须是下级机关。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b01",
-                  "quote": "批转（下级）、转发公文"
-                }
-              ],
+              "note": "判断时看原文来自哪一级机关。上级来文用“转发”，上级同意下级的来文并转给有关单位办理，才用“批转”。",
               "sources": [
-                "北宋"
-              ]
+                "北京市人民检察院第二分院公文写作资料“通知的分类与写作”"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "102.8:1"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外辨析。原表只列出批转和转发两种用途，来文方向依据北京市人民检察院第二分院“通知的分类与写作”中对批示性通知的说明。"
             },
             {
               "id": "gj-gw-pk16",
+              "unitId": "gj-gw-u01",
               "isCorrect": true,
               "text": "议案由各级人民政府按照法律程序向同级人大或人大常委会提请审议",
               "right": "议案由各级人民政府按照法律程序向同级人大或人大常委会提请审议",
-              "note": "该表述正确。易误认为议案是向上级人大或党代会提交；法定公文中的议案只能由人民政府向同级人大及其常委会提出。",
+              "note": "同时核对提请人、审议机关和层级。以市政府为例，依法向市人大或其常委会提请审议事项时，用议案。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
-                  "blockId": "gj-gw-u01-b02",
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r113:c0",
+                  "sourceKey": "102.13:0",
+                  "quote": "议案"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r113:c1",
+                  "sourceKey": "102.13:1",
                   "quote": "各级人民政府按照法律程序向同级人大或人大常委会提请审议事项"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u01-kp16"
+              ],
+              "sourceKeys": [
+                "102.13:0",
+                "102.13:1"
               ]
             },
             {
               "id": "gj-gw-pk04",
+              "unitId": "gj-gw-u01",
               "isCorrect": false,
               "text": "答复下级机关请示事项应使用意见",
               "wrong": "答复下级机关请示事项应使用意见",
@@ -319,35 +845,106 @@
                 "批复"
               ],
               "right": "答复下级机关请示事项应使用批复",
-              "note": "批复用于答复下级机关的请示，意见用于对重要问题提出见解和处理办法。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b02",
-                  "quote": "答复下级机关请示事项（必须标注主送机关，不可省略）"
-                }
-              ],
+              "note": "下级用请示请求指示或批准，上级针对这份请示作答用批复。意见用于就重要问题提出见解和处理办法。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r112:c0",
+                  "sourceKey": "102.12:0",
+                  "quote": "批复"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r112:c1",
+                  "sourceKey": "102.12:1",
+                  "quote": "答复下级机关请示事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r111:c0",
+                  "sourceKey": "102.11:0",
+                  "quote": "请示"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r111:c1",
+                  "sourceKey": "102.11:1",
+                  "quote": "向上级机关请求指示、批准"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r107:c0",
+                  "sourceKey": "102.7:0",
+                  "quote": "意见"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r107:c1",
+                  "sourceKey": "102.7:1",
+                  "quote": "对重要问题提出见解和处理办法"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp08",
+                "gj-gw-u01-kp14",
+                "gj-gw-u01-kp15"
+              ],
+              "sourceKeys": [
+                "102.12:0",
+                "102.12:1",
+                "102.11:0",
+                "102.11:1",
+                "102.7:0",
+                "102.7:1"
               ]
             },
             {
               "id": "gj-gw-pk17",
+              "unitId": "gj-gw-u01",
               "isCorrect": true,
               "text": "报告可以一文多事，但不得在报告中夹带请示事项",
               "right": "报告可以一文多事，但不得在报告中夹带请示事项",
-              "note": "该表述正确。易把“请示必须一文一事”套到报告上；报告允许一文多事且不要求批复，唯独严禁夹带请示事项。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b03",
-                  "quote": "报告是事中或事后行文、不要求批复、可以一文多事、不得夹带请示事项"
-                }
-              ],
+              "note": "报告可以在事中或事后汇报工作、反映情况或答复上级询问，无须上级批复。若要上级批准，应事前另写请示，一文一事，只主送一个上级机关。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r110:c0",
+                  "sourceKey": "102.10:0",
+                  "quote": "报告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r110:c1",
+                  "sourceKey": "102.10:1",
+                  "quote": "向上级机关汇报工作、反映情况、答复上级机关的询问"
+                },
+                {
+                  "blockId": "gj-gw-u01-b03",
+                  "slotKey": "gj-gw-u01-b03:text",
+                  "sourceKey": "p377",
+                  "quote": "1.请示与报告的四点区别：请示是事前行文、要求批复、必须一文一事、只能主送一个上级机关；报告是事中或事后行文、不要求批复、可以一文多事、不得夹带请示事项。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp13",
+                "gj-gw-u01-kp20",
+                "gj-gw-u01-kp21"
+              ],
+              "sourceKeys": [
+                "102.10:0",
+                "102.10:1",
+                "p377"
               ]
             },
             {
               "id": "gj-gw-pk05",
+              "unitId": "gj-gw-u01",
               "isCorrect": false,
               "text": "不相隶属机关之间商洽工作应使用决定",
               "wrong": "不相隶属机关之间商洽工作应使用决定",
@@ -356,15 +953,414 @@
                 "函"
               ],
               "right": "不相隶属机关之间商洽工作应使用函",
-              "note": "此外，修改法规规章的决定（如修改放假办法）属于法规性决定，非指挥性决定。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u01-b01",
-                  "quote": "变更或者撤销下级机关不适当的决定事项"
-                }
-              ],
+              "note": "两机关互不隶属，商洽工作、询问或答复问题都用函。决定用于对重要事项作出决策和部署、实施奖惩，或变更、撤销下级机关不适当的决定。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r114:c0",
+                  "sourceKey": "102.14:0",
+                  "quote": "函"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r114:c1",
+                  "sourceKey": "102.14:1",
+                  "quote": "不相隶属机关之间商洽工作、询问和答复问题、请求批准和答复审批事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r102:c0",
+                  "sourceKey": "102.2:0",
+                  "quote": "决定"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r102:c1",
+                  "sourceKey": "102.2:1",
+                  "quote": "对重要事项作出决策和部署、奖惩有关单位和人员、变更或撤销下级机关不适当的决定事项"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp03",
+                "gj-gw-u01-kp17"
+              ],
+              "sourceKeys": [
+                "102.14:0",
+                "102.14:1",
+                "102.2:0",
+                "102.2:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk24",
+              "unitId": "gj-gw-u01",
+              "isCorrect": false,
+              "text": "正式表达党的会议讨论通过的重大决策事项，宜用纪要",
+              "wrong": "正式表达党的会议讨论通过的重大决策事项，宜用纪要",
+              "wrongPhrase": "纪要",
+              "corrections": [
+                "决议"
+              ],
+              "right": "正式表达党的会议讨论通过的重大决策事项，宜用决议",
+              "note": "同样涉及会议，先看行文目的。表达会上讨论通过的重大决策用决议，记载会议主要情况和议定事项用纪要。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r101:c0",
+                  "sourceKey": "102.1:0",
+                  "quote": "决议"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r101:c1",
+                  "sourceKey": "102.1:1",
+                  "quote": "会议讨论通过的重大决策事项（用于党的会议）"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r115:c0",
+                  "sourceKey": "102.15:0",
+                  "quote": "纪要"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r115:c1",
+                  "sourceKey": "102.15:1",
+                  "quote": "记载会议主要情况和议定事项，是最典型的实录性公文"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp02",
+                "gj-gw-u01-kp19"
+              ],
+              "sourceKeys": [
+                "102.1:0",
+                "102.1:1",
+                "102.15:0",
+                "102.15:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk25",
+              "unitId": "gj-gw-u01",
+              "isCorrect": true,
+              "text": "上级机关可以用决定撤销下级机关不适当的决定事项",
+              "right": "上级机关可以用决定撤销下级机关不适当的决定事项",
+              "note": "决定既能部署重要工作、奖惩单位和人员，也能变更或撤销下级机关不适当的决定。题中行使的是后一项职权。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r102:c0",
+                  "sourceKey": "102.2:0",
+                  "quote": "决定"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r102:c1",
+                  "sourceKey": "102.2:1",
+                  "quote": "对重要事项作出决策和部署、奖惩有关单位和人员、变更或撤销下级机关不适当的决定事项"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp03"
+              ],
+              "sourceKeys": [
+                "102.2:0",
+                "102.2:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk26",
+              "unitId": "gj-gw-u01",
+              "isCorrect": false,
+              "text": "国务院公布行政法规，应当使用公告",
+              "wrong": "国务院公布行政法规，应当使用公告",
+              "wrongPhrase": "公告",
+              "corrections": [
+                "命令",
+                "命令（令）",
+                "令"
+              ],
+              "right": "国务院公布行政法规，应当使用命令",
+              "note": "公布行政法规和规章用命令（令）。命令还可宣布施行重大强制性措施、批准授予和晋升衔级、嘉奖单位和人员。公告用于向国内外宣布重要事项或法定事项。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r103:c0",
+                  "sourceKey": "102.3:0",
+                  "quote": "命令（令）"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r103:c1",
+                  "sourceKey": "102.3:1",
+                  "quote": "公布行政法规和规章、宣布施行重大强制性措施、批准授予和晋升衔级、嘉奖有关单位和人员"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c0",
+                  "sourceKey": "102.5:0",
+                  "quote": "公告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c1",
+                  "sourceKey": "102.5:1",
+                  "quote": "向国内外宣布重要事项或法定事项"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp04",
+                "gj-gw-u01-kp06"
+              ],
+              "sourceKeys": [
+                "102.3:0",
+                "102.3:1",
+                "102.5:0",
+                "102.5:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk27",
+              "unitId": "gj-gw-u01",
+              "isCorrect": true,
+              "text": "会议结束后向社会公布会议作出的重要决定，可以用公报",
+              "right": "会议结束后向社会公布会议作出的重要决定，可以用公报",
+              "note": "看动词区分三种文书。会上讨论通过重大决策用决议，会后公布重要决定或重大事项用公报，记载会议主要情况和议定事项用纪要。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r104:c0",
+                  "sourceKey": "102.4:0",
+                  "quote": "公报"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r104:c1",
+                  "sourceKey": "102.4:1",
+                  "quote": "公布重要决定或重大事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r101:c0",
+                  "sourceKey": "102.1:0",
+                  "quote": "决议"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r101:c1",
+                  "sourceKey": "102.1:1",
+                  "quote": "会议讨论通过的重大决策事项（用于党的会议）"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r115:c0",
+                  "sourceKey": "102.15:0",
+                  "quote": "纪要"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r115:c1",
+                  "sourceKey": "102.15:1",
+                  "quote": "记载会议主要情况和议定事项，是最典型的实录性公文"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp02",
+                "gj-gw-u01-kp05",
+                "gj-gw-u01-kp19"
+              ],
+              "sourceKeys": [
+                "102.4:0",
+                "102.4:1",
+                "102.1:0",
+                "102.1:1",
+                "102.15:0",
+                "102.15:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk28",
+              "unitId": "gj-gw-u01",
+              "isCorrect": false,
+              "text": "向国内外宣布法定事项，宜使用通告",
+              "wrong": "向国内外宣布法定事项，宜使用通告",
+              "wrongPhrase": "通告",
+              "corrections": [
+                "公告"
+              ],
+              "right": "向国内外宣布法定事项，宜使用公告",
+              "note": "公告面向国内外，制发主体级别较高。通告把受众限定在一定范围，告知有关人员应当遵守或周知的事项。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c0",
+                  "sourceKey": "102.5:0",
+                  "quote": "公告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c1",
+                  "sourceKey": "102.5:1",
+                  "quote": "向国内外宣布重要事项或法定事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r106:c0",
+                  "sourceKey": "102.6:0",
+                  "quote": "通告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r106:c1",
+                  "sourceKey": "102.6:1",
+                  "quote": "在一定范围内公布应当遵守或周知的事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b03",
+                  "slotKey": "gj-gw-u01-b03:text",
+                  "sourceKey": "p378",
+                  "quote": "2.公告面向国内外，通告限于一定范围；公告的制发主体级别较高。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp06",
+                "gj-gw-u01-kp07",
+                "gj-gw-u01-kp22",
+                "gj-gw-u01-kp23"
+              ],
+              "sourceKeys": [
+                "102.5:0",
+                "102.5:1",
+                "102.6:0",
+                "102.6:1",
+                "p378"
+              ]
+            },
+            {
+              "id": "gj-gw-pk29",
+              "unitId": "gj-gw-u01",
+              "isCorrect": true,
+              "text": "交管部门向过往驾驶人公布施工路段应遵守的限行规定，可以用通告",
+              "right": "交管部门向过往驾驶人公布施工路段应遵守的限行规定，可以用通告",
+              "note": "施工路段限定了适用范围，限行规定需要过往驾驶人遵守。公告的典型场景则是向国内外宣布重要事项或法定事项。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r106:c0",
+                  "sourceKey": "102.6:0",
+                  "quote": "通告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r106:c1",
+                  "sourceKey": "102.6:1",
+                  "quote": "在一定范围内公布应当遵守或周知的事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c0",
+                  "sourceKey": "102.5:0",
+                  "quote": "公告"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r105:c1",
+                  "sourceKey": "102.5:1",
+                  "quote": "向国内外宣布重要事项或法定事项"
+                },
+                {
+                  "blockId": "gj-gw-u01-b03",
+                  "slotKey": "gj-gw-u01-b03:text",
+                  "sourceKey": "p378",
+                  "quote": "公告面向国内外，通告限于一定范围"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp06",
+                "gj-gw-u01-kp07",
+                "gj-gw-u01-kp22"
+              ],
+              "sourceKeys": [
+                "102.6:0",
+                "102.6:1",
+                "102.5:0",
+                "102.5:1",
+                "p378"
+              ]
+            },
+            {
+              "id": "gj-gw-pk30",
+              "unitId": "gj-gw-u01",
+              "isCorrect": false,
+              "text": "某局发文批评值班人员擅离岗位的典型错误，宜用通知",
+              "wrong": "某局发文批评值班人员擅离岗位的典型错误，宜用通知",
+              "wrongPhrase": "通知",
+              "corrections": [
+                "通报"
+              ],
+              "right": "某局发文批评值班人员擅离岗位的典型错误，宜用通报",
+              "note": "批评错误、表彰先进、传达重要精神或告知重要情况用通报。若改为部署值班工作、要求下级执行，就用通知。通知还能批转、转发公文，有“公文之王”“轻骑兵”之称。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r109:c0",
+                  "sourceKey": "102.9:0",
+                  "quote": "通报"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r109:c1",
+                  "sourceKey": "102.9:1",
+                  "quote": "表彰先进、批评错误、传达重要精神和告知重要情况"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r108:c0",
+                  "sourceKey": "102.8:0",
+                  "quote": "通知"
+                },
+                {
+                  "blockId": "gj-gw-u01-b100",
+                  "slotKey": "gj-gw-u01-b100-r108:c1",
+                  "sourceKey": "102.8:1",
+                  "quote": "发布、传达要求下级机关执行和有关单位周知或执行的事项，批转、转发公文；有“公文之王”“轻骑兵”之称"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u01-kp10",
+                "gj-gw-u01-kp11",
+                "gj-gw-u01-kp12"
+              ],
+              "sourceKeys": [
+                "102.9:0",
+                "102.9:1",
+                "102.8:0",
+                "102.8:1"
               ]
             }
           ]
@@ -383,7 +1379,11 @@
         "gj-q-bs-356",
         "gj-q-bs-358",
         "gj-q-bs-363"
-      ]
+      ],
+      "pdfPages": [
+        74
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-gw-u02",
@@ -393,128 +1393,843 @@
       "sourceNotes": "北宋公基串讲讲义 第九编第八节（版头部分，已按视觉表格还原份号/紧急程度）",
       "blocks": [
         {
-          "id": "gj-gw-u02-h01",
+          "id": "gj-gw-u02-h100",
           "type": "heading",
-          "level": 3,
-          "text": "（一）公文版头六大要素"
+          "sourceKeys": [
+            "p379"
+          ],
+          "pdfPage": 74,
+          "pdfPages": [
+            74
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "八、公文格式"
         },
         {
           "id": "gj-gw-u02-b01",
           "type": "table",
-          "caption": "公文版头六大核心要素",
-          "columns": [
-            "版头要素",
-            "规范要求"
+          "sourceKeys": [
+            "103.0",
+            "103.1",
+            "103.2",
+            "103.3",
+            "103.4",
+            "103.5",
+            "103.6",
+            "103.7",
+            "103.8",
+            "103.9",
+            "103.10",
+            "103.11",
+            "103.12",
+            "103.13",
+            "103.14",
+            "103.15",
+            "103.16",
+            "103.17"
           ],
+          "pdfPage": 74,
+          "pdfPages": [
+            74,
+            75,
+            76
+          ],
+          "blanks": [],
+          "sourceTableId": 103,
+          "hasHeader": false,
+          "colWidths": [
+            7.2166,
+            15.0032,
+            77.7802
+          ],
+          "headers": [],
           "rows": [
             {
               "id": "gj-gw-u02-b01-r01",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.0:0",
+                "103.0:1",
+                "103.0:2"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "份号",
-                "公文印制份数的顺序号。一般用{{6位3号}}阿拉伯数字；{{涉密公文}}应当标注份号。"
+                {
+                  "sourceKey": "103.0:0",
+                  "col": 0,
+                  "text": "版头",
+                  "rowspan": 6,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.0:1",
+                  "col": 1,
+                  "text": "份号",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.0:2",
+                  "col": 2,
+                  "text": "1.如需标注份号，一般用6位3号阿拉伯数字。\n2.涉密公文应当标注份号。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-gw-u02-b01-r02",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.1:0",
+                "103.1:1",
+                "103.1:2"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "密级和保密期限",
-                "涉密公文根据涉密程度分别标注“绝密”“机密”“秘密”和保密期限。"
+                {
+                  "sourceKey": "103.1:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.1:1",
+                  "col": 1,
+                  "text": "密级和保密期限",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.1:2",
+                  "col": 2,
+                  "text": "涉密公文应当根据涉密程度分别标注“绝密”“机密”“秘密”和保密期限。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-gw-u02-b01-r03",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.2:0",
+                "103.2:1",
+                "103.2:2"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "紧急程度",
-                "紧急公文分别标注“{{特急}}”“加急”；电报分别标注“特提”“特急”“加急”“平急”。"
+                {
+                  "sourceKey": "103.2:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.2:1",
+                  "col": 1,
+                  "text": "紧急程度",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.2:2",
+                  "col": 2,
+                  "text": "根据紧急程度，紧急公文应当分别标注“特急”“加急”，电报应当分别标注“特提”“特急”“加急”“平急”。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-gw-u02-b01-r04",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.3:0",
+                "103.3:1",
+                "103.3:2"
+              ],
+              "pdfPage": 74,
+              "pdfPages": [
+                74,
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "发文机关标志",
-                "居中排布，由发文机关全称或规范化简称加“文件”二字组成（也可不加“文件”）。"
+                {
+                  "sourceKey": "103.3:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.3:1",
+                  "col": 1,
+                  "text": "发文机关标志",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.3:2",
+                  "col": 2,
+                  "text": "1.由发文机关全称或者规范化简称加“文件”二字组成，也可以使用发文机关全称或者规范化简称。\n2.联合行文时，发文机关标志可以并用联合发文机关名称，也可以单独用主办机关名称。如需同时标注联署发文机关名称，一般应当将主办机关名称排列在前。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-gw-u02-b01-r05",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.4:0",
+                "103.4:1",
+                "103.4:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "发文字号",
-                "由发文机关代字、年份、发文顺序号组成；年份标全称用六角括号“{{〔〕}}”括入；顺序号不加“第”字、{{不编虚位}}（1不编为01）、后加“号”字。联合行文使用主办机关发文字号。"
+                {
+                  "sourceKey": "103.4:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.4:1",
+                  "col": 1,
+                  "text": "发文字号",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.4:2",
+                  "col": 2,
+                  "text": "1.由发文机关代字、年份、发文顺序号组成。年份、发文顺序号用阿拉伯数字标注；年份应标全称，用六角括号“〔〕”括入；发文顺序号不加“第”字，不编虚位（即1不编为01），在阿拉伯数字后加“号”字。\n2.联合行文时，使用主办机关的发文字号。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-gw-u02-b01-r06",
+              "unitId": "gj-gw-u02",
+              "sourceKeys": [
+                "103.5:0",
+                "103.5:1",
+                "103.5:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "签发人",
-                "{{上行文}}应当标注签发人姓名；上行文发文字号居左空一字、签发人居右空一字，二者处同一行。"
+                {
+                  "sourceKey": "103.5:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.5:1",
+                  "col": 1,
+                  "text": "签发人",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.5:2",
+                  "col": 2,
+                  "text": "上行文应当标注签发人姓名。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
+            },
             {
-              "id": "gj-gw-u02-b01-k01",
-              "answer": "6位3号",
-              "alts": [
-                "6位"
+              "id": "gj-gw-u02-b01-r100",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.6:0",
+                "103.6:1",
+                "103.6:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.6:0",
+                  "col": 0,
+                  "text": "主体",
+                  "rowspan": 9,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.6:1",
+                  "col": 1,
+                  "text": "标题",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.6:2",
+                  "col": 2,
+                  "text": "1.由发文机关名称、事由和文种组成。\n2.标题可分一行或多行居中排布，回行时做到词意完整，排列对称，标题排列应当使用梯形或菱形。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u02-b01-k02",
-              "answer": "涉密公文",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u02-b01-k03",
-              "answer": "特急",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u02-b01-k04",
-              "answer": "〔〕",
-              "alts": [
-                "六角括号"
+              "id": "gj-gw-u02-b01-r101",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.7:0",
+                "103.7:1",
+                "103.7:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.7:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.7:1",
+                  "col": 1,
+                  "text": "主送机关",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.7:2",
+                  "col": 2,
+                  "text": "1.公文的主要受理机关，应当使用机关全称、规范化简称或者同类型机关统称。\n2.如主送机关名称过多导致公文首页不能显示正文时，应当将主送机关名称移至版记，公文首页必须显示正文。\n3.排列：一般按照“先高后低、先外后内、党政军群”。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-gw-u02-b01-k05",
-              "answer": "不编虚位",
-              "alts": []
+              "id": "gj-gw-u02-b01-r102",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.8:0",
+                "103.8:1",
+                "103.8:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.8:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.8:1",
+                  "col": 1,
+                  "text": "正文",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.8:2",
+                  "col": 2,
+                  "text": "1.公文的主体，用来表述公文的内容。文中结构层次序数依次可以用“一”“（一）”“1.”“（1）”标注。\n2.正文中引用其他公文，应先引用标题，后引用发文字号。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             },
             {
-              "id": "gj-gw-u02-b01-k06",
-              "answer": "上行文",
-              "alts": []
+              "id": "gj-gw-u02-b01-r103",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.9:0",
+                "103.9:1",
+                "103.9:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.9:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.9:1",
+                  "col": 1,
+                  "text": "附件说明",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.9:2",
+                  "col": 2,
+                  "text": "1.公文附件的顺序号和名称。如有附件，在正文下空一行左空二字编排“附件”二字，后标全角冒号和附件名称。\n2.如有多个附件，使用阿拉伯数字标注附件顺序号（如“附件：1.XXXXX”）；附件名称后不加标点符号。附件名称较长需回行时，应当与上一行附件名称的首字对齐。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r104",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.10:0",
+                "103.10:1",
+                "103.10:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.10:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.10:1",
+                  "col": 1,
+                  "text": "发文机关署名",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.10:2",
+                  "col": 2,
+                  "text": "署发文机关全称或者规范化简称。\n在成文日期之上、以成文日期为准居中编排。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r105",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.11:0",
+                "103.11:1",
+                "103.11:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.11:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.11:1",
+                  "col": 1,
+                  "text": "成文日期",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.11:2",
+                  "col": 2,
+                  "text": "1.署会议通过或者发文机关负责人签发的日期。联合行文时，署最后签发机关负责人签发的日期。\n2.成文日期一般右空四字编排，用阿拉伯数字将年、月、日标全，年份应标全称，月、日不编虚位（即1不编为01） 。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r106",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.12:0",
+                "103.12:1",
+                "103.12:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.12:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.12:1",
+                  "col": 1,
+                  "text": "印章",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.12:2",
+                  "col": 2,
+                  "text": "1.印章用红色，不得出现空白印章。印章端正、居中下压发文机关署名和成文日期，使发文机关署名和成文日期居印章中心偏下位置，印章顶端应当上距正文（或附件说明）一行之内。\n2.公文中有发文机关署名的，应当加盖发文机关印章，并与署名机关相符。有特定发文机关标志的普发性公文和电报可以不加盖印章。\n3.特殊情况说明：当公文排版后所剩空白处不能容下印章、成文日期时，可以采取调整行距、字距的措施解决。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r107",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.13:0",
+                "103.13:1",
+                "103.13:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.13:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.13:1",
+                  "col": 1,
+                  "text": "附注",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.13:2",
+                  "col": 2,
+                  "text": "公文印发传达范围等需要说明的事项。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r108",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.14:0",
+                "103.14:1",
+                "103.14:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.14:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.14:1",
+                  "col": 1,
+                  "text": "附件",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.14:2",
+                  "col": 2,
+                  "text": "1.公文正文的说明、补充或者参考资料。\n2.附件应当另面编排，并在版记之前，与公文正文一起装订。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r109",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.15:0",
+                "103.15:1",
+                "103.15:2"
+              ],
+              "pdfPage": 75,
+              "pdfPages": [
+                75,
+                76
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.15:0",
+                  "col": 0,
+                  "text": "版记",
+                  "rowspan": 2,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.15:1",
+                  "col": 1,
+                  "text": "抄送机关",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.15:2",
+                  "col": 2,
+                  "text": "除主送机关外需要执行或者知晓公文内容的其他机关，应当使用机关全称、规范化简称或者同类型机关统称。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r110",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.16:0",
+                "103.16:1",
+                "103.16:2"
+              ],
+              "pdfPage": 76,
+              "pdfPages": [
+                76
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.16:0",
+                  "col": 0,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": true,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.16:1",
+                  "col": 1,
+                  "text": "印发机关和\n印发日期",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.16:2",
+                  "col": 2,
+                  "text": "公文的送印机关和送印日期。印发日期用阿拉伯数字将年、月、日标全，年份应标全称，月、日不编虚位（即1不编为01），后加“印发”二字。",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-gw-u02-b01-r111",
+              "unitId": "gj-gw-u03",
+              "sourceKeys": [
+                "103.17:0",
+                "103.17:1"
+              ],
+              "pdfPage": 76,
+              "pdfPages": [
+                76
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "103.17:0",
+                  "col": 0,
+                  "text": "页码",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "103.17:1",
+                  "col": 1,
+                  "text": "单页码居右空一字，双页码居左空一字。\n公文版记页前有空白页的，空白页和版记页均不编排页码。\n公文的附件与正文一起装订时，页码应当连续编排。",
+                  "rowspan": 1,
+                  "colspan": 2,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             }
           ]
-        },
-        {
-          "id": "gj-gw-u02-b91",
-          "type": "para",
-          "text": "**联合行文版头规则**：联合行文时，发文机关标志可以并用联合发文机关名称，也可以单独用{{主办机关}}名称；同时标注联署名称时，一般应当将主办方{{排列在前}}，并对外统一使用其{{发文字号}}。",
-          "blanks": [
-            {
-              "id": "gj-gw-u02-b91-k01",
-              "answer": "主办机关",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u02-b91-k02",
-              "answer": "排列在前",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u02-b91-k03",
-              "answer": "发文字号",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-gw-u02-b02",
-          "type": "tip",
-          "tipKind": "易错点",
-          "title": "版头要素三大高频陷阱",
-          "text": "1. 份号是公文印制“份数”的顺序号（非页数顺序号），仅涉密公文必须标注。2. 紧急公文只有“特急”“加急”两级，无“特提”“平急”（那属于电报）。3. 上行文发文字号居左空一字、签发人居右空一字且处同一行；主送机关属于“主体”而非“版头”。"
         }
       ],
       "paikengGroups": [
@@ -524,6 +2239,7 @@
           "items": [
             {
               "id": "gj-gw-pk06",
+              "unitId": "gj-gw-u02",
               "isCorrect": false,
               "text": "份号是公文页数的顺序号",
               "wrong": "份号是公文页数的顺序号",
@@ -532,115 +2248,183 @@
                 "印制份数"
               ],
               "right": "份号是公文印制份数的顺序号",
-              "note": "页数编号叫“页码”而不叫“份号”，命令、决议、公报若不涉密无需标份号。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u02-b01",
-                  "quote": "公文印制份数的顺序号。一般用6位3号阿拉伯数字；涉密公文应当标注份号"
-                }
-              ],
+              "note": "例如，某涉密公文印十份，每份三页。十份公文各有自己的份号，每份中的三页则靠页码区分。",
               "sources": [
-                "北宋"
-              ]
+                "《党政机关公文处理工作条例》第九条第（一）、（十八）项"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "103.0:1",
+                "103.0:2"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外定义。讲义说明份号的标注方式和适用情形，份号与页码各自的编号对象见《党政机关公文处理工作条例》第九条第（一）、（十八）项。"
             },
             {
               "id": "gj-gw-pk07",
+              "unitId": "gj-gw-u02",
               "isCorrect": false,
               "text": "紧急公文应当分别标注“特急”“加急”“平急”",
               "wrong": "紧急公文应当分别标注“特急”“加急”“平急”",
               "wrongPhrase": "“特急”“加急”“平急”",
               "corrections": [
                 "“特急”“加急”",
-                "特急、加急",
-                "“特急”“加急”（无“平急”）"
+                "特急、加急"
               ],
-              "right": "紧急公文仅分“特急”“加急”；电报才分“特提”“特急”“加急”“平急”",
-              "note": "记住口诀：公文两急（特加），电报四急（提特加平）。",
+              "right": "紧急公文应当分别标注“特急”“加急”",
+              "note": "一般紧急公文只有特急和加急两级。平急属于电报的紧急程度，不能列作一般紧急公文的第三级。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-gw-u02-b01",
-                  "quote": "紧急公文分别标注“特急”“加急”；电报分别标注“特提”“特急”“加急”“平急”"
+                  "slotKey": "gj-gw-u02-b01-r03:c1",
+                  "sourceKey": "103.2:1",
+                  "quote": "紧急程度"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r03:c2",
+                  "sourceKey": "103.2:2",
+                  "quote": "根据紧急程度，紧急公文应当分别标注“特急”“加急”，电报应当分别标注“特提”“特急”“加急”“平急”。"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u02-kp04"
+              ],
+              "sourceKeys": [
+                "103.2:1",
+                "103.2:2"
               ]
             },
             {
               "id": "gj-gw-pk18",
+              "unitId": "gj-gw-u02",
               "isCorrect": true,
               "text": "发文机关标志由发文机关全称或规范化简称加“文件”二字组成，也可不加“文件”",
               "right": "发文机关标志由发文机关全称或规范化简称加“文件”二字组成，也可不加“文件”",
-              "note": "该表述正确。易误以为红头文件必须带“文件”二字；按《条例》规定，发文机关标志可以使用全称或者规范化简称，也可以不加“文件”二字。",
+              "note": "可直接用机关全称或规范化简称作标志，也可在名称后加“文件”二字。即使不加“文件”，机关简称仍须规范，不能随意缩写。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-gw-u02-b01",
-                  "quote": "由发文机关全称或规范化简称加“文件”二字组成（也可不加“文件”）"
+                  "slotKey": "gj-gw-u02-b01-r04:c1",
+                  "sourceKey": "103.3:1",
+                  "quote": "发文机关标志"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r04:c2",
+                  "sourceKey": "103.3:2",
+                  "quote": "由发文机关全称或者规范化简称加“文件”二字组成，也可以使用发文机关全称或者规范化简称。"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u02-kp06"
+              ],
+              "sourceKeys": [
+                "103.3:1",
+                "103.3:2"
               ]
             },
             {
               "id": "gj-gw-pk08",
+              "unitId": "gj-gw-u02",
               "isCorrect": false,
               "text": "上行文的发文字号居中编排，签发人居左空一字编排",
               "wrong": "上行文的发文字号居中编排，签发人居左空一字编排",
               "wrongPhrase": "居中编排，签发人居左空一字编排",
               "corrections": [
                 "居左空一字编排，签发人居右空一字编排",
-                "居左空一字",
-                "居右空一字",
-                "居左",
-                "居右"
+                "居左空一字，签发人居右空一字"
               ],
-              "right": "上行文发文字号居左空一字编排，签发人居右空一字编排，二者处同一行",
-              "note": "非上行文（下行文、平行文）不标签发人，发文字号居中排布。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u02-b01",
-                  "quote": "上行文发文字号居左空一字、签发人居右空一字，二者处同一行"
-                }
-              ],
+              "right": "上行文的发文字号居左空一字编排，签发人居右空一字编排",
+              "note": "上行文的发文字号靠左，签发人靠右，各空一字。多名签发人需要换行时，发文字号与最后一个签发人姓名同在一行。",
               "sources": [
-                "北宋"
-              ]
+                "《党政机关公文格式》（GB/T 9704—2012）7.2.5、7.2.6"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "103.4:1",
+                "103.5:2"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外排版规则。讲义规定上行文应标注签发人姓名，左右位置及同一行要求依据《党政机关公文格式》（GB/T 9704—2012）7.2.5、7.2.6。"
             },
             {
               "id": "gj-gw-pk19",
+              "unitId": "gj-gw-u02",
               "isCorrect": true,
               "text": "发文字号顺序号不加“第”字、不编虚位，联合行文使用主办机关发文字号",
               "right": "发文字号顺序号不加“第”字、不编虚位，联合行文使用主办机关发文字号",
-              "note": "该表述正确。易把顺序号写成“第1号”或“01号”，或误以为联合行文需并用多个发文字号；规范写法如“〔2025〕1号”，联合行文只用主办机关发文字号。",
+              "note": "发文字号由机关代字、年份和发文顺序号组成。年份和顺序号均用阿拉伯数字，年份写全并用六角括号。第一件的顺序号写“1号”，如“国发〔2025〕1号”。联合行文只用主办机关的发文字号。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-gw-u02-b01",
-                  "quote": "顺序号不加“第”字、不编虚位（1不编为01）、后加“号”字。联合行文使用主办机关发文字号"
+                  "slotKey": "gj-gw-u02-b01-r05:c1",
+                  "sourceKey": "103.4:1",
+                  "quote": "发文字号"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r05:c2",
+                  "sourceKey": "103.4:2",
+                  "quote": "1.由发文机关代字、年份、发文顺序号组成。年份、发文顺序号用阿拉伯数字标注；年份应标全称，用六角括号“〔〕”括入；发文顺序号不加“第”字，不编虚位（即1不编为01），在阿拉伯数字后加“号”字。\n2.联合行文时，使用主办机关的发文字号。"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u02-kp08",
+                "gj-gw-u02-kp09",
+                "gj-gw-u02-kp10"
+              ],
+              "sourceKeys": [
+                "103.4:1",
+                "103.4:2"
               ]
             },
             {
               "id": "gj-gw-pk20",
+              "unitId": "gj-gw-u02",
               "isCorrect": true,
               "text": "电报的紧急程度分为“特提”“特急”“加急”“平急”四个等级",
               "right": "电报的紧急程度分为“特提”“特急”“加急”“平急”四个等级",
-              "note": "该表述正确。易把电报与一般紧急公文混淆：紧急公文只有“特急”“加急”两级，而电报确有“特提、特急、加急、平急”四级。",
+              "note": "先辨载体。电报有四级，特提排在特急之前，平急排在加急之后。一般紧急公文只使用中间两级。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-gw-u02-b01",
-                  "quote": "电报分别标注“特提”“特急”“加急”“平急”"
+                  "slotKey": "gj-gw-u02-b01-r03:c1",
+                  "sourceKey": "103.2:1",
+                  "quote": "紧急程度"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r03:c2",
+                  "sourceKey": "103.2:2",
+                  "quote": "根据紧急程度，紧急公文应当分别标注“特急”“加急”，电报应当分别标注“特提”“特急”“加急”“平急”。"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-gw-u02-kp05"
+              ],
+              "sourceKeys": [
+                "103.2:1",
+                "103.2:2"
               ]
             },
             {
               "id": "gj-gw-pk09",
+              "unitId": "gj-gw-u02",
               "isCorrect": false,
               "text": "主送机关属于公文版头的重要组成部分",
               "wrong": "主送机关属于公文版头的重要组成部分",
@@ -648,16 +2432,214 @@
               "corrections": [
                 "主体"
               ],
-              "right": "公文版头止于分隔线（签发人/发文字号），主送机关属于公文“主体”部分",
-              "note": "版头六要素：份号、密级和保密期限、紧急程度、发文机关标志、发文字号、签发人。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u02-b02",
-                  "quote": "主送机关属于“主体”而非“版头”"
-                }
-              ],
+              "right": "主送机关属于公文主体的重要组成部分",
+              "note": "版头依次列份号、密级和保密期限、紧急程度、发文机关标志、发文字号和签发人，上行文应标注签发人姓名。主体从标题开始，主送机关列在标题之后。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r01:c0",
+                  "sourceKey": "103.0:0",
+                  "quote": "版头"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r01:c1",
+                  "sourceKey": "103.0:1",
+                  "quote": "份号"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r02:c1",
+                  "sourceKey": "103.1:1",
+                  "quote": "密级和保密期限"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r03:c1",
+                  "sourceKey": "103.2:1",
+                  "quote": "紧急程度"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r04:c1",
+                  "sourceKey": "103.3:1",
+                  "quote": "发文机关标志"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r05:c1",
+                  "sourceKey": "103.4:1",
+                  "quote": "发文字号"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r06:c1",
+                  "sourceKey": "103.5:1",
+                  "quote": "签发人"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r06:c2",
+                  "sourceKey": "103.5:2",
+                  "quote": "上行文应当标注签发人姓名。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r100:c0",
+                  "sourceKey": "103.6:0",
+                  "quote": "主体"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r100:c1",
+                  "sourceKey": "103.6:1",
+                  "quote": "标题"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r101:c1",
+                  "sourceKey": "103.7:1",
+                  "quote": "主送机关"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u02-kp01",
+                "gj-gw-u02-kp11",
+                "gj-gw-u02-kp12"
+              ],
+              "sourceKeys": [
+                "103.0:0",
+                "103.0:1",
+                "103.1:1",
+                "103.2:1",
+                "103.3:1",
+                "103.4:1",
+                "103.5:1",
+                "103.5:2",
+                "103.6:0",
+                "103.6:1",
+                "103.7:1"
+              ]
+            },
+            {
+              "id": "gj-gw-pk31",
+              "unitId": "gj-gw-u02",
+              "isCorrect": true,
+              "text": "涉密公文应当标注份号，一般用6位3号阿拉伯数字",
+              "right": "涉密公文应当标注份号，一般用6位3号阿拉伯数字",
+              "note": "“6位”指数字的位数，“3号”指字号。一般公文按需标注，涉密公文则必须标注份号，不能因已标密级而省去。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r01:c1",
+                  "sourceKey": "103.0:1",
+                  "quote": "份号"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r01:c2",
+                  "sourceKey": "103.0:2",
+                  "quote": "1.如需标注份号，一般用6位3号阿拉伯数字。\n2.涉密公文应当标注份号。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u02-kp02"
+              ],
+              "sourceKeys": [
+                "103.0:1",
+                "103.0:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk32",
+              "unitId": "gj-gw-u02",
+              "isCorrect": false,
+              "text": "涉密公文标明“机密”后，可以省略保密期限",
+              "wrong": "涉密公文标明“机密”后，可以省略保密期限",
+              "wrongPhrase": "可以省略",
+              "corrections": [
+                "仍须标注",
+                "还应标明",
+                "还须注明"
+              ],
+              "right": "涉密公文标明“机密”后，仍须标注保密期限",
+              "note": "绝密、机密、秘密表示涉密程度，保密期限说明应保密多久。两项都要标明，密级不能代替期限。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r02:c1",
+                  "sourceKey": "103.1:1",
+                  "quote": "密级和保密期限"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r02:c2",
+                  "sourceKey": "103.1:2",
+                  "quote": "涉密公文应当根据涉密程度分别标注“绝密”“机密”“秘密”和保密期限。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u02-kp03"
+              ],
+              "sourceKeys": [
+                "103.1:1",
+                "103.1:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk33",
+              "unitId": "gj-gw-u02",
+              "isCorrect": true,
+              "text": "联合行文同时标注联署机关名称时，一般应将主办机关名称排在前面",
+              "right": "联合行文同时标注联署机关名称时，一般应将主办机关名称排在前面",
+              "note": "发文机关标志可以只写主办机关名称，也可以并列各机关名称。并列时主办机关名称一般排在前面，发文字号仍只用主办机关的。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r04:c1",
+                  "sourceKey": "103.3:1",
+                  "quote": "发文机关标志"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r04:c2",
+                  "sourceKey": "103.3:2",
+                  "quote": "联合行文时，发文机关标志可以并用联合发文机关名称，也可以单独用主办机关名称。如需同时标注联署发文机关名称，一般应当将主办机关名称排列在前。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r05:c1",
+                  "sourceKey": "103.4:1",
+                  "quote": "发文字号"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r05:c2",
+                  "sourceKey": "103.4:2",
+                  "quote": "联合行文时，使用主办机关的发文字号。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u02-kp07",
+                "gj-gw-u02-kp10"
+              ],
+              "sourceKeys": [
+                "103.3:1",
+                "103.3:2",
+                "103.4:1",
+                "103.4:2"
               ]
             }
           ]
@@ -672,7 +2654,12 @@
         "gj-q-bs-348",
         "gj-q-bs-357",
         "gj-q-bs-364"
-      ]
+      ],
+      "pdfPages": [
+        74,
+        75
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-gw-u03",
@@ -680,194 +2667,7 @@
       "title": "三、公文格式：主体、版记与页码",
       "bookRef": "P75-76",
       "sourceNotes": "北宋公基串讲讲义 第九编第八节（主体、版记、页码部分）",
-      "blocks": [
-        {
-          "id": "gj-gw-u03-h01",
-          "type": "heading",
-          "level": 3,
-          "text": "（一）公文主体要素"
-        },
-        {
-          "id": "gj-gw-u03-b01",
-          "type": "table",
-          "caption": "公文主体要素规范",
-          "columns": [
-            "主体要素",
-            "编排与格式要点"
-          ],
-          "rows": [
-            {
-              "id": "gj-gw-u03-b01-r01",
-              "cells": [
-                "标题",
-                "由发文机关名称、事由和文种组成；居中排布，回行词意完整、排列对称，宜呈{{梯形或菱形}}。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-r02",
-              "cells": [
-                "主送机关",
-                "使用全称、规范化简称或同类型机关统称；过多致首页不能显示正文时移至版记，{{首页必须显示正文}}；排列遵循“先高后低、先外后内、党政军群”。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-r03",
-              "cells": [
-                "正文",
-                "一般用{{3号仿宋}}字体；结构层次序数依次为“一、”“（一）”“1.”“（1）”；引用其他公文应{{先引标题，后引发文字号}}。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-r04",
-              "cells": [
-                "附件说明与附件",
-                "附件说明在正文下空一行左空二字编排“附件：”，多个用阿拉伯数字，名称后不加标点符号；附件另面编排、在版记之前与正文一起装订。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-r05",
-              "cells": [
-                "发文机关署名与成文日期",
-                "署全称或规范化简称，联合行文先排主办机关署名；成文日期署会议通过或{{负责人签发}}的日期（联合行文署最后签发日），一般右空四字、用阿拉伯数字、月日不编虚位。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-r06",
-              "cells": [
-                "印章与附注",
-                "印章用红色，不得空白印章；有特定发文机关标志的普发性公文和电报可不盖印章；附注说明印发传达范围等。"
-              ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-gw-u03-b01-k01",
-              "answer": "梯形或菱形",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b01-k02",
-              "answer": "首页必须显示正文",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b01-k03",
-              "answer": "3号仿宋",
-              "alts": [
-                "3号仿宋体",
-                "3号"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b01-k04",
-              "answer": "先引标题，后引发文字号",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b01-k05",
-              "answer": "负责人签发",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-gw-u03-b91",
-          "type": "para",
-          "text": "**附件说明**：多附件示例为“附件：1.XXXXX”；名称较长需回行时，应当与上一行附件名称的{{首字对齐}}。\n**发文机关署名**：在成文日期之上、以其为准{{居中编排}}。\n**印章**：端正居中下压发文机关署名和日期，使二者居印章{{中心偏下}}位置，顶端上距正文（或附件说明）{{一行之内}}；有发文机关署名的应当加盖相符印章；排版后空白处容不下印章和落款日期时，可采取调整{{行距、字距}}的措施解决。",
-          "blanks": [
-            {
-              "id": "gj-gw-u03-b91-k01",
-              "answer": "首字对齐",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b91-k02",
-              "answer": "居中编排",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b91-k03",
-              "answer": "中心偏下",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b91-k04",
-              "answer": "一行之内",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b91-k05",
-              "answer": "行距、字距",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-gw-u03-h02",
-          "type": "heading",
-          "level": 3,
-          "text": "（二）公文版记与页码"
-        },
-        {
-          "id": "gj-gw-u03-b02",
-          "type": "table",
-          "caption": "公文版记与页码规范",
-          "columns": [
-            "要素",
-            "规范要求"
-          ],
-          "rows": [
-            {
-              "id": "gj-gw-u03-b02-r01",
-              "cells": [
-                "抄送机关",
-                "除主送机关外需要执行或者知晓公文内容的其他机关，使用全称、规范化简称或统称。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b02-r02",
-              "cells": [
-                "印发机关和印发日期",
-                "公文的送印机关和送印日期；用阿拉伯数字标全年月日、月日不编虚位，后加“印发”二字。"
-              ]
-            },
-            {
-              "id": "gj-gw-u03-b02-r03",
-              "cells": [
-                "页码",
-                "一般用{{4号半角宋体}}阿拉伯数字编排在公文版心{{下边缘之下}}；单页码居右空一字，双页码居左空一字；版记页前有空白页的，空白页和版记页均不编排页码；附件与正文同装订时连续编排。"
-              ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-gw-u03-b02-k01",
-              "answer": "4号半角宋体",
-              "alts": []
-            },
-            {
-              "id": "gj-gw-u03-b02-k02",
-              "answer": "下边缘之下",
-              "alts": [
-                "下边缘"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "gj-gw-u03-h03",
-          "type": "heading",
-          "level": 3,
-          "text": "（三）拓展：公文处理、生效与归档规则"
-        },
-        {
-          "id": "gj-gw-u03-b03",
-          "type": "tip",
-          "tipKind": "易错点",
-          "title": "公文处理、生效日期、联合行文与归档规则",
-          "text": "1. 公文处理工作指公文拟制、办理、管理等工作；定稿是已履行法定生效程序的最后完成稿。2. 生效日期以成文日期（负责人签发/会议通过日期）为准，而非起草日、印发日或网站发布日。3. 联合行文须为同级机关，涉及他部门职权须主动协商一致，归档时原件由主办机关保存、协办机关保存复制件。"
-        }
-      ],
+      "blocks": [],
       "paikengGroups": [
         {
           "id": "gj-gw-u03-g01",
@@ -875,106 +2675,176 @@
           "items": [
             {
               "id": "gj-gw-pk10",
+              "unitId": "gj-gw-u03",
               "isCorrect": false,
               "text": "公文的成文日期以公文起草完成或印刷完成的日期为准",
               "wrong": "公文的成文日期以公文起草完成或印刷完成的日期为准",
               "wrongPhrase": "公文起草完成或印刷完成的日期",
               "corrections": [
                 "会议通过或者发文机关负责人签发的日期",
-                "负责人签发或会议通过的日期",
-                "会议通过或负责人签发日期",
-                "签发日期",
-                "会议通过",
-                "负责人签发"
+                "会议通过或发文机关负责人签发之日"
               ],
-              "right": "成文日期署会议通过或发文机关主要负责人签发的日期，联合行文署最后签发日",
-              "note": "分管副职签发若还需主要负责人（如局长）审签，应以局长最终签发日为准。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b03",
-                  "quote": "生效日期以成文日期（负责人签发/会议通过日期）为准"
-                }
-              ],
+              "right": "公文的成文日期以会议通过或者发文机关负责人签发的日期为准",
+              "note": "会议通过日或负责人签发日为成文日期。联合行文若在2026年3月6日最后签发、8日送印，成文日期一般右空四字写“2026年3月6日”，月、日不补零。版记写“2026年3月8日印发”。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r105:c1",
+                  "sourceKey": "103.11:1",
+                  "quote": "成文日期"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r105:c2",
+                  "sourceKey": "103.11:2",
+                  "quote": "1.署会议通过或者发文机关负责人签发的日期。联合行文时，署最后签发机关负责人签发的日期。\n2.成文日期一般右空四字编排，用阿拉伯数字将年、月、日标全，年份应标全称，月、日不编虚位（即1不编为01） 。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r110:c1",
+                  "sourceKey": "103.16:1",
+                  "quote": "印发机关和\n印发日期"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r110:c2",
+                  "sourceKey": "103.16:2",
+                  "quote": "公文的送印机关和送印日期。印发日期用阿拉伯数字将年、月、日标全，年份应标全称，月、日不编虚位（即1不编为01），后加“印发”二字。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp10",
+                "gj-gw-u03-kp11",
+                "gj-gw-u03-kp19",
+                "gj-gw-u03-kp20"
+              ],
+              "sourceKeys": [
+                "103.11:1",
+                "103.11:2",
+                "103.16:1",
+                "103.16:2"
               ]
             },
             {
               "id": "gj-gw-pk11",
+              "unitId": "gj-gw-u03",
               "isCorrect": false,
               "text": "联合办理的公文原件由协办机关归档",
               "wrong": "联合办理的公文原件由协办机关归档",
               "wrongPhrase": "协办机关",
               "corrections": [
-                "主办机关"
+                "主办机关",
+                "牵头主办的机关"
               ],
               "right": "联合办理的公文原件由主办机关归档",
-              "note": "“主办机关”与“主送机关”一字之差极易混淆，主办是发文方、主送是收文方。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b01",
-                  "quote": "联合行文先排主办机关署名"
-                }
-              ],
+              "note": "两个以上机关联合办理时，主办机关归档原件，其他相关机关保存复制件。主办机关承担牵头办理职责，主送机关则是公文的主要受理机关。",
               "sources": [
-                "北宋"
-              ]
+                "《党政机关公文处理工作条例》第二十七条"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "103.11:2"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外归档规则。依据《党政机关公文处理工作条例》第二十七条区分原件与复制件的保管机关。讲义的联合行文条目只说明成文日期如何确定。"
             },
             {
               "id": "gj-gw-pk21",
+              "unitId": "gj-gw-u03",
               "isCorrect": true,
               "text": "有特定发文机关标志的普发性公文和电报可以不加盖印章",
               "right": "有特定发文机关标志的普发性公文和电报可以不加盖印章",
-              "note": "该表述正确。易误以为所有公文都必须加盖红色印章；按《条例》规定，有特定发文机关标志的普发性公文和电报可不盖印章。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b01",
-                  "quote": "有特定发文机关标志的普发性公文和电报可不盖印章"
-                }
-              ],
+              "note": "有发文机关署名的公文原则上应盖与署名机关相符的印章。适用本项例外时，注意普发性公文须有特定发文机关标志，“可以不盖”仍允许加盖。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r106:c1",
+                  "sourceKey": "103.12:1",
+                  "quote": "印章"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r106:c2",
+                  "sourceKey": "103.12:2",
+                  "quote": "公文中有发文机关署名的，应当加盖发文机关印章，并与署名机关相符。有特定发文机关标志的普发性公文和电报可以不加盖印章。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp12"
+              ],
+              "sourceKeys": [
+                "103.12:1",
+                "103.12:2"
               ]
             },
             {
               "id": "gj-gw-pk12",
+              "unitId": "gj-gw-u03",
               "isCorrect": false,
               "text": "公文正文一般使用4号仿宋字体",
               "wrong": "公文正文一般使用4号仿宋字体",
               "wrongPhrase": "4号",
               "corrections": [
-                "3号"
+                "3号",
+                "三号"
               ],
               "right": "公文正文一般使用3号仿宋字体",
-              "note": "单页码居右空一字，双页码居左空一字，记忆为“单右双左”。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b02",
-                  "quote": "一般用4号半角宋体阿拉伯数字编排在公文版心下边缘之下"
-                }
-              ],
+              "note": "仿宋是字体，3号是字号。一般正文用3号仿宋体，题中只须将4号改为3号。",
               "sources": [
-                "北宋"
-              ]
+                "《党政机关公文格式》（GB/T 9704—2012）7.3.3"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "103.8:1",
+                "103.8:2"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外字号要求。正文的常用字体、字号依据《党政机关公文格式》（GB/T 9704—2012）7.3.3，讲义本行只说明正文的作用、层次和引用顺序。"
             },
             {
               "id": "gj-gw-pk22",
+              "unitId": "gj-gw-u03",
               "isCorrect": true,
               "text": "主送机关过多导致公文首页不能显示正文时，应将主送机关移至版记",
               "right": "主送机关过多导致公文首页不能显示正文时，应将主送机关移至版记",
-              "note": "该表述正确。易误以为只能缩小字号或省略主送机关；国标明确要求公文首页必须显示正文，主送机关过多时应移至版记。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b01",
-                  "quote": "过多致首页不能显示正文时移至版记，首页必须显示正文"
-                }
-              ],
+              "note": "公文首页必须显示正文。主送机关是主要受理机关，可用全称、规范化简称或同类型机关统称，一般按“先高后低、先外后内、党政军群”排列。移至版记后，受理职责不变。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r101:c1",
+                  "sourceKey": "103.7:1",
+                  "quote": "主送机关"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r101:c2",
+                  "sourceKey": "103.7:2",
+                  "quote": "1.公文的主要受理机关，应当使用机关全称、规范化简称或者同类型机关统称。\n2.如主送机关名称过多导致公文首页不能显示正文时，应当将主送机关名称移至版记，公文首页必须显示正文。\n3.排列：一般按照“先高后低、先外后内、党政军群”。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp03",
+                "gj-gw-u03-kp04"
+              ],
+              "sourceKeys": [
+                "103.7:1",
+                "103.7:2"
               ]
             },
             {
               "id": "gj-gw-pk13",
+              "unitId": "gj-gw-u03",
               "isCorrect": false,
               "text": "正本是已经履行法定生效程序的最后完成稿",
               "wrong": "正本是已经履行法定生效程序的最后完成稿",
@@ -983,36 +2853,62 @@
                 "定稿",
                 "公文定稿"
               ],
-              "right": "定稿才是已经履行法定生效程序的最后完成稿，是制发正本的标准依据",
-              "note": "草稿不具正式效用，定稿具备正式公文效用，正本是根据定稿印制的正式文本。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b03",
-                  "quote": "定稿是已履行法定生效程序的最后完成稿"
-                }
-              ],
+              "right": "定稿是已经履行法定生效程序的最后完成稿",
+              "note": "定稿是最终审批通过、用作印制依据的文稿。根据定稿印制并正式发出的文本称为正本，两者即使内容相同，形成环节也不同。",
               "sources": [
-                "北宋"
-              ]
+                "深圳市档案馆《为何文件归档需要保存定稿？》"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "103.11:2",
+                "103.16:2"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外稿本辨析。深圳市档案馆《为何文件归档需要保存定稿？》第一节说明了最终审批稿与据以印制的正本之间的关系，讲义只列成文和印发要素。"
             },
             {
               "id": "gj-gw-pk23",
+              "unitId": "gj-gw-u03",
               "isCorrect": true,
               "text": "公文版记页前有空白页的，空白页和版记页均不编排页码",
               "right": "公文版记页前有空白页的，空白页和版记页均不编排页码",
-              "note": "该表述正确。易误以为版记页必须编排末页页码；按GB/T 9704—2012规定，版记页前出现空白页时，该空白页与版记页均不编排页码。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b02",
-                  "quote": "版记页前有空白页的，空白页和版记页均不编排页码"
-                }
-              ],
+              "note": "先看空白页的位置。空白页在版记页前时，两页均不编页码。正常编页码时，单页码居右空一字，双页码居左空一字。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r111:c0",
+                  "sourceKey": "103.17:0",
+                  "quote": "页码"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r111:c1",
+                  "sourceKey": "103.17:1",
+                  "quote": "公文版记页前有空白页的，空白页和版记页均不编排页码。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r111:c1",
+                  "sourceKey": "103.17:1",
+                  "quote": "单页码居右空一字，双页码居左空一字。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp21",
+                "gj-gw-u03-kp22"
+              ],
+              "sourceKeys": [
+                "103.17:0",
+                "103.17:1"
               ]
             },
             {
               "id": "gj-gw-pk14",
+              "unitId": "gj-gw-u03",
               "isCorrect": false,
               "text": "公文正文引用其他公文时，应先引发文字号、后引标题",
               "wrong": "公文正文引用其他公文时，应先引发文字号、后引标题",
@@ -1020,20 +2916,292 @@
               "corrections": [
                 "先引标题、后引发文字号",
                 "先引标题，后引发文字号",
-                "先标题后发文字号",
-                "先引标题",
-                "后引发文字号"
+                "先引用标题，再引用发文字号"
               ],
-              "right": "公文正文引用其他公文应先引标题，后引发文字号（用圆括号括入）",
-              "note": "附件说明中的附件名称后也不加标点符号，常考细节。",
-              "spans": [
-                {
-                  "blockId": "gj-gw-u03-b01",
-                  "quote": "引用其他公文应先引标题，后引发文字号"
-                }
-              ],
+              "right": "公文正文引用其他公文时，应先引标题、后引发文字号",
+              "note": "引用时先写公文标题，再写发文字号。正文的结构层次可按“一”“（一）”“1.”“（1）”的顺序标注，前两层用中文数字，后两层用阿拉伯数字。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r102:c1",
+                  "sourceKey": "103.8:1",
+                  "quote": "正文"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r102:c2",
+                  "sourceKey": "103.8:2",
+                  "quote": "1.公文的主体，用来表述公文的内容。文中结构层次序数依次可以用“一”“（一）”“1.”“（1）”标注。\n2.正文中引用其他公文，应先引用标题，后引用发文字号。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp05",
+                "gj-gw-u03-kp06"
+              ],
+              "sourceKeys": [
+                "103.8:1",
+                "103.8:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk34",
+              "unitId": "gj-gw-u03",
+              "isCorrect": true,
+              "text": "公文标题分多行居中排列时，应保持词意完整，可以排成菱形",
+              "right": "公文标题分多行居中排列时，应保持词意完整，可以排成菱形",
+              "note": "标题由发文机关名称、事由和文种组成。一行排不下时，断行要照顾词意，排列要对称，可用梯形或菱形。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r100:c1",
+                  "sourceKey": "103.6:1",
+                  "quote": "标题"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r100:c2",
+                  "sourceKey": "103.6:2",
+                  "quote": "1.由发文机关名称、事由和文种组成。\n2.标题可分一行或多行居中排布，回行时做到词意完整，排列对称，标题排列应当使用梯形或菱形。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp01",
+                "gj-gw-u03-kp02"
+              ],
+              "sourceKeys": [
+                "103.6:1",
+                "103.6:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk35",
+              "unitId": "gj-gw-u03",
+              "isCorrect": false,
+              "text": "附件说明中，附件名称较长需回行时，应与附件顺序号对齐",
+              "wrong": "附件说明中，附件名称较长需回行时，应与附件顺序号对齐",
+              "wrongPhrase": "附件顺序号",
+              "corrections": [
+                "上一行附件名称的首字",
+                "上一行附件名称首字",
+                "附件名称的首字"
+              ],
+              "right": "附件说明中，附件名称较长需回行时，应与上一行附件名称的首字对齐",
+              "note": "正文下空一行、左空二字写“附件”，后用全角冒号。多件用阿拉伯数字编号，名称末不加标点，续行对齐名称首字。要交代印发传达范围则用附注。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r103:c1",
+                  "sourceKey": "103.9:1",
+                  "quote": "附件说明"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r103:c2",
+                  "sourceKey": "103.9:2",
+                  "quote": "1.公文附件的顺序号和名称。如有附件，在正文下空一行左空二字编排“附件”二字，后标全角冒号和附件名称。\n2.如有多个附件，使用阿拉伯数字标注附件顺序号（如“附件：1.XXXXX”）；附件名称后不加标点符号。附件名称较长需回行时，应当与上一行附件名称的首字对齐。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r107:c1",
+                  "sourceKey": "103.13:1",
+                  "quote": "附注"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r107:c2",
+                  "sourceKey": "103.13:2",
+                  "quote": "公文印发传达范围等需要说明的事项。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp07",
+                "gj-gw-u03-kp08",
+                "gj-gw-u03-kp15"
+              ],
+              "sourceKeys": [
+                "103.9:1",
+                "103.9:2",
+                "103.13:1",
+                "103.13:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk36",
+              "unitId": "gj-gw-u03",
+              "isCorrect": false,
+              "text": "单一机关行文加盖印章时，印章只需下压成文日期",
+              "wrong": "单一机关行文加盖印章时，印章只需下压成文日期",
+              "wrongPhrase": "只需下压成文日期",
+              "corrections": [
+                "应居中下压发文机关署名和成文日期",
+                "应同时下压发文机关署名与成文日期"
+              ],
+              "right": "单一机关行文加盖印章时，印章应居中下压发文机关署名和成文日期",
+              "note": "发文机关用全称或规范化简称署名，在成文日期上方居中。红色印章同时下压署名和日期，让二者居印章中心偏下，不得出现空白印章。印章顶端距正文或附件说明不超过一行，空间不足可调行距或字距。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r104:c1",
+                  "sourceKey": "103.10:1",
+                  "quote": "发文机关署名"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r104:c2",
+                  "sourceKey": "103.10:2",
+                  "quote": "署发文机关全称或者规范化简称。\n在成文日期之上、以成文日期为准居中编排。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r106:c1",
+                  "sourceKey": "103.12:1",
+                  "quote": "印章"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r106:c2",
+                  "sourceKey": "103.12:2",
+                  "quote": "印章用红色，不得出现空白印章。印章端正、居中下压发文机关署名和成文日期，使发文机关署名和成文日期居印章中心偏下位置，印章顶端应当上距正文（或附件说明）一行之内。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r106:c2",
+                  "sourceKey": "103.12:2",
+                  "quote": "当公文排版后所剩空白处不能容下印章、成文日期时，可以采取调整行距、字距的措施解决。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp09",
+                "gj-gw-u03-kp13",
+                "gj-gw-u03-kp14"
+              ],
+              "sourceKeys": [
+                "103.10:1",
+                "103.10:2",
+                "103.12:1",
+                "103.12:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk37",
+              "unitId": "gj-gw-u03",
+              "isCorrect": false,
+              "text": "版记中的抄送机关指主送机关以外只需知晓公文内容的其他机关",
+              "wrong": "版记中的抄送机关指主送机关以外只需知晓公文内容的其他机关",
+              "wrongPhrase": "只需知晓",
+              "corrections": [
+                "需要执行或者知晓",
+                "需要执行或知晓",
+                "须执行或知晓"
+              ],
+              "right": "版记中的抄送机关指主送机关以外需要执行或者知晓公文内容的其他机关",
+              "note": "抄送机关也可能需要执行公文，名称可用全称、规范化简称或同类型机关统称。版记还列送印机关和送印日期，日期用阿拉伯数字写全年月日，月、日不补零，末尾加“印发”。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r109:c0",
+                  "sourceKey": "103.15:0",
+                  "quote": "版记"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r109:c1",
+                  "sourceKey": "103.15:1",
+                  "quote": "抄送机关"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r109:c2",
+                  "sourceKey": "103.15:2",
+                  "quote": "除主送机关外需要执行或者知晓公文内容的其他机关，应当使用机关全称、规范化简称或者同类型机关统称。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r110:c1",
+                  "sourceKey": "103.16:1",
+                  "quote": "印发机关和\n印发日期"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r110:c2",
+                  "sourceKey": "103.16:2",
+                  "quote": "公文的送印机关和送印日期。印发日期用阿拉伯数字将年、月、日标全，年份应标全称，月、日不编虚位（即1不编为01），后加“印发”二字。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp17",
+                "gj-gw-u03-kp18",
+                "gj-gw-u03-kp19",
+                "gj-gw-u03-kp20"
+              ],
+              "sourceKeys": [
+                "103.15:0",
+                "103.15:1",
+                "103.15:2",
+                "103.16:1",
+                "103.16:2"
+              ]
+            },
+            {
+              "id": "gj-gw-pk38",
+              "unitId": "gj-gw-u03",
+              "isCorrect": true,
+              "text": "附件另面编排并与正文一起装订时，页码仍应接续正文",
+              "right": "附件另面编排并与正文一起装订时，页码仍应接续正文",
+              "note": "附件是正文的说明、补充或参考资料，与正文一起装订时排在版记之前。另起一面不重起页码，例如正文到第5页，紧接着的附件首页就编第6页。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r108:c1",
+                  "sourceKey": "103.14:1",
+                  "quote": "附件"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r108:c2",
+                  "sourceKey": "103.14:2",
+                  "quote": "1.公文正文的说明、补充或者参考资料。\n2.附件应当另面编排，并在版记之前，与公文正文一起装订。"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r111:c0",
+                  "sourceKey": "103.17:0",
+                  "quote": "页码"
+                },
+                {
+                  "blockId": "gj-gw-u02-b01",
+                  "slotKey": "gj-gw-u02-b01-r111:c1",
+                  "sourceKey": "103.17:1",
+                  "quote": "公文的附件与正文一起装订时，页码应当连续编排。"
+                }
+              ],
+              "kpIds": [
+                "gj-gw-u03-kp16",
+                "gj-gw-u03-kp23"
+              ],
+              "sourceKeys": [
+                "103.14:1",
+                "103.14:2",
+                "103.17:0",
+                "103.17:1"
               ]
             }
           ]
@@ -1049,7 +3217,12 @@
         "gj-q-bs-351",
         "gj-q-bs-353",
         "gj-q-bs-359"
-      ]
+      ],
+      "pdfPages": [
+        75,
+        76
+      ],
+      "continuousWithPrev": true
     }
   ],
   "mcqs": [

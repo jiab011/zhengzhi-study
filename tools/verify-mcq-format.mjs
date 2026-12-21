@@ -1,5 +1,8 @@
 // node tools/verify-mcq-format.mjs [--allow-missing | --shard gongji/makesi --shard chongci/papers/p01]
 import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import { parse as parseStrict } from './verify-gongji-pdf-staging.mjs';
+import { buildManifest } from './gongji-manifest.mjs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
@@ -28,14 +31,15 @@ const stripped = '01594bc7eac5fd9fd88b363ba4615af0d16bb30f7735cf5a5b01eda6668b82
 
 // Byte fingerprints also protect per-shard checks, materials, aliases, manifests,
 // the political theory mirror and PNGs (sorted [relative filename, SHA-256] pairs).
+// Gongji hashes cover the raw top-level mcqs token span. Other banks are whole files.
 const sources = {
-  'gongji/falv': 'c445b8acc5318ab2cfd819f8ab8c532937dea50a8ec1edb08d3921c7a906362e',
-  'gongji/makesi': 'e25ffc68e7c8dda102fa238f6815ab368059c8fdfc8a85c12db9fc2a327f2197',
-  'gongji/zhengzhi': '88aadbabbabe5ea28373a469938150cd2b942ea0039f10347185f9e6ade46dbf',
-  'gongji/wenshi': '775afba03e7451aebe02639cd6c054745b203814378af309a8d931363db10936',
-  'gongji/shengqing': 'bbaf8e1352ce631a74ea6a2dbf60c3d3d051e73fff3195d298c9c9df94a67938',
-  'gongji/jingji': 'b6c425d9dc8d0a686b3c4248f6657bab9329701af025a273bd5d46306c1c4c0a',
-  'gongji/gongwen': '404e7c4a21e99167a785102fb30ff88a2ebbc4a0b22d75a4f4b858157072eea4',
+  'gongji/falv': '7570500c89af8c5a4999726c14bf08803d04440abe2047483d08527a198f6a7f',
+  'gongji/makesi': '216a3eda7651663c1a4fbf7f10b21edd042b7f1f5759d9aed94959acf558deec',
+  'gongji/zhengzhi': 'd39d449d5867e1040ab5045db4225458da7cd46ace2524fe40712d944500318e',
+  'gongji/wenshi': '75cb1b3b0f42ada20ee37df536dae19865e4819a7939a13270bd04586fd2a8c4',
+  'gongji/shengqing': '64156f2fe5530ebc8a1e545eec254af9c9d338d6aa22f784aa9cf417e3702c6b',
+  'gongji/jingji': 'af1e03e9fa7de2440d7584ce31b68ab0f97bb2c27dbb8b367a212b9ed339a080',
+  'gongji/gongwen': '2353f84c10250a9ee236a4d94cc34aef90bb4c50cb2283bf8e6d9d603ace4383',
   'zhengzhi/zhengzhi': '11ce74a39e68b89e5c0532ea80191b35d30a3658c4ac57d8ea1973e7be06579e',
   'moni/falv': 'fa81d2e64ea1655ba8cdf22326500359fb4a4cb2ff595c540af1e0ec30a4ee4a',
   'moni/makesi': '65df27277a6528a1ae94e55db734c5201025f5192f82befe34089500449163f0',
@@ -60,7 +64,6 @@ const sources = {
   'xingce/shuliang': 'a81b4b0f32b710c030414f340b78350750b1245ae96d5391021b2eecaca888dc',
 };
 const support = {
-  'gongji/manifest.json': 'badf36c85dcc49adfc7d3c05ac8a8d29857dc002559ba315c1eb2a042bc7e1a3',
   'moni/manifest.json': '9339e08a0081252cbe16711eab13feedc5f45d13f038395d2ecaee75a19a74b6',
   'moni/aliases.json': 'd1f342393e993e56cd6015e51f93f4f938b1ce9567b66169e2fae69f253ce4e3',
   'moni/pool-zhengzhi.json': 'ec59ad0bb2f431afbf3d3844e5e52dced73bd57df2f34de219df993ce360d68d',
@@ -167,20 +170,30 @@ function parseArgs(args) {
   return { allowMissing, requested };
 }
 
+const lectures = new Map();
 function loadSources(keys) {
   const byKey = new Map();
   for (const key of keys) {
     const file = sourceFile(key);
     attempt(file, () => {
       const buffer = bytes(file);
-      if (sha(buffer) !== sources[key]) fail(file, '-', '源文件 SHA-256 与冻结值不一致（含材料和原解析）');
+      const gongji = key.startsWith('gongji/');
       let source;
-      try {
-        source = JSON.parse(buffer);
-      } catch {
-        throw Error('源 JSON 语法错误');
+      if (gongji) {
+        const { data, mcqsRaw } = parseStrict(buffer, file);
+        const id = key.split('/')[1];
+        if (!mcqsRaw || sha(mcqsRaw) !== sources[key]) throw Error('顶层 mcqs 原始数组字节 SHA-256 不符');
+        const { units, stats, mcqs, ...header } = data;
+        const titles = { falv: '法律', makesi: '马哲', zhengzhi: '政治理论', wenshi: '文史',
+          shengqing: '省情地理', jingji: '经济', gongwen: '公文' };
+        assert.deepEqual(header, { schemaVersion: 2, sectionId: id, title: titles[id], placeholder: false, sources: ['北宋'] });
+        lectures.set(id, data);
+        source = data;
+      } else {
+        if (sha(buffer) !== sources[key]) fail(file, '-', '源文件 SHA-256 与冻结值不一致（含材料和原解析）');
+        try { source = JSON.parse(buffer); } catch { throw Error('源 JSON 语法错误'); }
       }
-      const rows = key.startsWith('gongji/') ? source.mcqs :
+      const rows = gongji ? source.mcqs :
         key === 'zhengzhi/zhengzhi' ? zhengzhiQuestions(source) : source.questions;
       if (!Array.isArray(rows) || !rows.length) throw Error('源题数组缺失');
       byKey.set(key, rows);
@@ -212,6 +225,18 @@ function verifyBaseline(byKey) {
     const actual = hashJson(bank === 'all' ? all : perBank.get(bank) ?? []);
     if (actual !== expected) fail(bank === 'all' ? 'public/data' : 'public/data/' + bank, '-', '答案序列 SHA-256 不符 ' + actual);
   }
+  const gongji = [...lectures.values()].flatMap(s => s.mcqs);
+  if (gongji.length !== 370 || hashJson(gongji) !== '3d70400d714fcc615c16779d1f840236b2efec3127f6d12f612859c7e772b760') {
+    fail('public/data/gongji', '-', '公基 370 题完整对象序列 SHA-256 不符');
+  }
+  const manifest = 'public/data/gongji/manifest.json';
+  attempt(manifest, () => {
+    const expected = buildManifest((_, id) => lectures.get(id));
+    for (const { id, stats: { primaryPaikeng, ...stats } } of expected.sections) {
+      assert.deepEqual(lectures.get(id).stats, stats, id + ' 统计与正文不一致');
+    }
+    assert.deepEqual(parseStrict(bytes(manifest), manifest).data, expected, '公基目录题数、路径、页码、板块顺序或统计不符');
+  });
   if (hashJson(questions) !== full) fail('public/data', '-', '原题对象序列（含原解析）SHA-256 不符');
   const plain = questions.map(({ explain, explanation, ...rest }) => rest);
   if (hashJson(plain) !== stripped) fail('public/data', '-', '原题对象序列（剔除解析）SHA-256 不符');
@@ -232,7 +257,7 @@ function verifyBaseline(byKey) {
   if (!errors) {
     const counts = Array.from(perBank, ([bank, arr]) => bank + ' ' + arr.length);
     console.log('原库冻结通过 29 文件 / 3404 题 / ' + counts.join(' / '));
-    console.log('SHA-256 通过 5 库及 all 答案序列、含原解析与剔除解析的原题对象序列、原文件及图像');
+    console.log('SHA-256 通过 5 库及 all 答案序列、含原解析与剔除解析的原题对象序列、公基 mcqs 原始字节与其余原文件及图像');
   }
 }
 

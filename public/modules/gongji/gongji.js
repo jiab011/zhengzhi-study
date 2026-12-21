@@ -1,11 +1,11 @@
 /**
  * 公共基础知识（/gongji）模块前端主逻辑
- * - 7 大板块吸顶 Tab 懒加载 + 内存 Map 缓存
+ * - 7 大板块共享完整讲义索引，按需挂载正文与练习
  * - 双视图（按单元学 / 本板块刷题）进度完全互通
  * - 消化清单（para / table 挖空 + 调挖空自定义增删 + tip 卡片 + 划词三色重点高亮 + 暖纸手账拓展笔记）
  * - 排坑手册（真/假混合判断 + ✓ 正确 + 划词替换即时判分 + 算我对 + spans 定位闪亮跳转）
  * - 选择题（单选 / 多选集合判分 / statements 分行 / 重复题折叠 / 划词批注划线高亮）
- * - 本地存储 + 云端 /api/modules/gongji/state & blank-overrides 节流同步 + 游客→登录合并 + 体积保护
+ * - 学习进度和个人自建空分别校验账号与版本，旧讲义按原始快照投影
  */
 (function () {
   'use strict';
@@ -14,14 +14,15 @@
   var GUEST_KEY = 'gongji_study_guest';
   var DEFAULT_NOTE_COLOR = 'amber';
   var VALID_NOTE_COLORS = { amber: true, clay: true, ink: true, moss: true, wis: true };
-  var BLANK_OVERRIDES_CACHE_KEY = 'gongji_blank_overrides_cache';
-  var overridesReady = false;
-  var BLANK_BASE_KEY = 'gongji_blank_overrides_base';
-  var BLANK_OVERRIDES_PENDING_KEY = 'gongji_blank_overrides_pending';
-  var MANIFEST_URL = '/data/gongji/manifest.json';
-  var MAX_HL_COUNT = 3000;
-  var MAX_STATE_BYTES = 1572864; // 1.5 MB soft cap (server limit 2 MB)
-  var MAX_OVERRIDES_BYTES = 524288; // 512 KB blank-overrides cap
+  const V2 = window.ZZGongjiV2;
+  const MANIFEST_URL = '/data/gongji/manifest.json';
+  const MAX_STATE_BYTES = 2 * 1024 * 1024;
+  const MAX_OVERRIDES_BYTES = 524288;
+  let bookIndex, versionSession, backup, ledger, versionDialog;
+  const openPractice = new Set();
+  const practiceUndo = new Map();
+  const blankUndo = [];
+  let refreshFrame = 0;
 
   var IS_ONLINE = location.protocol === 'http:' || location.protocol === 'https:';
 
@@ -81,10 +82,8 @@
   // Per-section indexes rebuilt when section changes
   var unitMap = new Map();            // unitId -> unit
   var blockMap = new Map();           // blockId -> { block, unitId, parsed }
-  var slotMap = new Map();            // slotKey -> { slotKey, blockId, unitId, blockOffset, plainText, origBlanks }
+  var slotMap = new Map();            // slotKey -> { slotKey, blockId, unitId, blockOffset, plainText }
   var unitSlotKeysMap = new Map();    // unitId -> [slotKey, ...]
-  var unitOrigBlanksMap = new Map();  // unitId -> [origBlankId, ...]
-  var origBlankMap = new Map();       // origBlankId -> { id, answer, alts, slotKey, blockId, unitId, start, end }
   var blankMap = new Map();           // active blankId -> { id, answer, alts, slotKey, blockId, unitId, start, end, isCustom }
   var pkMap = new Map();              // pkId -> { item, unitId, groupId, num }
   var mcqMap = new Map();             // mcqId -> mcq
@@ -114,12 +113,10 @@
   var justFinishedDragSelect = false;
   var dragSelectTimer = null;
 
-  // Blank overrides state & sync
-  var blankOverrides = { v: 1, disabled: {}, added: {} };
-  var overridesSyncStatus = 'local';  // 'ok' | 'saving' | 'err' | 'local'
-  var overridesSaveTimer = null;
-  var overridesDirty = false;
-  var overridesSaving = false;
+  let blankOverrides = { contentVersion: 2, added: {} };
+  let overridesSyncStatus = 'local';
+  let stateRevision = 0, blankRevision = 0, needsProjection = false, stateBase, blankBase, saving;
+  let overridesDirty = false;
 
   // Auth & Sync state
   var currentUser = null;
@@ -526,7 +523,7 @@
 
   function emptyState() {
     return {
-      v: 1,
+      v: 1, contentVersion: 2, lectureView: 'official', personalEdits: {},
       blanks: {},
       pk: {},
       mcqs: {},
@@ -542,90 +539,20 @@
     };
   }
 
-  function normalizeState(raw) {
-    if (!raw || typeof raw !== 'object') return emptyState();
-    var ui = raw.ui && typeof raw.ui === 'object' ? raw.ui : {};
-    var hlClean = {};
-    if (raw.hl && typeof raw.hl === 'object' && !Array.isArray(raw.hl)) {
-      Object.keys(raw.hl).forEach(function (bid) {
-        var arr = raw.hl[bid];
-        if (!Array.isArray(arr)) return;
-        var filtered = arr.filter(function (item) {
-          return item && typeof item.q === 'string' && item.q.trim().length > 0;
-        }).map(function (item) {
-          var c = Number(item.c);
-          var cleanHl = {
-            q: item.q,
-            c: (c === 1 || c === 2) ? c : 0,
-            t: typeof item.t === 'number' && isFinite(item.t) ? item.t : 0,
-          };
-          var s = typeof item.start === 'number' ? item.start : NaN;
-          var e = typeof item.end === 'number' ? item.end : NaN;
-          if (Number.isInteger(s) && Number.isInteger(e) && s >= 0 && e > s && (e - s) === item.q.length) {
-            cleanHl.start = s;
-            cleanHl.end = e;
-          }
-          return cleanHl;
-        });
-        if (filtered.length > 0) hlClean[bid] = filtered;
-      });
-    }
-    // 原始笔记不补 ID、不去重、不覆盖别名或色号。读取视图另行校验位置。
-    function savedLists(input) {
-      const out = Object.create(null);
-      if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
-      for (const [key, list] of Object.entries(input)) {
-        if (!Array.isArray(list) || key === 'prototype' || key in Object.prototype) continue;
-        out[key] = list.filter(n => n && typeof n === 'object' && !Array.isArray(n));
-      }
-      return out;
-    }
-    var tipEditsClean = {};
-    if (raw.tipEdits && typeof raw.tipEdits === 'object' && !Array.isArray(raw.tipEdits)) {
-      Object.keys(raw.tipEdits).forEach(function (bid) {
-        if (typeof bid !== 'string' || !bid.trim()) return;
-        var item = raw.tipEdits[bid];
-        if (!item || typeof item !== 'object') return;
-        var title = typeof item.title === 'string' ? item.title.slice(0, 200) : '';
-        var text = typeof item.text === 'string' ? item.text.slice(0, 4000) : '';
-        if (!title.trim() && !text.trim()) return;
-        var updatedAt = typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
-        tipEditsClean[bid] = { title: title, text: text, updatedAt: updatedAt };
-      });
-    }
-    var textEditsClean = {};
-    if (raw.textEdits && typeof raw.textEdits === 'object' && !Array.isArray(raw.textEdits)) {
-      Object.keys(raw.textEdits).forEach(function (sk) {
-        if (typeof sk !== 'string' || !sk.trim() || sk.length > 160) return;
-        var item = raw.textEdits[sk];
-        var txt = typeof item === 'string' ? item : (item && typeof item.text === 'string' ? item.text : null);
-        if (txt == null || !txt.trim()) return;
-        var updatedAt = item && typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
-        textEditsClean[sk] = { text: txt.slice(0, 8000), updatedAt: updatedAt };
-      });
-    }
-    var drawingsClean = {};
-    if (raw.drawings && typeof raw.drawings === 'object' && !Array.isArray(raw.drawings)) {
-      Object.keys(raw.drawings).forEach(function (uid) {
-        if (typeof uid !== 'string' || !uid.trim() || uid.length > 120) return;
-        var cleanList = draw.sanitizeStrokes(raw.drawings[uid]);
-        if (cleanList.length > 0) drawingsClean[uid] = cleanList;
-      });
+  // Snapshot before normalising. Never evict highlights, private edits, or unknown fields to make a PUT fit.
+  function normalizeState(value) {
+    const raw = structuredClone(value || {});
+    const ui = raw.ui || {};
+    const normalized = { ...emptyState(), ...raw };
+    for (const field of ['pk', 'blanks', 'mcqs', 'mcqEdits', 'textEdits', 'personalEdits', 'tipEdits', 'notes', 'mcqMarks', 'hl', 'drawings']) {
+      const data = raw[field];
+      normalized[field] = data && typeof data === 'object' && !Array.isArray(data) ? data : {};
     }
     return {
-      v: 1,
-      blanks: raw.blanks && typeof raw.blanks === 'object' && !Array.isArray(raw.blanks) ? Object.assign({}, raw.blanks) : {},
-      pk: raw.pk && typeof raw.pk === 'object' && !Array.isArray(raw.pk) ? Object.assign({}, raw.pk) : {},
-      mcqEdits: ZZQuizState.cleanEdits(raw.mcqEdits),
-      mcqs: raw.mcqs && typeof raw.mcqs === 'object' && !Array.isArray(raw.mcqs) ? Object.assign({}, raw.mcqs) : {},
-      hl: hlClean,
-      notes: savedLists(raw.notes),
-      mcqMarks: savedLists(raw.mcqMarks),
+      ...normalized,
       marginNotes: ZZQuizState.cleanMargins(raw.marginNotes),
-      tipEdits: tipEditsClean,
-      textEdits: textEditsClean,
-      drawings: drawingsClean,
       ui: {
+        ...ui,
         section: typeof ui.section === 'string' && ui.section ? ui.section : 'falv',
         view: ui.view === 'quiz' ? 'quiz' : 'unit',
         unitId: typeof ui.unitId === 'string' ? ui.unitId : '',
@@ -638,12 +565,8 @@
     return currentUser ? ('gongji_study_user_' + currentUser.id) : GUEST_KEY;
   }
 
-  function loadLocalState(key, optional) {
-    try {
-      var raw = localStorage.getItem(key);
-      if (raw) return normalizeState(JSON.parse(raw));
-    } catch (e) {}
-    return optional ? null : emptyState();
+  function local(key) {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   }
 
   function hasProgressEntries(st) {
@@ -670,7 +593,7 @@
     var merged = normalizeState(userSt);
     var changed = ZZQuizState.mergeMargins(merged, guestSt.marginNotes);
 
-    ['blanks', 'pk', 'mcqs'].forEach(function (bucket) {
+    ['pk', 'mcqs'].forEach(function (bucket) {
       var gMap = guestSt[bucket];
       var uMap = merged[bucket];
       Object.keys(gMap).forEach(function (k) {
@@ -758,26 +681,6 @@
       }
     });
 
-    Object.keys(guestSt.tipEdits).forEach(function (bid) {
-      var gTip = guestSt.tipEdits[bid];
-      if (!gTip) return;
-      var uTip = merged.tipEdits[bid];
-      if (!uTip || (gTip.updatedAt || 0) > (uTip.updatedAt || 0)) {
-        merged.tipEdits[bid] = Object.assign({}, gTip);
-        changed = true;
-      }
-    });
-
-    Object.keys(guestSt.textEdits).forEach(function (sk) {
-      var gTxt = guestSt.textEdits[sk];
-      if (!gTxt) return;
-      var uTxt = merged.textEdits[sk];
-      if (!uTxt || (gTxt.updatedAt || 0) > (uTxt.updatedAt || 0)) {
-        merged.textEdits[sk] = Object.assign({}, gTxt);
-        changed = true;
-      }
-    });
-
     const deferredInk = {};
     Object.keys(guestSt.drawings).forEach(function (uid) {
       var gStrokes = guestSt.drawings[uid];
@@ -810,60 +713,7 @@
     return { merged, changed, deferredInk };
   }
 
-  var state = reading ? emptyState() : loadLocalState(GUEST_KEY);
-
-  function enforceStateBudget() {
-    var allHl = [];
-    Object.keys(state.hl).forEach(function (bid) {
-      var list = state.hl[bid];
-      if (!Array.isArray(list)) return;
-      for (var i = 0; i < list.length; i++) {
-        allHl.push({ bid: bid, idx: i, t: list[i].t || 0, item: list[i] });
-      }
-    });
-
-    var serialized = JSON.stringify(state);
-    var byteLen = utf8ByteLength(serialized);
-    if (allHl.length <= MAX_HL_COUNT && byteLen <= MAX_STATE_BYTES) {
-      return serialized;
-    }
-
-    // Sort oldest first and evict highlights first until under both count & 1.5 MB byte limit (never silently drop handwritten notes)
-    allHl.sort(function (a, b) { return a.t - b.t; });
-    var evicted = 0;
-    var removedSet = new Set();
-
-    for (var k = 0; k < allHl.length; k++) {
-      if (allHl.length - evicted <= MAX_HL_COUNT && byteLen <= MAX_STATE_BYTES) break;
-      var target = allHl[k];
-      removedSet.add(target.item);
-      evicted++;
-      // Each removal frees at least the JSON of the item and one separator.
-      byteLen -= utf8ByteLength(JSON.stringify(target.item)) + 1;
-    }
-
-    if (evicted > 0) {
-      rebuildHlExcluding(removedSet);
-      serialized = JSON.stringify(state);
-      byteLen = utf8ByteLength(serialized);
-      if (byteLen > MAX_STATE_BYTES) {
-        showToast('已自动清理 ' + evicted + ' 条较早高亮，但总记录仍超 1.5 MB，请适当精简部分笔记以确保同步', 3600);
-      } else {
-        showToast('学习记录体积接近上限，已自动清理较早的 ' + evicted + ' 条重点高亮（手账笔记已完整保留）', 3200);
-      }
-    } else if (byteLen > MAX_STATE_BYTES) {
-      showToast('学习记录体积已超过 1.5 MB 上限，手账笔记已本地保留，请适当精简较长笔记以确保云端同步', 3600);
-    }
-    return serialized;
-  }
-
-  function rebuildHlExcluding(removedSet) {
-    Object.keys(state.hl).forEach(function (bid) {
-      var next = state.hl[bid].filter(function (it) { return !removedSet.has(it); });
-      if (next.length === 0) delete state.hl[bid];
-      else state.hl[bid] = next;
-    });
-  }
+  var state = emptyState();
 
   function setSyncDot(st) {
     syncStatus = st;
@@ -876,45 +726,148 @@
       : (st === 'err' ? '云端同步失败（已保存在本地）' : '已自动同步到账号');
   }
 
-  function flushCloudSync(keepalive) {
-    if (!IS_ONLINE || !cloudReady || !currentUser || !syncDirty || !window.ZZApi) return;
-    var seq = authSeq;
-    var pendingKey = getActiveStorageKey() + '_pending';
-    syncDirty = false;
-    setSyncDot('syncing');
-    return window.ZZApi.putModuleState(MODULE_ID, state, !!keepalive).then(function (res) {
-      if (seq !== authSeq) return;
-      if (res && res.ok) {
-        if (!syncDirty) {
-          try { localStorage.removeItem(pendingKey); } catch (e) {}
-        }
-        setSyncDot('ok');
-        return true;
-      }
-      else { syncDirty = true; setSyncDot('err'); return false; }
-    }).catch(function () {
-      if (seq !== authSeq) return;
-      syncDirty = true;
-      setSyncDot('err');
-      return false;
+  const owner = () => currentUser?.id ?? 'guest';
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  async function request(path, body, keepalive) {
+    const response = await fetch('/api/modules/gongji/' + path, {
+      method: body ? 'PUT' : 'GET', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+      ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), keepalive: !!keepalive }),
     });
+    if (!response.ok) throw Object.assign(Error('同步失败 ' + response.status), { status: response.status });
+    const data = await response.json();
+    if (data.ownerId !== undefined && data.ownerId !== owner()) throw Error('账号已切换');
+    return data;
+  }
+
+  // Merge deltas from the revision actually read. A conflict on the same record is never a blind overwrite.
+  function reconcile(base, mine, remote, field = '') {
+    if (same(base, mine)) return remote;
+    if (same(base, remote) || same(mine, remote) || field === 'ui') return mine;
+    const versions = [base, mine, remote];
+    if (versions.every(v => v == null || Array.isArray(v)) && mine && remote &&
+        versions.every(v => !v || v.every(x => x?.id))) {
+      const maps = versions.map(v => Object.fromEntries((v || []).map(x => [x.id, x])));
+      const list = Object.values(reconcile(...maps, field));
+      if (field === 'added') list.sort((a, b) => a.start - b.start);
+      return list;
+    }
+    if (mine && remote && versions.every(v => v == null || (typeof v === 'object' && !Array.isArray(v)))) {
+      const result = Object.create(null);
+      for (const key of new Set(versions.flatMap(v => Object.keys(v || {})))) {
+        const value = reconcile(base?.[key], mine[key], remote[key], field || key);
+        if (value !== undefined) result[key] = value;
+      }
+      return result;
+    }
+    throw Error('同一条记录已在另一页面修改，本机草稿已保留，请先核对');
+  }
+
+  function currentBlanks() {
+    return { ownerId: owner(), contentVersion: 2, revision: blankRevision, added: blankOverrides.added,
+      activeIds: V2.activeIds(bookIndex.next, state, blankOverrides.added) };
+  }
+
+  function cacheDraft() {
+    const key = getActiveStorageKey();
+    const written = [];
+    const write = (name, value) => value === null ? localStorage.removeItem(name) : localStorage.setItem(name, value);
+    try {
+      const pending = currentUser && (syncDirty || overridesDirty) ? JSON.stringify({
+        ownerId: owner(), syncDirty, overridesDirty, stateRevision, blankRevision,
+        stateBase: syncDirty ? stateBase : undefined, blankBase: overridesDirty ? blankBase : undefined,
+      }) : null;
+      for (const [name, value] of [[key, JSON.stringify(state)], [key + '_blanks_v2', JSON.stringify(currentBlanks())], [key + '_pending', pending]]) {
+        const old = localStorage.getItem(name);
+        if (old === value) continue;
+        write(name, value);
+        written.push([name, old]);
+      }
+      return true;
+    } catch {
+      // A quota failure on the pending marker must not leave a half-written reset.
+      for (const [name, old] of written.reverse()) {
+        try { write(name, old); } catch { /* Storage was disabled during the write. */ }
+      }
+      showToast('本机空间不足，原记录未裁剪。请释放空间后重试', 5000);
+      return false;
+    }
+  }
+
+  function flushCloudSync(keepalive) {
+    if (reading || !currentUser || !cloudReady) return Promise.resolve(!currentUser);
+    if (saving) return saving;
+    if (!syncDirty && !overridesDirty) return Promise.resolve(true);
+    const seq = authSeq, ownerId = owner();
+    clearTimeout(syncTimer);
+    setSyncDot('syncing');
+    saving = (async () => {
+      let retries = 0;
+      while (seq === authSeq && (syncDirty || overridesDirty)) {
+        const isState = syncDirty;
+        const path = isState ? 'state' : 'user-blanks';
+        const sent = structuredClone(isState ? state : blankOverrides.added);
+        try {
+          const result = await request(path, isState
+            ? { ownerId, revision: stateRevision, state: sent }
+            : { ownerId, revision: blankRevision, contentVersion: 2, added: sent }, keepalive);
+          if (seq !== authSeq) return false;
+          if (isState) {
+            stateRevision = result.revision;
+            needsProjection = false;
+            stateBase = sent;
+            syncDirty = !same(sent, state);
+          } else {
+            blankRevision = result.revision;
+            blankBase = result.added;
+            overridesDirty = !same(sent, blankOverrides.added);
+          }
+          cacheDraft();
+        } catch (err) {
+          if (err.status !== 409 || ++retries > 3 || seq !== authSeq) throw err;
+          const latest = await request(path);
+          if (seq !== authSeq) return false;
+          if (isState) {
+            const remote = toCurrent(latest.state, latest.revision);
+            state = normalizeState(reconcile(stateBase, state, remote));
+            stateBase = remote;
+            stateRevision = latest.revision;
+            resumeView();
+          } else {
+            blankOverrides.added = reconcile(blankBase, blankOverrides.added, latest.added, 'added');
+            blankBase = latest.added;
+            blankRevision = latest.revision;
+            blankUndo.length = 0;
+          }
+          cacheDraft();
+          refreshLecture();
+        }
+      }
+      if (seq !== authSeq) return false;
+      setSyncDot('ok');
+      overridesSyncStatus = 'ok';
+      return true;
+    })().catch(err => {
+      if (seq === authSeq) {
+        setSyncDot('err');
+        overridesSyncStatus = 'err';
+        showToast(err.message + '，请点同步标记重试', 5000);
+      }
+      return false;
+    }).finally(() => {
+      if (seq === authSeq) { saving = null; updateEditRibbonSyncBadges(); }
+    });
+    return saving;
   }
 
   function persistState(skipCloud) {
-    if (reading) return;
-    var serialized = enforceStateBudget();
-    try {
-      localStorage.setItem(getActiveStorageKey(), serialized);
-      if (currentUser && !skipCloud) localStorage.setItem(getActiveStorageKey() + '_pending', '1');
-    } catch (e) {
-      showToast('本机存储失败，请精简后重试');
-      return false;
-    }
-    if (!skipCloud && IS_ONLINE && currentUser && cloudReady) {
-      syncDirty = true;
+    if (reading || !versionSession) return;
+    if (currentUser && !skipCloud) syncDirty = true;
+    if (!cacheDraft()) return false;
+    if (!skipCloud && currentUser && cloudReady) {
       setSyncDot('syncing');
       clearTimeout(syncTimer);
-      syncTimer = setTimeout(function () { flushCloudSync(false); }, 450);
+      syncTimer = setTimeout(() => flushCloudSync(false), 350);
     }
   }
 
@@ -926,100 +879,9 @@
   }
 
   // ===== Blank Overrides Normalization, Cache & Sync =====
-  function emptyBlankOverrides() {
-    return { v: 1, disabled: {}, added: {} };
-  }
-
-  function normalizeBlankOverridesObj(raw) {
-    var clean = emptyBlankOverrides();
-    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return clean;
-
-    if (raw.disabled && typeof raw.disabled === 'object' && !Array.isArray(raw.disabled)) {
-      Object.keys(raw.disabled).forEach(function (k) {
-        if (raw.disabled[k] === true && typeof k === 'string' && /^gj-[a-z]{2}-u\d+-b\d+-k\d+$/.test(k)) {
-          clean.disabled[k] = true;
-        }
-      });
-    }
-
-    if (raw.added && typeof raw.added === 'object' && !Array.isArray(raw.added)) {
-      Object.keys(raw.added).forEach(function (slotKey) {
-        var list = raw.added[slotKey];
-        if (typeof slotKey !== 'string' || !/^gj-[a-z]{2}-u\d+-b\d+(?:-r\d+:c\d+)?$/.test(slotKey) || !Array.isArray(list)) return;
-        var seen = new Set();
-        var items = [];
-        for (var i = 0; i < list.length; i++) {
-          var it = list[i];
-          if (!it || typeof it !== 'object') continue;
-          var start = Number(it.start);
-          var end = Number(it.end);
-          if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end <= start || end - start > 24) continue;
-          var id = 'gj-cb-' + slotKey + '-' + start + '-' + end;
-          if (seen.has(id)) continue;
-          seen.add(id);
-          var answer = typeof it.answer === 'string' ? it.answer.slice(0, 60) : '';
-          items.push({ id: id, start: start, end: end, answer: answer });
-        }
-        items.sort(function (a, b) { return a.start - b.start; });
-        var nonOverlap = [];
-        var lastEnd = -1;
-        for (var j = 0; j < items.length; j++) {
-          if (items[j].start < lastEnd) continue;
-          nonOverlap.push(items[j]);
-          lastEnd = items[j].end;
-        }
-        if (nonOverlap.length > 0) clean.added[slotKey] = nonOverlap;
-      });
-    }
-    return clean;
-  }
-
-  function loadOverridesLocalCache() {
-    try {
-      var raw = localStorage.getItem(BLANK_OVERRIDES_CACHE_KEY);
-      if (raw) return normalizeBlankOverridesObj(JSON.parse(raw));
-    } catch (e) {}
-    return emptyBlankOverrides();
-  }
-
-  function saveOverridesLocalCache(ov) {
-    try {
-      localStorage.setItem(BLANK_OVERRIDES_CACHE_KEY, JSON.stringify(ov));
-    } catch (e) {}
-  }
-
-  // Apply only edits made since the last successful read/write. A guest
-  // restoring an original blank or deleting a custom blank is an edit too.
-  function reconcileOverrides(server, local, base) {
-    var result = normalizeBlankOverridesObj(server);
-    Object.keys(base.disabled).forEach(function (id) {
-      if (!local.disabled[id]) delete result.disabled[id];
-    });
-    Object.keys(local.disabled).forEach(function (id) {
-      if (!base.disabled[id]) result.disabled[id] = true;
-    });
-    new Set(Object.keys(base.added).concat(Object.keys(local.added))).forEach(function (key) {
-      var before = base.added[key] || [];
-      var after = local.added[key] || [];
-      var items = (result.added[key] || []).filter(function (it) {
-        return !before.some(function (b) { return b.id === it.id; }) ||
-          after.some(function (a) { return a.id === it.id; });
-      });
-      after.forEach(function (it) {
-        if (before.some(function (b) { return b.id === it.id; })) return;
-        if (!items.some(function (b) { return b.start < it.end && b.end > it.start; })) items.push(it);
-      });
-      if (items.length) result.added[key] = items.sort(function (a, b) { return a.start - b.start; });
-      else delete result.added[key];
-    });
-    return result;
-  }
-
-  blankOverrides = loadOverridesLocalCache();
-
   function getOverridesSyncBadgeInfo() {
     if (!currentUser) {
-      return { text: '本地生效（登录后同步云端）', cls: 'is-local' };
+      return { text: '仅此设备 · 游客', cls: 'is-local' };
     }
     if (overridesSyncStatus === 'saving') return { text: '同步中…', cls: 'is-saving' };
     if (overridesSyncStatus === 'err') return { text: '同步失败（已存本地）', cls: 'is-err' };
@@ -1035,180 +897,20 @@
     });
   }
 
-  async function fetchBlankOverridesFromServer() {
-    if (!IS_ONLINE) return null;
-    try {
-      if (window.ZZApi && typeof window.ZZApi.getModuleBlankOverrides === 'function') {
-        var res = await window.ZZApi.getModuleBlankOverrides(MODULE_ID);
-        if (res && res.ok && res.data && res.data.overrides) {
-          return normalizeBlankOverridesObj(res.data.overrides);
-        }
-        return null;
-      }
-      var resp = await fetch('/api/modules/' + MODULE_ID + '/blank-overrides', {
-        credentials: 'same-origin',
-        cache: 'no-store',
-      });
-      if (!resp.ok) return null;
-      var json = await resp.json();
-      if (json && json.overrides) return normalizeBlankOverridesObj(json.overrides);
-    } catch (e) {}
-    return null;
-  }
-
-  function flushBlankOverridesSync(keepalive) {
-    if (!IS_ONLINE || !currentUser || !overridesReady || !overridesDirty) return;
-    if (overridesSaving) return;
-    var requestSeq = authSeq;
-
-    var payloadObj = { overrides: blankOverrides };
-    var serialized = JSON.stringify(payloadObj);
-    if (utf8ByteLength(serialized) > MAX_OVERRIDES_BYTES) {
-      overridesDirty = false;
-      overridesSyncStatus = 'err';
-      updateEditRibbonSyncBadges();
-      showToast('挖空配置超过 512 KB 体积上限，未同步到云端', 3200);
-      return;
-    }
-
-    overridesDirty = false;
-    overridesSaving = true;
-    overridesSyncStatus = 'saving';
-    updateEditRibbonSyncBadges();
-
-    var reqPromise = (window.ZZApi && typeof window.ZZApi.putModuleBlankOverrides === 'function')
-      ? window.ZZApi.putModuleBlankOverrides(MODULE_ID, blankOverrides, !!keepalive)
-      : fetch('/api/modules/' + MODULE_ID + '/blank-overrides', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          credentials: 'same-origin',
-          keepalive: !!keepalive,
-          body: serialized,
-        }).then(function (r) { return { ok: r.ok, status: r.status }; });
-
-    reqPromise.then(function (res) {
-      if (requestSeq !== authSeq) return;
-      overridesSaving = false;
-      if (res && res.ok) {
-        overridesSyncStatus = 'ok';
-        try {
-          localStorage.setItem(BLANK_BASE_KEY, JSON.stringify(JSON.parse(serialized).overrides));
-          if (!overridesDirty) localStorage.removeItem(BLANK_OVERRIDES_PENDING_KEY);
-        } catch (e) {}
-        updateEditRibbonSyncBadges();
-        if (overridesDirty) flushBlankOverridesSync(false);
-      } else if (res && res.status === 401) {
-        overridesSyncStatus = 'err';
-        updateEditRibbonSyncBadges();
-        showToast('登录已失效，本地已保存，重新登录后可同步挖空配置', 3000);
-      } else if (res && res.status === 413) {
-        overridesSyncStatus = 'err';
-        updateEditRibbonSyncBadges();
-        showToast('挖空配置超出 512 KB 上限', 3000);
-      } else {
-        overridesSyncStatus = 'err';
-        updateEditRibbonSyncBadges();
-      }
-    }).catch(function () {
-      if (requestSeq !== authSeq) return;
-      overridesSaving = false;
-      overridesSyncStatus = 'err';
-      updateEditRibbonSyncBadges();
-    });
-  }
-
-  function saveBlankOverrides(immediate) {
-    if (reading) return;
-    knowledge?.invalidate();
-    var payloadStr = JSON.stringify({ overrides: blankOverrides });
-    if (utf8ByteLength(payloadStr) > MAX_OVERRIDES_BYTES) {
-      showToast('挖空配置超过 512 KB 上限，请先精简自定义挖空', 3200);
-      return false;
-    }
-    saveOverridesLocalCache(blankOverrides);
-    try { localStorage.setItem(BLANK_OVERRIDES_PENDING_KEY, '1'); } catch (e) {}
-    if (!IS_ONLINE || !currentUser || !overridesReady) {
-      overridesSyncStatus = 'local';
-      updateEditRibbonSyncBadges();
-      return true;
-    }
-    overridesDirty = true;
-    overridesSyncStatus = 'saving';
-    updateEditRibbonSyncBadges();
-    clearTimeout(overridesSaveTimer);
-    if (immediate) {
-      flushBlankOverridesSync(false);
-    } else {
-      overridesSaveTimer = setTimeout(function () { flushBlankOverridesSync(false); }, 180);
-    }
-    return true;
-  }
-
-  window.addEventListener('pagehide', function () {
-    flushCloudSync(true);
-    flushBlankOverridesSync(true);
+  window.addEventListener('pagehide', () => flushCloudSync(true));
+  window.addEventListener('online', () => flushCloudSync(false));
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) flushCloudSync(true);
   });
-  document.addEventListener('visibilitychange', function () {
-    if (document.visibilityState === 'hidden') {
-      flushCloudSync(true);
-      flushBlankOverridesSync(true);
-    }
+  authArea?.addEventListener('click', e => {
+    if (e.target.closest('.sync-dot.err')) flushCloudSync(false);
   });
-
-  // ===== Global Stats (via progress.js) =====
-  function getBlankOverrideCounts() {
-    var disabledObj = blankOverrides.disabled || {};
-    var addedObj = blankOverrides.added || {};
-    var disabledCount = 0;
-    Object.keys(disabledObj).forEach(function (k) {
-      if (disabledObj[k] === true) disabledCount++;
-    });
-    var addedCount = 0;
-    var activeCustomIds = new Set();
-    Object.keys(addedObj).forEach(function (sk) {
-      var arr = addedObj[sk];
-      if (!Array.isArray(arr)) return;
-      for (var i = 0; i < arr.length; i++) {
-        if (arr[i] && arr[i].id && (!slotMap.has(sk) || blankMap.has(arr[i].id))) {
-          addedCount++;
-          activeCustomIds.add(arr[i].id);
-        }
-      }
-    });
-    return { disabledCount: disabledCount, addedCount: addedCount, activeCustomIds: activeCustomIds };
-  }
-
-  function getManifestModuleMeta(overrideCounts) {
-    if (!manifest || !manifest.totals) return null;
-    var baseBlanks = typeof manifest.totals.blanks === 'number' ? manifest.totals.blanks : 0;
-    var effBlanks = Math.max(0, baseBlanks - overrideCounts.disabledCount + overrideCounts.addedCount);
-    return {
-      stats: [
-        { key: 'blanks', label: '挖空', total: effBlanks },
-        { key: 'pk', label: '排坑', total: manifest.totals.paikeng },
-        { key: 'mcqs', label: '选择题', total: manifest.totals.mcqs },
-      ],
-    };
-  }
 
   function updateGlobalStats() {
-    var fn = window.ZZModuleProgress && window.ZZModuleProgress.gongji;
-    if (typeof fn !== 'function') return;
-    var ovCounts = getBlankOverrideCounts();
-    var disabledObj = blankOverrides.disabled || {};
-    var filteredBlanks = {};
-    Object.keys(state.blanks || {}).forEach(function (bk) {
-      if (disabledObj[bk]) return;
-      if (bk.indexOf('gj-cb-') === 0 && !ovCounts.activeCustomIds.has(bk)) return;
-      filteredBlanks[bk] = state.blanks[bk];
-    });
-    var effectiveState = {
-      blanks: filteredBlanks,
-      pk: state.pk,
-      mcqs: state.mcqs,
-    };
-    var summary = fn(effectiveState, getManifestModuleMeta(ovCounts));
-    if (!summary || !Array.isArray(summary.parts)) return;
+    if (!bookIndex || !manifest) return;
+    const active = currentBlanks();
+    statBlanksOk.closest('.gj-stat-pill').hidden = !active.activeIds.length;
+    const summary = window.ZZModuleProgress.gongji(state, null, active);
     summary.parts.forEach(function (p) {
       if (p.key === 'blanks') {
         if (statBlanksOk) statBlanksOk.textContent = String(p.done);
@@ -1267,64 +969,6 @@
     indexMap[src.length] = pos;
     if (last < src.length) out.push(src.slice(last));
     return { plainText: out.join(''), boldRanges: boldRanges, indexMap: indexMap };
-  }
-
-  function parseSlotText(text, blanksArr, cursorRef, blockId, slotKey, unitId) {
-    var src = String(text == null ? '' : text).replace(/\r\n?/g, '\n');
-    var origBlanks = [];
-    var rawParts = [];
-    var re = /\{\{([^{}]+)\}\}/g;
-    var last = 0;
-    var pos = 0;
-    var m;
-
-    while ((m = re.exec(src)) !== null) {
-      if (m.index > last) {
-        var seg = src.slice(last, m.index);
-        rawParts.push(seg);
-        pos += seg.length;
-      }
-      var inner = m[1];
-      var bIdx = cursorRef.idx++;
-      var defined = Array.isArray(blanksArr) ? blanksArr[bIdx] : null;
-      if (!defined || !defined.id) throw new Error('缺少挖空 ID ' + blockId);
-      var origObj = {
-        id: defined.id,
-        answer: String(defined.answer != null ? defined.answer : inner),
-        alts: Array.isArray(defined.alts) ? defined.alts : [],
-        rawText: inner,
-        start: pos,
-        end: pos + inner.length,
-        slotKey: slotKey,
-        blockId: blockId,
-        unitId: unitId,
-      };
-      origBlanks.push(origObj);
-      origBlankMap.set(origObj.id, origObj);
-      rawParts.push(inner);
-      pos += inner.length;
-      last = re.lastIndex;
-    }
-
-    if (last < src.length) {
-      rawParts.push(src.slice(last));
-    }
-
-    var rawWithBold = rawParts.join('');
-    var boldParsed = parseBoldMarkup(rawWithBold);
-    if (boldParsed.indexMap) {
-      for (var bi = 0; bi < origBlanks.length; bi++) {
-        origBlanks[bi].start = boldParsed.indexMap[origBlanks[bi].start];
-        origBlanks[bi].end = boldParsed.indexMap[origBlanks[bi].end];
-      }
-    }
-
-    return {
-      plainText: boldParsed.plainText,
-      origMarkupText: rawWithBold,
-      boldRanges: boldParsed.boldRanges,
-      origBlanks: origBlanks,
-    };
   }
 
   function getSlotEditedText(slotKey) {
@@ -1401,207 +1045,35 @@
       unitSlotKeysMap.set(slotMeta.unitId, uSlots);
     }
     uSlots.push(slotMeta.slotKey);
+  }
 
-    var uOrig = unitOrigBlanksMap.get(slotMeta.unitId);
-    if (!uOrig) {
-      uOrig = [];
-      unitOrigBlanksMap.set(slotMeta.unitId, uOrig);
-    }
-    for (var i = 0; i < slotMeta.origBlanks.length; i++) {
-      uOrig.push(slotMeta.origBlanks[i].id);
+  function registerSectionSlots(units) {
+    const ids = new Set(units.map(u => u.id));
+    for (const [key, slot] of bookIndex.next) {
+      if (key !== slot.canonical || !ids.has(slot.unitId) || !(slot.text.trim() || getSlotEditedText(key))) continue;
+      registerSlot({ ...slot, slotKey: key, plainText: slot.text, blockOffset: 0,
+        origMarkupText: slot.markup, boldRanges: parseBoldMarkup(slot.markup).boldRanges });
     }
   }
 
-  // These slots support annotations without joining the unit's blank editor.
-  function registerAnnotationSlot(blockId, unitId, suffix, text) {
-    var key = blockId + ':' + suffix;
-    var origRaw = String(text || '').replace(/\r\n?/g, '\n');
-    var parsedOrig = parseBoldMarkup(origRaw);
-    var edited = getSlotEditedText(key);
-    var parsedEdited = edited !== null ? parseBoldMarkup(edited) : null;
-    slotMap.set(key, {
-      slotKey: key, blockId: blockId, unitId: unitId,
-      origMarkupText: origRaw,
-      origPlainText: parsedOrig.plainText,
-      origBoldRanges: parsedOrig.boldRanges,
-      plainText: parsedEdited ? parsedEdited.plainText : parsedOrig.plainText,
-      boldRanges: parsedEdited ? parsedEdited.boldRanges : parsedOrig.boldRanges,
-      origBlanks: [], annotationOnly: true,
-    });
-    return key;
-  }
-
-  function parseBlock(block, unitId) {
-    var cursorRef = { idx: 0 };
-
-    if (block.type === 'heading') {
-      var hSlotKey = registerAnnotationSlot(block.id, unitId, 'heading', block.text);
-      var hMeta = slotMap.get(hSlotKey);
-      var lvl = Number(block.level);
-      if (!Number.isInteger(lvl) || lvl < 1 || lvl > 4) lvl = 3;
-      return {
-        type: 'heading',
-        level: lvl,
-        slotKey: hSlotKey,
-        restoredText: hMeta ? hMeta.plainText : String(block.text || ''),
-      };
-    }
-
-    if (block.type === 'para') {
-      var slotKey = block.id;
-      var parsedSlot = parseSlotText(block.text, block.blanks, cursorRef, block.id, slotKey, unitId);
-      registerSlot({
-        slotKey: slotKey,
-        blockId: block.id,
-        unitId: unitId,
-        blockOffset: 0,
-        plainText: parsedSlot.plainText,
-        origMarkupText: parsedSlot.origMarkupText,
-        boldRanges: parsedSlot.boldRanges,
-        origBlanks: parsedSlot.origBlanks,
-      });
-      var pMeta = slotMap.get(slotKey);
-      return { type: 'para', slotKey: slotKey, restoredText: pMeta ? pMeta.plainText : parsedSlot.plainText };
-    }
-
+  function parseBlock(block) {
     if (block.type === 'table') {
-      var titleKey = block.caption ? registerAnnotationSlot(block.id, unitId, 'title', block.caption) : '';
-      var headerKeys = (Array.isArray(block.columns) ? block.columns : []).map(function (label, col) {
-        return registerAnnotationSlot(block.id, unitId, 'h:' + col, label);
-      });
-      var restoredParts = [];
-      var blockOffset = 0;
-      var rowsParsed = (Array.isArray(block.rows) ? block.rows : []).map(function (row, rIdx) {
-        var rowId = row.id || (block.id + '-r' + rIdx);
-        var cellSlotKeys = (Array.isArray(row.cells) ? row.cells : []).map(function (cell, cIdx) {
-          var cellSlotKey = rowId + ':c' + cIdx;
-          var parsedCell = parseSlotText(cell, block.blanks, cursorRef, block.id, cellSlotKey, unitId);
-          registerSlot({
-            slotKey: cellSlotKey,
-            blockId: block.id,
-            unitId: unitId,
-            blockOffset: blockOffset,
-            plainText: parsedCell.plainText,
-            origMarkupText: parsedCell.origMarkupText,
-            boldRanges: parsedCell.boldRanges,
-            origBlanks: parsedCell.origBlanks,
-          });
-          var cMeta = slotMap.get(cellSlotKey);
-          var cPlain = cMeta ? cMeta.plainText : parsedCell.plainText;
-          restoredParts.push(cPlain);
-          restoredParts.push('\n');
-          blockOffset += cPlain.length + 1;
-          return cellSlotKey;
-        });
-        return { id: rowId, cellSlotKeys: cellSlotKeys };
-      });
-      return { type: 'table', titleKey: titleKey, headerKeys: headerKeys, rows: rowsParsed, restoredText: restoredParts.join('') };
+      const rows = [...block.headers, ...block.rows].map(r => ({
+        ...r, cellSlotKeys: r.cells.map((cell, i) => cell.vContinue ? null : r.id + ':c' + i),
+      }));
+      return { type: 'table', rows, titleKey: block.id + ':title' };
     }
-
-    return { type: block.type || 'tip', restoredText: String(block.text || '') };
+    return { type: block.type, slotKey: block.id + (block.type === 'heading' ? ':heading' : ''), level: block.level };
   }
 
-  function isOrigBlankDisabled(id) {
-    return !!(blankOverrides.disabled && blankOverrides.disabled[id]);
-  }
-
-  function resolveBlankRangeInText(plainText, targetText, prefStart, prefEnd, occupied) {
-    var plain = String(plainText || '');
-    var target = String(targetText || '');
-    if (!plain || !target) return null;
-    function overlapsAny(s, e) {
-      if (!Array.isArray(occupied)) return false;
-      for (var i = 0; i < occupied.length; i++) {
-        if (occupied[i].start < e && occupied[i].end > s) return true;
-      }
-      return false;
-    }
-    if (
-      Number.isInteger(prefStart) &&
-      Number.isInteger(prefEnd) &&
-      prefStart >= 0 &&
-      prefEnd <= plain.length &&
-      prefEnd - prefStart === target.length &&
-      plain.slice(prefStart, prefEnd) === target &&
-      !overlapsAny(prefStart, prefEnd)
-    ) {
-      return { start: prefStart, end: prefEnd };
-    }
-    var bestPos = -1;
-    var bestDist = Infinity;
-    var from = 0;
-    var anchor = Number.isInteger(prefStart) && prefStart >= 0 ? prefStart : 0;
-    while (from <= plain.length - target.length) {
-      var pos = plain.indexOf(target, from);
-      if (pos === -1) break;
-      var endPos = pos + target.length;
-      if (!overlapsAny(pos, endPos)) {
-        var dist = Math.abs(pos - anchor);
-        if (dist < bestDist) {
-          bestDist = dist;
-          bestPos = pos;
-        }
-      }
-      from = pos + 1;
-    }
-    if (bestPos === -1) return null;
-    return { start: bestPos, end: bestPos + target.length };
-  }
-
+  // One canonical source slot per printed cell. A historical alias never creates a second input.
   function getSlotActiveBlanks(slotKey) {
-    var meta = slotMap.get(slotKey);
-    if (!meta || meta.annotationOnly) return [];
-    var plain = meta.plainText || '';
-    var activeOrig = [];
-    for (var i = 0; i < meta.origBlanks.length; i++) {
-      var ob = meta.origBlanks[i];
-      if (!isOrigBlankDisabled(ob.id)) {
-        var oRange = resolveBlankRangeInText(plain, ob.rawText || ob.answer, ob.start, ob.end, activeOrig);
-        if (!oRange) continue;
-        activeOrig.push({
-          id: ob.id,
-          start: oRange.start,
-          end: oRange.end,
-          answer: ob.answer,
-          alts: ob.alts,
-          slotKey: slotKey,
-          blockId: meta.blockId,
-          unitId: meta.unitId,
-          isCustom: false,
-        });
-      }
-    }
-    var addedList = (blankOverrides.added && blankOverrides.added[slotKey]) || [];
-    var activeCustom = [];
-    for (var j = 0; j < addedList.length; j++) {
-      var item = addedList[j];
-      var occupied = activeOrig.concat(activeCustom);
-      var cStart = -1;
-      var cEnd = -1;
-      if (item.answer) {
-        var cRange = resolveBlankRangeInText(plain, item.answer, item.start, item.end, occupied);
-        if (!cRange) continue;
-        cStart = cRange.start;
-        cEnd = cRange.end;
-      } else {
-        if (item.start < 0 || item.end <= item.start || item.end > plain.length) continue;
-        if (occupied.some(function (occ) { return occ.start < item.end && occ.end > item.start; })) continue;
-        cStart = item.start;
-        cEnd = item.end;
-      }
-      activeCustom.push({
-        id: item.id,
-        start: cStart,
-        end: cEnd,
-        answer: plain.slice(cStart, cEnd),
-        alts: [],
-        slotKey: slotKey,
-        blockId: meta.blockId,
-        unitId: meta.unitId,
-        isCustom: true,
-      });
-    }
-    return activeOrig.concat(activeCustom).sort(function (a, b) { return a.start - b.start; });
+    const meta = slotMap.get(slotKey);
+    if (!meta) return [];
+    const { blockId, unitId, plainText } = meta;
+    const list = blankOverrides.added[slotKey] || [];
+    return list.filter(b => b.answer && !b.answer.includes('\n') && plainText.slice(b.start, b.end) === b.answer)
+      .map(b => ({ ...b, alts: [], slotKey, blockId, unitId, isCustom: true }));
   }
 
   function rebuildActiveBlanks() {
@@ -1614,23 +1086,14 @@
     });
   }
 
-  function unitHasBlankOverrides(unitId) {
-    var origIds = unitOrigBlanksMap.get(unitId) || [];
-    for (var i = 0; i < origIds.length; i++) {
-      if (isOrigBlankDisabled(origIds[i])) return true;
-    }
-    var slots = unitSlotKeysMap.get(unitId) || [];
-    for (var j = 0; j < slots.length; j++) {
-      if (blankOverrides.added && blankOverrides.added[slots[j]] && blankOverrides.added[slots[j]].length > 0) {
-        return true;
-      }
-    }
-    return false;
+  function unitOverrides(uid) {
+    return (unitSlotKeysMap.get(uid) || []).flatMap(key => blankOverrides.added[key] || []);
   }
 
-  function unitHasEditableSlots(unitId) {
-    var slots = unitSlotKeysMap.get(unitId);
-    return !!(slots && slots.length > 0);
+  function aligned(key, item) {
+    const before = item.lectureView === 'personal' ?
+      { ...state, lectureView: 'personal', textEdits: state.personalEdits } : { ...state, lectureView: 'official' };
+    return V2.alignAnchor(bookIndex.next.get(key), before, state, item);
   }
 
   function buildSlotHighlightSpans(slotKey, blockId) {
@@ -1643,26 +1106,9 @@
       for (var i = 0; i < hlList.length; i++) {
         var item = hlList[i];
         if (!item || !item.q) continue;
-        var start = -1;
-        var end = -1;
-        if (
-          Number.isInteger(item.start) &&
-          Number.isInteger(item.end) &&
-          item.start >= 0 &&
-          item.end > item.start &&
-          item.end <= plainText.length &&
-          plainText.slice(item.start, item.end) === item.q
-        ) {
-          start = item.start;
-          end = item.end;
-        } else {
-          var pos = plainText.indexOf(item.q);
-          if (pos !== -1) {
-            start = pos;
-            end = pos + item.q.length;
-          }
-        }
-        if (start === -1 || end <= start) continue;
+        const hit = aligned(slotKey, item);
+        if (!hit) continue;
+        const { start, end } = hit;
         spans.push({
           start: start,
           end: end,
@@ -1673,7 +1119,7 @@
         });
       }
     }
-    if (flashTarget && flashTarget.blockId === blockId && flashTarget.quote) {
+    if (flashTarget && flashTarget.blockId === blockId && (!flashTarget.slotKey || slotKey === flashTarget.slotKey) && flashTarget.quote) {
       var fPos = plainText.indexOf(flashTarget.quote);
       if (fPos !== -1) {
         spans.push({ start: fPos, end: fPos + flashTarget.quote.length, isFlash: true });
@@ -1711,7 +1157,7 @@
     const blockId = slotMap.get(key)?.blockId || key;
     const pk = pkMap.get(blockId);
     const uid = unit ? key : pk?.unitId || blockMap.get(blockId)?.unitId;
-    if (!uid || !headers.has(uid) || note.deleted) return;
+    if (!uid || !headers.has(uid) || note.deleted || (pk && !blocks.has(blockId))) return;
     const body = typeof note.text === 'string' && note.text.trim() ? note.text : note.content;
     if (typeof body !== 'string' || !body.trim()) return;
     const quote = String(note.anchorText || note.quote || '').trim();
@@ -1732,6 +1178,7 @@
       start: note.start ?? note.anchorStart, end: note.end };
     let explicit = note.slotKey || (slotMap.has(key) ? key : '');
     if (/^h:\d+$/.test(explicit)) explicit = blockId + ':' + explicit;
+      explicit = bookIndex.next.get(explicit)?.canonical || explicit;
     const slots = [...block.querySelectorAll('[data-gj-slot]')].filter(el => {
       if (explicit) return el.dataset.gjSlot === explicit;
       return slotMap.get(el.dataset.gjSlot)?.plainText.includes(quote);
@@ -1739,12 +1186,9 @@
     if (slots.length !== 1) return item;
     const el = slots[0], plain = slotMap.get(el.dataset.gjSlot)?.plainText;
     if (!plain) return item;
-    let start = [note.start, note.anchorStart].find((p, i) => Number.isInteger(p) && p >= 0 &&
-      plain.slice(p, !i && note.end != null ? note.end : p + quote.length) === quote);
-    if (start == null) {
-      start = plain.indexOf(quote);
-      if (start < 0 || start !== plain.lastIndexOf(quote)) return item;
-    }
+      const hit = aligned(el.dataset.gjSlot, { ...note, anchorText: quote });
+      if (!hit) return item;
+      const { start } = hit;
     const found = ZZMarginNotes.fragments(el, start, start + quote.length, node => {
       const id = node.dataset.gjBlankWrap;
       if (!id) return;
@@ -1764,8 +1208,8 @@
     function slot(el, blockId, part, label, rowId) {
       if (el && !globalEditMode) marginSlots.push({ el, blockId, rowId, part, label, scopeKey: scopeKey(blockId) });
     }
-    for (const el of contentRoot.querySelectorAll('[data-gj-unit-toggle]')) {
-      const uid = el.dataset.gjUnitToggle;
+    for (const el of contentRoot.querySelectorAll('[data-gj-unit-head]')) {
+      const uid = el.dataset.gjUnitHead;
       headers.set(uid, el.querySelector('.gj-unit-title'));
       for (const mid of unitMap.get(uid)?.mcqIds || []) questionHeaders.set(mid, headers.get(uid));
       slot(el, uid, 'header', '单元');
@@ -1808,7 +1252,7 @@
       const [mid, part] = key.split(':');
       const card = questions.get(mid);
       const headerEl = card?.querySelector('.gj-mcq-stem') || questionHeaders.get(mid);
-      if (!headerEl || (card && (part !== 'exp' || card.querySelector('.gj-mcq-exp')))) continue;
+      if (!card || !headerEl || part !== 'exp' || card.querySelector('.gj-mcq-exp')) continue;
       for (const m of list) {
         if (m.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ scopeKey: scopeKey(mid), collapsed: true, headerEl });
       }
@@ -1817,7 +1261,7 @@
     for (const n of state.marginNotes) {
       const t = n.target, block = t.blockId, mcq = questions.get(block);
       const headerEl = headers.get(blockMap.get(block)?.unitId || pkMap.get(block)?.unitId || block) || questionHeaders.get(block);
-      if (!mcq && !headerEl) continue;
+      if ((!mcq && (mcqMap.has(block) || !headerEl)) || (pkMap.has(block) && !blocks.has(block))) continue;
       const folded = globalEditMode || (mcq ? t.part === 'exp' && !mcq.querySelector('.gj-mcq-exp') :
         !headers.has(block) && !blocks.has(block));
       marginNotes.push(folded ? { ...n, collapsed: true, headerEl: headerEl || mcq } : n);
@@ -2047,17 +1491,9 @@
         };
         inner += renderTextTokenWithSpans(editGapTok, slotKey, [], boldRanges);
       }
-      if (ch.kind === 'orig' || ch.kind === 'custom') {
-        // Keep the same text and action widths as the input and its 看 button.
-        const width = blankWidthEm(ch.text, state.blanks[ch.id]?.val);
-        inner += '<span class="gj-be-chip is-' + ch.kind + '"><span class="gj-be-text" style="width:' + width + '">' + esc(ch.text) + '</span>' +
-          (ch.kind === 'orig'
-            ? '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>'
-            : '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" data-gj-ignore-offset="1" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>');
-      } else {
-        inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
-      }
+      inner += '<button type="button" class="gj-be-chip is-custom" data-gj-be-remove="' +
+        esc(slotKey) + '|' + esc(ch.id) + '" aria-label="取消挖空 ' + esc(ch.text) +
+        '"><span class="gj-be-text">' + esc(ch.text) + '</span></button>';
       pos = chEnd;
     }
     if (pos < rangeEnd) {
@@ -2086,15 +1522,6 @@
         text: ab.answer,
       };
     });
-    for (var i = 0; i < meta.origBlanks.length; i++) {
-      var ob = meta.origBlanks[i];
-      if (isOrigBlankDisabled(ob.id)) {
-        var dRange = resolveBlankRangeInText(meta.plainText, ob.rawText || ob.answer, ob.start, ob.end, chips);
-        if (dRange) {
-          chips.push({ kind: 'disabled', id: ob.id, start: dRange.start, end: dRange.end, text: meta.plainText.slice(dRange.start, dRange.end) });
-        }
-      }
-    }
     chips.sort(function (a, b) { return a.start - b.start; });
 
     var lineRanges = getSlotLineRanges(meta.plainText);
@@ -2151,6 +1578,14 @@
     );
   }
 
+  function slotContent(key, canEdit = true) {
+    const meta = slotMap.get(key);
+    if (!meta) return '';
+    if (!globalEditMode) return renderSlotNormalHtml(key, meta.blockId);
+    if (editingTextSlots.has(key)) return renderSlotTextEditorHtml(key, true, 3);
+    return renderSlotEditHtml(key) + (canEdit ? renderSlotEditTriggerBtnHtml(key, true, '编辑文字') : '');
+  }
+
   function renderBlockHtml(blockId) {
     var entry = blockMap.get(blockId);
     if (!entry) return '';
@@ -2163,11 +1598,8 @@
     if (block.type === 'heading') {
       var lvl = parsed.level || 3;
       var tag = lvl === 1 ? 'h1' : (lvl === 2 ? 'h2' : (lvl === 4 ? 'h4' : 'h3'));
-      var isHeadingTextEditing = isEditMode && editingTextSlots.has(parsed.slotKey);
-      var hInner = isHeadingTextEditing
-        ? renderSlotTextEditorHtml(parsed.slotKey, true, 2)
-        : renderSlotNormalHtml(parsed.slotKey, blockId) +
-          (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.slotKey, true, '编辑标题文字') : '');
+      const isHeadingTextEditing = isEditMode && editingTextSlots.has(parsed.slotKey);
+      const hInner = slotContent(parsed.slotKey);
       return (
         '<div class="gj-block gj-heading-block gj-heading-block-l' + lvl + (isHeadingTextEditing ? ' is-text-editing' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           '<' + tag + ' class="gj-heading gj-heading-l' + lvl + '" data-gj-slot="' + esc(parsed.slotKey) + '">' + hInner + '</' + tag + '>' +
@@ -2191,52 +1623,37 @@
     }
 
     if (block.type === 'table') {
-      var cols = parsed.headerKeys;
-      var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
-      var thead = cols.length > 0
-        ? '<thead><tr>' + cols.map(function (key) {
-          var thInner = (isEditMode && editingTextSlots.has(key))
-            ? renderSlotTextEditorHtml(key, true, 2)
-            : renderSlotNormalHtml(key, blockId) +
-              (isEditMode ? renderSlotEditTriggerBtnHtml(key, true, '编辑表头文字') : '');
-          return '<th scope="col" data-gj-slot="' + esc(key) + '">' + thInner + '</th>';
-        }).join('') + '</tr></thead>'
-        : '';
-      var tbody = '<tbody>' + parsed.rows.map(function (row) {
-        return '<tr data-row-id="' + esc(row.id || '') + '" data-gj-row="' + esc(row.id || '') + '">' +
-          row.cellSlotKeys.map(function (cSlotKey) {
-            var tdInner = (isEditMode && editingTextSlots.has(cSlotKey))
-              ? renderSlotTextEditorHtml(cSlotKey, true, 3)
-              : (isEditMode
-                  ? renderSlotEditHtml(cSlotKey) + renderSlotEditTriggerBtnHtml(cSlotKey, true, '编辑单元格文字')
-                  : renderSlotNormalHtml(cSlotKey, blockId));
-            return '<td data-gj-slot="' + esc(cSlotKey) + '">' + tdInner + '</td>';
-          }).join('') +
-        '</tr>';
-      }).join('') + '</tbody>';
-      var captionHtml = '';
-      if (parsed.titleKey) {
-        var capInner = (isEditMode && editingTextSlots.has(parsed.titleKey))
-          ? renderSlotTextEditorHtml(parsed.titleKey, true, 2)
-          : renderSlotNormalHtml(parsed.titleKey, blockId) +
-            (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.titleKey, true, '编辑表格标题') : '');
-        captionHtml = '<div class="gj-table-caption gj-table-title" data-gj-slot="' + esc(parsed.titleKey) + '">' + capInner + '</div>';
+      const cols = block.colWidths.map(w => '<col style="width:' + Number(w) + '%">').join('');
+      function rowHtml(row, head) {
+        const tag = head ? 'th' : 'td';
+        const cells = row.cells.map((cell, i) => {
+          if (cell.vContinue) return '';
+          const key = row.id + ':c' + i;
+          const note = cell.originalMarginNote ? '<small class="gj-original-note" data-gj-ignore-offset="1">' +
+            esc(cell.originalMarginNote) + '</small>' : '';
+          return '<' + tag + (head ? ' scope="col"' : '') + (cell.rowspan > 1 ? ' rowspan="' + cell.rowspan + '"' : '') +
+            (cell.colspan > 1 ? ' colspan="' + cell.colspan + '"' : '') +
+            (slotMap.has(key) ? ' data-gj-slot="' + esc(key) + '"' : '') + '>' +
+            slotContent(key) + note + '</' + tag + '>';
+        }).join('');
+        return '<tr data-row-id="' + esc(row.id) + '" data-gj-row="' + esc(row.id) +
+          '" data-row-unit="' + esc(row.unitId || entry.unitId) + '">' + cells +
+          (row.gridAfter ? '<' + tag + ' aria-hidden="true" colspan="' + row.gridAfter + '"></' + tag + '>' : '') + '</tr>';
       }
-
-      return (
-        '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
-          captionHtml +
-          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' +
-        '</div>'
-      );
+      const caption = slotMap.has(parsed.titleKey) ? '<div class="gj-table-caption gj-table-title" data-gj-slot="' +
+        esc(parsed.titleKey) + '">' + slotContent(parsed.titleKey) + '</div>' : '';
+      return '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) +
+        '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' + caption +
+        '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + block.colWidths.length + '"><colgroup>' + cols + '</colgroup>' +
+        (block.hasHeader ? '<thead>' + block.headers.map(r => rowHtml(r, true)).join('') + '</thead>' : '') +
+        '<tbody>' + block.rows.map(r => rowHtml(r, false)).join('') + '</tbody></table></div></div>';
     }
 
-    // tip block (no blanks; supports private per-user inline editing)
-    var kind = block.tipKind || '易错点';
-    var tipEdit = state && state.tipEdits ? state.tipEdits[blockId] : null;
-    var hasTipEdit = !!(tipEdit && (typeof tipEdit.title === 'string' || typeof tipEdit.text === 'string'));
-    var tipTitle = hasTipEdit && typeof tipEdit.title === 'string' ? tipEdit.title : (block.title || '');
-    var tipText = hasTipEdit && typeof tipEdit.text === 'string' ? tipEdit.text : (block.text || '');
+    const kind = block.kind;
+    const kindKey = blockId + ':kind', tipTitleKey = blockId + ':title', textKey = blockId + ':text';
+    const tipTitle = getSlotEditedText(tipTitleKey) ?? block.title;
+    const tipText = getSlotEditedText(textKey) ?? block.text;
+    const hasTipEdit = tipTitle !== block.title || tipText !== block.text;
     var isTipEditing = editingTipBlocks.has(blockId);
 
     if (isTipEditing) {
@@ -2262,9 +1679,6 @@
     }
 
     // Refresh the slot text on every render, including private edits and restores.
-    var kindKey = registerAnnotationSlot(blockId, entry.unitId, 'kind', kind);
-    var tipTitleKey = registerAnnotationSlot(blockId, entry.unitId, 'title', tipTitle);
-    var textKey = registerAnnotationSlot(blockId, entry.unitId, 'text', tipText);
     var tipEditBtnHtml = isEditMode
       ? '<button class="gj-tip-edit-btn is-visible' + (hasTipEdit ? ' is-edited' : '') + '" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑提示卡文字">✎ 改字</button>'
       : '<button class="gj-tip-edit-btn" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑个人卡片">编辑</button>';
@@ -2272,11 +1686,11 @@
     return (
       '<div class="gj-block gj-tip' + tipKindClass(kind) + (hasTipEdit ? ' is-customized' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '">' +
         '<div class="gj-tip-head">' +
-          '<span class="gj-tip-kind" data-gj-slot="' + esc(kindKey) + '">' + renderSlotNormalHtml(kindKey, blockId) + '</span>' +
-          (tipTitle ? '<span class="gj-tip-title" data-gj-slot="' + esc(tipTitleKey) + '">' + renderSlotNormalHtml(tipTitleKey, blockId) + '</span>' : '') +
+          '<span class="gj-tip-kind" data-gj-slot="' + esc(kindKey) + '">' + slotContent(kindKey, false) + '</span>' +
+          (tipTitle ? '<span class="gj-tip-title" data-gj-slot="' + esc(tipTitleKey) + '">' + slotContent(tipTitleKey, false) + '</span>' : '') +
           tipEditBtnHtml +
         '</div>' +
-        '<div class="gj-tip-text" data-gj-slot="' + esc(textKey) + '">' + renderSlotNormalHtml(textKey, blockId) + '</div>' +
+        '<div class="gj-tip-text" data-gj-slot="' + esc(textKey) + '">' + slotContent(textKey, false) + '</div>' +
 
       '</div>'
     );
@@ -2624,7 +2038,7 @@
     if (Array.isArray(item.spans) && item.spans.length > 0) {
       spansHtml = '<div class="gj-pk-spans">' + item.spans.map(function (sp) {
         if (!sp || !sp.blockId || !sp.quote) return '';
-        return '<button class="gj-pk-span-btn" type="button" data-gj-jump-block="' + esc(sp.blockId) + '" data-gj-jump-quote="' + esc(sp.quote) + '" title="点击定位并闪亮原文">📍 定位「' + esc(sp.quote) + '」</button>';
+        return '<button class="gj-pk-span-btn" type="button" data-gj-jump-block="' + esc(sp.blockId) + '" data-gj-jump-slot="' + esc(sp.slotKey) + '" data-gj-jump-quote="' + esc(sp.quote) + '" title="点击定位并闪亮原文">📍 定位「' + esc(sp.quote) + '」</button>';
       }).join('') + '</div>';
     }
 
@@ -2670,6 +2084,7 @@
         if (item.note) {
           parts.push('<div class="gj-pk-note">解析：' + esc(item.note) + '</div>');
         }
+        if (item.isExtended && item.extensionNote) parts.push('<div class="gj-pk-note">' + esc(item.extensionNote) + '</div>');
         if (spansHtml) {
           parts.push('<div class="gj-pk-reveal-foot">' + spansHtml + '</div>');
         }
@@ -2685,6 +2100,7 @@
         '<div class="gj-pk-top">' +
           '<div class="gj-pk-wrong-wrap">' +
             '<span class="gj-pk-num">' + esc(meta.num) + '.</span>' +
+            (item.isExtended ? '<span class="gj-extension">拓展</span>' : '') +
             '<span class="gj-pk-text" data-gj-pk-text="' + esc(pkId) + '">' + renderPkSentenceHtml(item, st) + '</span>' +
           '</div>' +
           '<div class="gj-pk-actions">' + actionsHtml + '</div>' +
@@ -2857,8 +2273,6 @@
     blockMap.clear();
     slotMap.clear();
     unitSlotKeysMap.clear();
-    unitOrigBlanksMap.clear();
-    origBlankMap.clear();
     blankMap.clear();
     pkMap.clear();
     mcqMap.clear();
@@ -2872,6 +2286,7 @@
       }
     });
 
+    registerSectionSlots(units);
     units.forEach(function (u) {
       if (!u || !u.id || u.deprecated) return;
       unitMap.set(u.id, u);
@@ -2891,6 +2306,7 @@
         });
       });
     });
+    syncAllSlotPlainTexts();
 
     rebuildActiveBlanks();
   }
@@ -3009,12 +2425,16 @@
 
   function unitProgress(u) {
     if (unitMap.has(u.id)) return totals(getUnitStats(u));
-    const blanks = u.blocks.flatMap(b => (b.blanks || []).filter(it => !isOrigBlankDisabled(it.id)));
-    for (const [key, added] of Object.entries(blankOverrides.added)) if (key.startsWith(u.id + '-')) blanks.push(...added);
+    const blanks = Object.entries(blankOverrides.added).flatMap(([key, list]) => {
+      const slot = bookIndex.next.get(key);
+      if (slot?.unitId !== u.id) return [];
+      const text = V2.visibleText(slot, state);
+      return list.filter(b => !b.answer.includes('\n') && text.slice(b.start, b.end) === b.answer);
+    });
     const items = (u.paikengGroups || []).flatMap(g => g.items || []).filter(p => !p.deprecated);
     const questions = u.mcqIds || [];
     const done = blanks.filter(b => state.blanks[b.id]?.graded && state.blanks[b.id].ok).length +
-      items.filter(p => state.pk[p.id]?.status === 'ok').length +
+      items.filter(p => state.pk[p.id]?.mode === 'graded' && state.pk[p.id].status === 'ok').length +
       questions.filter(id => isMcqResolved(state.mcqs[id])).length;
     return [done, blanks.length + items.length + questions.length];
   }
@@ -3103,10 +2523,16 @@
     if (scrollFrame || !activeSectionData || sidebar.hidden) return;
     scrollFrame = requestAnimationFrame(() => {
       scrollFrame = 0;
-      const attr = activeView === 'unit' ? 'data-gj-unit' : 'data-gj-mcq-card';
       const line = stack() + 20;
-      for (const el of contentRoot.querySelectorAll('[' + attr + ']')) {
-        if (el.getBoundingClientRect().bottom > line) { currentInTree(el.getAttribute(attr)); break; }
+      const selector = activeView === 'unit'
+        ? '[data-gj-unit-head], [data-gj-unit-xh] .gj-block:not(.gj-table-block), tr[data-row-unit], [data-gj-practice], [data-gj-unit="__orphan__"]'
+        : '[data-gj-mcq-card]';
+      for (const el of contentRoot.querySelectorAll(selector)) {
+        if (el.getBoundingClientRect().bottom <= line) continue;
+        const d = el.dataset;
+        currentInTree(d.gjMcqCard || d.gjUnitHead || d.rowUnit || d.gjPractice?.split(':')[0] ||
+          d.gjUnit || el.closest('[data-gj-unit-xh]')?.dataset.gjUnitXh);
+        break;
       }
     });
   }, { passive: true });
@@ -3136,12 +2562,15 @@
       ? '<button class="mini-btn" type="button" id="gjExpandAllUnits">全部展开</button>' +
         '<button class="mini-btn" type="button" id="gjCollapseAllUnits">全部收起</button>'
       : '<button class="mini-btn" type="button" data-gj-view-jump="unit">返回单元学习</button>';
+    if (!reading) actionsHtml = '<button type="button" class="mini-btn gj-version" data-gj-version>' +
+      (state.lectureView === 'personal' ? '我的版本' : '跟课正本') + ' ⌄</button>' +
+      (ledger?.counts.total ? '<button type="button" class="mini-btn" data-gj-history>旧版记录（' + ledger.counts.total + '）</button>' : '') + actionsHtml;
 
     sectionBarEl.style.display = '';
     sectionBarEl.innerHTML =
       '<div class="gj-sec-info">' +
         '<h1 class="gj-sec-title">' + esc(secMeta.title) + '</h1>' +
-        '<span class="gj-sec-progress">本板块：挖空 <b>' + blanksDone + '</b>/' + blanksTotal + ' · 排坑 <b>' + pkDone + '</b>/' + pkTotal + ' · 选择题 <b>' + mcqDone + '</b>/' + mcqTotal + '</span>' +
+        '<span class="gj-sec-progress">本板块：' + (blanksTotal ? '挖空 <b>' + blanksDone + '</b>/' + blanksTotal + ' · ' : '') + '排坑 <b>' + pkDone + '</b>/' + pkTotal + ' · 选择题 <b>' + mcqDone + '</b>/' + mcqTotal + '</span>' +
       '</div>' +
       '<div class="gj-sec-actions">' + actionsHtml + '</div>';
   }
@@ -3323,7 +2752,7 @@
           }
         } else if (b.type === 'tip') {
           var tipFields = [];
-          var tHead = (b.tipKind ? b.tipKind + ' · ' : '') + (b.title || '');
+          var tHead = (b.kind ? b.kind + ' · ' : '') + (b.title || '');
           var tf1 = makeSearchField('tipTitle', tHead, 600, '');
           var tf2 = makeSearchField('tipText', b.text || '', 450, '');
           if (tf1) tipFields.push(tf1);
@@ -3331,12 +2760,13 @@
           if (tipFields.length > 0) {
             docs.push({
               key: 'block:' + b.id,
+                origTitle: b.title, origText: b.text,
               category: 'knowledge',
               targetType: 'block',
-              typeBadge: b.tipKind || '知识点',
+              typeBadge: b.kind || '知识点',
               typeClass: 'is-knowledge',
               isTipBlock: true,
-              tipKind: b.tipKind || '',
+              tipKind: b.kind || '',
               sectionId: secId,
               sectionTitle: secMeta.title,
               sectionOrder: secMeta.order,
@@ -3348,7 +2778,8 @@
             });
           }
         } else if (b.type === 'table') {
-          var cols = Array.isArray(b.columns) ? b.columns : [];
+          const header = b.headers.flatMap(r => r.cells.map((c, i) => ({ key: r.id + ':c' + i, orig: c.text, col: c.col, skip: c.vContinue }))).filter(c => !c.skip);
+          const cols = header.map(c => c.orig);
           var capFields = [];
           if (b.caption) {
             var cf = makeSearchField('tableCaption', b.caption, 600, '表格：');
@@ -3368,7 +2799,7 @@
               tableMeta: {
                 titleKey: b.caption ? (b.id + ':title') : '',
                 origCaption: b.caption || '',
-                cols: cols.map(function (c, idx) { return { key: b.id + ':h:' + idx, orig: c }; }),
+                cols: header,
               },
               sectionId: secId,
               sectionTitle: secMeta.title,
@@ -3390,12 +2821,13 @@
             var cleanCells = [];
             var rowCellsMeta = [];
             for (var ci = 0; ci < cells.length; ci++) {
-              var cText = stripBlanksSyntax(cells[ci]);
+              if (cells[ci].vContinue) continue;
+              var cText = stripBlanksSyntax(cells[ci].text);
               cleanCells.push(cText);
               rowCellsMeta.push({
                 slotKey: row.id + ':c' + ci,
                 origText: cText,
-                colKey: b.id + ':h:' + ci,
+                colKey: header.find(h => h.col === cells[ci].col)?.key || '',
                 origCol: cols[ci] || '',
               });
               var cLabel = ci === 0 ? '' : (cols[ci] ? cols[ci] + '：' : '');
@@ -3418,7 +2850,7 @@
                 sectionTitle: secMeta.title,
                 sectionOrder: secMeta.order,
                 docOrder: docSeq++,
-                unitId: u.id,
+                unitId: row.unitId || u.id,
                 unitTitle: uTitle,
                 blockId: b.id,
                 rowId: row.id,
@@ -3535,7 +2967,7 @@
       ZZMcqFormat.read('gongji', sec.file),
     ]).then(([source, overlay]) => {
         const data = { ...source, mcqs: ZZMcqFormat.merge(source.mcqs, overlay) };
-        if (data.sectionId !== id || data.schemaVersion !== 1 || !Array.isArray(data.units)) throw Error('板块格式异常');
+        if (data.sectionId !== id || data.schemaVersion !== 2 || !Array.isArray(data.units)) throw Error('板块格式异常');
         sectionCache.set(id,data);
         return data;
       }).finally(() => pendingSections.delete(id));
@@ -3742,10 +3174,14 @@
     }
 
     var fieldsToSearch = doc.fields;
-    if (doc.isTipBlock && doc.blockId && state && state.tipEdits && state.tipEdits[doc.blockId]) {
-      var uTipEdit = state.tipEdits[doc.blockId];
+    if (doc.isTipBlock && doc.blockId) {
+      const uTipEdit = {
+        title: getSlotEditedText(doc.blockId + ':title') ?? doc.origTitle,
+        text: getSlotEditedText(doc.blockId + ':text') ?? doc.origText,
+      };
       var liveTipFields = [];
-      var liveHead = (doc.tipKind ? doc.tipKind + ' · ' : '') + (uTipEdit.title || '');
+      const kind = getSlotEditedText(doc.blockId + ':kind') ?? doc.tipKind;
+      var liveHead = (kind ? kind + ' · ' : '') + (uTipEdit.title || '');
       var ltf1 = makeSearchField('tipTitle', liveHead, 600, '');
       var ltf2 = makeSearchField('tipText', uTipEdit.text || '', 450, '');
       if (ltf1) liveTipFields.push(ltf1);
@@ -3949,7 +3385,8 @@
     lastJumpFlashEl = targetEl;
     if (typeof targetEl.scrollIntoView === 'function') {
       const key = activeView === 'quiz' ? targetEl.closest('[data-gj-mcq-card]')?.dataset.gjMcqCard
-        : targetEl.closest('[data-gj-unit]')?.dataset.gjUnit;
+        : targetEl.closest('[data-row-unit]')?.dataset.rowUnit || targetEl.closest('[data-gj-unit-xh]')?.dataset.gjUnitXh ||
+          targetEl.closest('[data-gj-practice]')?.dataset.gjPractice.split(':')[0] || targetEl.closest('[data-gj-unit]')?.dataset.gjUnit;
       if (key) {
         currentInTree(key);
         if (activeView === 'unit' && key !== '__orphan__') { state.ui.unitId = key; saveState(true); }
@@ -3963,12 +3400,37 @@
     }, 1800);
   }
 
+  function unitTarget(uid) {
+    const id = cssEsc(uid);
+    return contentRoot.querySelector('[data-gj-unit="' + id + '"],tr[data-row-unit="' + id + '"],[data-gj-unit-xh="' + id + '"]:not(:empty)');
+  }
+
+  // A search for a correction or explanation must never grade/reveal the pit.
+  function pitDestination(card, field) {
+    if (!field?.plain) return card;
+    const source = card.querySelector('.gj-pk-text');
+    if (field.role === '原句') return source || card;
+    const shown = [...card.querySelectorAll('.gj-pk-right,.gj-pk-note')].find(n => n.textContent === field.plain);
+    if (shown) return shown;
+    const excerpt = document.createElement('aside');
+    excerpt.className = 'gj-pk-reveal gj-pk-search';
+    const label = document.createElement('b');
+    label.textContent = field.role + '　';
+    const body = document.createElement('span');
+    body.textContent = field.plain;
+    excerpt.append(label, body);
+    card.append(excerpt);
+    refreshLayers();
+    return body;
+  }
+
   async function jumpToSearchResult(hit, opts) {
     if (!hit || !hit.sectionId) return false;
     var myJump = ++jumpSeq;
+    contentRoot.querySelector('.gj-pk-search')?.remove();
     closeAllPopovers();
 
-    var desiredView = hit.targetType === 'mcq' ? activeView : 'unit';
+    var desiredView = hit.targetType === 'mcq' && !opts?.fromLecture ? activeView : 'unit';
     var viewChanged = desiredView !== activeView;
     if (viewChanged) {
       activeView = desiredView;
@@ -4009,6 +3471,7 @@
         }
       } else {
         var mcqUnitId = (hit.unitId && unitMap.has(hit.unitId)) ? hit.unitId : '__orphan__';
+          if (!openPractice.has(mcqUnitId + ':mcq')) { openPractice.add(mcqUnitId + ':mcq'); needRender = true; }
         if (!openUnits.has(mcqUnitId)) {
           openUnits.add(mcqUnitId);
           if (mcqUnitId !== '__orphan__') {
@@ -4020,6 +3483,7 @@
       }
     } else {
       if (hit.unitId && unitMap.has(hit.unitId)) {
+        if (hit.pkId && !openPractice.has(hit.unitId + ':pk')) { openPractice.add(hit.unitId + ':pk'); needRender = true; }
         if (!openUnits.has(hit.unitId)) {
           openUnits.add(hit.unitId);
           state.ui.unitId = hit.unitId;
@@ -4050,7 +3514,7 @@
     } else if (hit.targetType === 'paikeng') {
       targetEl = contentRoot.querySelector('[data-gj-pk-id="' + cssEsc(hit.pkId) + '"]');
     } else if (hit.targetType === 'unit') {
-      targetEl = contentRoot.querySelector('[data-gj-unit="' + cssEsc(hit.unitId) + '"]');
+      targetEl = unitTarget(hit.unitId);
     }
 
     if (!targetEl && !needRender) {
@@ -4059,10 +3523,13 @@
       else if (hit.targetType === 'row') targetEl = contentRoot.querySelector('tr[data-gj-row="' + cssEsc(hit.rowId) + '"]');
       else if (hit.targetType === 'block') targetEl = contentRoot.querySelector('[data-gj-block="' + cssEsc(hit.blockId) + '"]');
       else if (hit.targetType === 'paikeng') targetEl = contentRoot.querySelector('[data-gj-pk-id="' + cssEsc(hit.pkId) + '"]');
-      else if (hit.targetType === 'unit') targetEl = contentRoot.querySelector('[data-gj-unit="' + cssEsc(hit.unitId) + '"]');
+      else if (hit.targetType === 'unit') targetEl = unitTarget(hit.unitId);
     }
 
     if (opts?.scroll === false) return targetEl;
+    if (targetEl && hit.pkId && ['pkNote', 'pkRight'].includes(hit.matchKind)) {
+      targetEl = pitDestination(targetEl, { plain: hit.matchedField?.text, role: hit.matchKind === 'pkNote' ? '简析' : '正确说法' });
+    }
     applyJumpFlash(targetEl);
     return !!targetEl;
   }
@@ -4074,8 +3541,7 @@
       owner:confirmed ? ZZKnowledge.ownerOf(currentUser) : null,
       manifest, gongji:getSectionOnce, sticky:stack,
       overlay:() => ({ textEdits:state.textEdits,tipEdits:state.tipEdits }),
-      blanks:f => slotMap.has(f.slot) ? getSlotActiveBlanks(f.slot) :
-        ZZKnowledgeIndex.activeBlanks(f.plain,f.blanks,blankOverrides,f.slot),
+      blanks:f => ZZKnowledgeIndex.activeBlanks(f.plain,f.blanks,blankOverrides,f.slot),
       suggestLocal(term) {
         return runGlobalSearch(term).map(h => {
           const text = h.matchedField?.text || h.stemPreview || '';
@@ -4099,7 +3565,7 @@
       capture:() => ({
         section:activeSectionId,view:activeView,unit:state.ui.unitId,open:[...openUnits],
         filter:quizFilter,duplicates:showDuplicates,sidebar:{...state.ui.sidebar},toc:sidebar.scrollTop,
-        peek:[...mcqPeekExp]
+        practice:[...openPractice], peek:[...mcqPeekExp]
       }),
       async restore(s,id) {
         if (!manifest.sections.some(m => m.id === s.section)) return;
@@ -4108,6 +3574,8 @@
         state.ui.unitId = unitMap.has(s.unit) ? s.unit : '';
         state.ui.sidebar = {unit:s.sidebar.unit !== false,quiz:!!s.sidebar.quiz};
         openUnits = new Set(s.open.filter(uid => unitMap.has(uid) || uid === '__orphan__'));
+        openPractice.clear();
+        for (const k of s.practice || []) openPractice.add(k);
         mcqPeekExp = new Set(s.peek.filter(mid => mcqMap.has(mid)));
         quizFilter = ['all','todo','wrong','multi'].includes(s.filter) ? s.filter : 'all';
         showDuplicates = !!s.duplicates;
@@ -4117,18 +3585,20 @@
         if (id) return contentRoot.querySelector('[data-gj-mcq-card="' + cssEsc(id) + '"]');
       },
       async locate(t,f) {
+        const mcq = /^gj-q-bs-\d{3}$/.test(t.block) ? t.block : null;
         const node = await jumpToSearchResult({sectionId:t.section,unitId:t.unit,blockId:t.block,rowId:t.row,
-          pkId:t.pk,targetType:t.pk ? 'paikeng' : t.kind},{scroll:false});
+          pkId:t.pk,mcqId:mcq,targetType:t.pk ? 'paikeng' : mcq ? 'mcq' : t.kind},{scroll:false,fromLecture:true});
         if (!node) return;
+        if (mcq) return node.querySelector('.gj-mcq-stem') || node;
         state.ui.unitId = t.unit;
         currentInTree(t.unit);
-        if (t.pk && f?.role === '原句') return node.querySelector('.gj-pk-text') || node;
+        if (t.pk) return pitDestination(node, f);
         if (t.kind === 'unit') {
           if (f?.plain === unitMap.get(t.unit)?.partTitle) {
             const banner = [...contentRoot.querySelectorAll('.gj-part-title')].find(n => n.textContent === f.plain);
             if (banner) return banner;
           }
-          return node.querySelector('.gj-unit-title') || node;
+          return contentRoot.querySelector('[data-gj-unit-head="' + cssEsc(t.unit) + '"] .gj-unit-title') || node;
         }
         return t.slot && node.querySelector('[data-gj-slot="' + cssEsc(t.slot) + '"]') || node;
       }
@@ -4147,6 +3617,7 @@
   }
 
   function setGlobalEditMode(nextOn, opts) {
+    if (reading) return;
     var target = !!nextOn;
     var silent = !!(opts && opts.silent);
     var switchedFromQuiz = false;
@@ -4165,7 +3636,7 @@
       globalEditMode = false;
       editingTextSlots.clear();
       editingTipBlocks.clear();
-      if (overridesDirty) saveBlankOverrides(true);
+      if (overridesDirty) flushCloudSync(false);
     }
 
     updateGlobalEditButtonUI();
@@ -4228,120 +3699,189 @@
   });
 
   function renderUnitXhHeaderActionsHtml(uid, hasBlanks) {
-    if (globalEditMode) {
+    if (reading) {
       return '';
     }
     var html = '';
     if (hasBlanks) {
       html +=
-        '<button class="mini-btn primary" type="button" data-gj-unit-grade-blanks="' + esc(uid) + '">核对本单元填空</button>' +
-        '<button class="mini-btn" type="button" data-gj-unit-reveal-blanks="' + esc(uid) + '">全部看答案</button>' +
-        '<button class="mini-btn" type="button" data-gj-unit-clear-blanks="' + esc(uid) + '">隐藏重练</button>';
+        '<button class="mini-btn primary" type="button" data-gj-unit-grade-blanks="' + esc(uid) + '">' + (globalEditMode ? '核对' : '核对本单元填空') + '</button>' +
+        '<button class="mini-btn" type="button" data-gj-unit-reveal-blanks="' + esc(uid) + '">' + (globalEditMode ? '看全部' : '全部看答案') + '</button>' +
+        '<button class="mini-btn" type="button" data-gj-unit-clear-blanks="' + esc(uid) + '">' + (globalEditMode ? '重练' : '隐藏重练') + '</button>';
     }
+    if (globalEditMode) return html;
     html += '<button class="mini-btn gj-note-add-btn" type="button" data-gj-unit-add-note="' + esc(uid) + '" title="给本单元写一条手账总结笔记">+ 记笔记</button>';
     return html;
   }
 
   function renderUnitXhRibbonHtml(uid) {
     if (!globalEditMode) return '';
-    var hasOv = unitHasBlankOverrides(uid);
+    const count = unitOverrides(uid).length;
     var syncInfo = getOverridesSyncBadgeInfo();
     return (
       '<div class="gj-be-ribbon" data-gj-be-ribbon="' + esc(uid) + '">' +
-        '<span>拖选挖空 · ✎ 改字 · × 取消 · + 恢复</span>' +
+        '<span>划词挖空 · 点标签取消 · 改字存入我的版本</span>' +
         '<span class="gj-be-ribbon-actions">' +
           '<span class="gj-be-sync' + (syncInfo.cls ? (' ' + syncInfo.cls) : '') + '">' + esc(syncInfo.text) + '</span>' +
-          '<button class="mini-btn gj-be-reset-btn" type="button" data-gj-unit-reset-overrides="' + esc(uid) + '"' + (hasOv ? '' : ' disabled') + '>恢复本单元默认</button>' +
+          (count ? '<button class="mini-btn gj-be-reset-btn" type="button" data-gj-unit-reset-overrides="' + esc(uid) +
+            '">清除此单元自建空（' + count + '）</button>' : '') +
+          (blankUndo.length ? '<button type="button" class="mini-btn" data-gj-undo-blanks>撤销上次调整</button>' : '') +
           '<button class="mini-btn gj-be-done-btn" type="button" data-gj-exit-global-edit="1">✓ 完成编辑</button>' +
         '</span>' +
       '</div>'
     );
   }
 
-  function renderUnitXhSectionHtml(u, stats) {
-    var blocks = Array.isArray(u.blocks) ? u.blocks : [];
-    if (blocks.length === 0) return '';
-    var hasBlanks = stats.blanksTotal > 0;
-    var actionsHtml = renderUnitXhHeaderActionsHtml(u.id, hasBlanks);
-    var blocksHtml = blocks.map(function (b) {
-      return '<div class="gj-block-wrap">' + renderBlockHtml(b.id) + '</div>';
-    }).join('');
-    return (
-      '<section class="gj-sub gj-sub-xh" data-gj-unit-xh="' + esc(u.id) + '">' +
-        '<div class="gj-sub-head">' +
-          '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span></div>' +
-          (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
-          renderUnitXhRibbonHtml(u.id) +
-        '</div>' +
-        '<div class="gj-blocks">' + blocksHtml + '</div>' +
-      '</section>'
-    );
+  function refreshLayers() {
+    if (!refreshFrame) refreshFrame = requestAnimationFrame(() => {
+      refreshFrame = 0;
+      margins?.refresh();
+      draw.refresh();
+    });
   }
 
-  function renderUnitCardHtml(u) {
-    var isOpen = openUnits.has(u.id);
-    var isEditing = globalEditMode;
-    var stats = getUnitStats(u);
+  function practiceInfo(u, type) {
+    const pk = type === 'pk';
+    const ids = pk ? u.paikengGroups.flatMap(g => g.items.filter(it => pkMap.has(it.id)).map(it => it.id)) :
+      u.mcqIds.filter(id => mcqMap.has(id));
+    const scores = pk ? state.pk : state.mcqs;
+    const done = ids.filter(id => pk ? scores[id]?.mode === 'graded' : !!scores[id]).length;
+    const ok = ids.filter(id => pk ? scores[id]?.mode === 'graded' && scores[id]?.status === 'ok' : isMcqResolved(scores[id])).length;
+    const dirty = ids.some(id => scores[id] || (!pk && (multiDrafts.get(id)?.size || mcqPeekExp.has(id))));
+    return { ids, scores, dirty, label: '已做 ' + done + '/' + ids.length + '，已掌握 ' + ok };
+  }
 
-    var miniStats = totals(stats).join('/');
-
-    var bodyHtml = '';
-    if (isOpen) {
-      // 1. 消化清单
-      bodyHtml += renderUnitXhSectionHtml(u, stats);
-
-      // 2. 排坑手册
-      var groups = Array.isArray(u.paikengGroups) ? u.paikengGroups : [];
-      var pkGroupsHtml = groups.map(function (g) {
-        var validItems = (Array.isArray(g.items) ? g.items : []).filter(function (it) { return it && it.id && !it.deprecated; });
-        if (validItems.length === 0) return '';
-        return (
-          '<div class="gj-pk-group">' +
-            (g.title ? '<h3 class="gj-pk-group-title">' + esc(g.title) + '</h3>' : '') +
-            validItems.map(function (it) { return renderPkItemHtml(it.id); }).join('') +
-          '</div>'
-        );
-      }).join('');
-
-      if (pkGroupsHtml) {
-        bodyHtml +=
-          '<section class="gj-sub gj-sub-pk">' +
-            '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>排坑手册</span></div>' +
-            '</div>' +
-            pkGroupsHtml +
-          '</section>';
-      }
-
-      // 3. 配套选择题
-      var unitMcqs = (Array.isArray(u.mcqIds) ? u.mcqIds : []).map(function (mid) { return mcqMap.get(mid); }).filter(Boolean);
-      if (unitMcqs.length > 0) {
-        bodyHtml +=
-          '<section class="gj-sub gj-sub-mcq">' +
-            '<div class="gj-sub-head">' +
-              '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>配套选择题（' + unitMcqs.length + ' 题）</span></div>' +
-            '</div>' +
-            unitMcqs.map(renderMcqCardHtml).join('') +
-          '</section>';
-      }
+  function practiceHtml(u, type) {
+    const key = u.id + ':' + type;
+    const { ids, dirty, label } = practiceInfo(u, type);
+    const isPk = type === 'pk';
+    const expanded = ids.length > 0 && openPractice.has(key);
+    const panel = 'gj-practice-' + u.id + '-' + type;
+    const title = (isPk ? '排坑手册' : '配套选择题') + '（' + ids.length + ' 题）';
+    let body = '';
+    if (expanded) {
+      body = isPk ? u.paikengGroups.map(g => '<div class="gj-pk-group">' +
+        (g.title ? '<h3 class="gj-pk-group-title">' + esc(g.title) + '</h3>' : '') +
+        g.items.filter(it => pkMap.has(it.id)).map(it => renderPkItemHtml(it.id)).join('') + '</div>').join('') :
+        ids.map(mid => renderMcqCardHtml(mcqMap.get(mid))).join('');
     }
-
-    return (
-      '<section class="gj-unit-card' + (isOpen ? ' is-open' : '') + (isEditing ? ' is-editing-blanks gj-mode-blank' : '') + '" data-gj-unit-card="' + esc(u.id) + '" data-gj-unit="' + esc(u.id) + '">' +
-        '<button type="button" class="gj-unit-head" data-gj-unit-toggle="' + esc(u.id) + '" aria-expanded="' + (isOpen ? 'true' : 'false') + '">' +
-          '<div class="gj-unit-head-left">' +
-            '<h2 class="gj-unit-title">' + esc(u.title || '') + '</h2>' +
-          '</div>' +
-          '<div class="gj-unit-head-right">' +
-            '<div class="gj-unit-mini-stats" data-gj-unit-stats="' + esc(u.id) + '">' + miniStats + '</div>' +
-            '<span class="gj-unit-chevron" aria-hidden="true">▼</span>' +
-          '</div>' +
-        '</button>' +
-        '<div class="gj-unit-body" data-gj-unit-body="' + esc(u.id) + '">' + bodyHtml +
-        '</div>' +
-      '</section>'
-    );
+    return '<section class="gj-sub gj-sub-' + type + ' gj-practice" data-gj-practice="' + key + '">' +
+      '<div class="gj-sub-head"><button type="button" class="gj-sub-title" data-gj-practice-toggle="' + key +
+      '" aria-controls="' + panel + '" aria-expanded="' + expanded + '"' + (ids.length ? '' : ' disabled') + '>' +
+      '<span class="gj-sub-dot"></span>' + title + '<span class="gj-pill">' + (ids.length ? label : '') + '</span></button>' +
+      (reading ? '' : (practiceUndo.has(key) ? '<button type="button" class="mini-btn" data-gj-practice-undo="' + key + '">撤销</button>' : '') +
+        '<button type="button" class="mini-btn gj-redo" data-gj-practice-reset="' + key + '"' +
+        (dirty ? '' : ' disabled') + '>一键重做</button>') +
+      '</div><div id="' + panel + '" class="gj-practice-content"' + (expanded ? '' : ' hidden') + '>' + body + '</div></section>';
   }
+
+  function changePractice(btn) {
+    const { gjPracticeToggle, gjPracticeReset, gjPracticeUndo } = btn.dataset;
+    const key = gjPracticeToggle || gjPracticeReset || gjPracticeUndo;
+    const [uid, type] = key.split(':');
+    const u = unitMap.get(uid);
+    const { ids, scores, dirty } = practiceInfo(u, type);
+    if (!ids.length || reading && !gjPracticeToggle) return;
+    const old = btn.closest('[data-gj-practice]');
+    const y = old.getBoundingClientRect().top;
+    if (gjPracticeToggle) {
+      if (openPractice.has(key)) openPractice.delete(key);
+      else openPractice.add(key);
+    } else {
+      const previous = practiceUndo.get(key);
+      const before = ids.map(id => [id, scores[id], multiDrafts.get(id), mcqPeekExp.has(id)]);
+      if (gjPracticeReset) {
+        if (!dirty) return;
+        for (const id of ids) {
+          delete scores[id];
+          if (type === 'mcq') { multiDrafts.delete(id); mcqPeekExp.delete(id); }
+        }
+      } else {
+        for (const [id, score, draft, peek] of previous || []) {
+          if (score && !scores[id]) scores[id] = score;
+          if (type === 'mcq' && !multiDrafts.has(id) && scores[id] === score) {
+            if (draft) multiDrafts.set(id, draft);
+            if (peek) mcqPeekExp.add(id);
+          }
+        }
+      }
+      const wasDirty = syncDirty;
+      if (saveState() === false) {
+        syncDirty = wasDirty;
+        for (const [id, score, draft, peek] of before) {
+          if (score === undefined) delete scores[id];
+          else scores[id] = score;
+          if (type === 'mcq') {
+            if (draft) multiDrafts.set(id, draft);
+            else multiDrafts.delete(id);
+            if (peek) mcqPeekExp.add(id);
+            else mcqPeekExp.delete(id);
+          }
+        }
+        return;
+      }
+      if (gjPracticeReset) practiceUndo.set(key, before);
+      else practiceUndo.delete(key);
+      openPractice.add(key);
+    }
+    closeAllPopovers();
+    old.outerHTML = practiceHtml(u, type);
+    const toggle = contentRoot.querySelector('[data-gj-practice-toggle="' + key + '"]');
+    toggle.focus({ preventScroll: true });
+    const drift = toggle.closest('section').getBoundingClientRect().top - y;
+    if (drift) window.scrollBy({ top: drift, behavior: 'instant' });
+    refreshUnitMiniStats(uid);
+    refreshLayers();
+  }
+
+  function courseGroups() {
+    const groups = [];
+    for (const u of unitMap.values()) {
+      if (!groups.length || !u.continuousWithPrev) groups.push([]);
+      groups.at(-1).push(u);
+    }
+    return groups;
+  }
+
+  function unitHeader(u, expanded) {
+    const key = u.id + ':title';
+    return '<div class="gj-unit-head" data-gj-unit-head="' + u.id + '">' +
+      '<div class="gj-unit-head-left"><h2 class="gj-unit-title" data-gj-slot="' + key + '">' + slotContent(key) + '</h2></div>' +
+      '<button type="button" class="gj-unit-head-right" data-gj-unit-toggle="' + u.id + '" aria-expanded="' + expanded +
+      '" aria-label="展开或收起' + esc(u.title) + '"><span class="gj-unit-mini-stats" data-gj-unit-stats="' +
+      u.id + '">' + totals(getUnitStats(u)).join('/') + '</span><span class="gj-unit-chevron" aria-hidden="true">▼</span></button></div>';
+  }
+
+  function unitTools(u) {
+    const actions = renderUnitXhHeaderActionsHtml(u.id, getUnitStats(u).blanksTotal > 0);
+    return '<div class="gj-sub-head"><div class="gj-sub-title"><span class="gj-sub-dot"></span>消化清单</div>' +
+      '<div class="gj-sub-actions" data-gj-xh-actions="' + u.id + '">' + actions + '</div>' +
+      renderUnitXhRibbonHtml(u.id) + '</div>';
+  }
+
+  // A table can span multiple curriculum units. Keep the printed flow contiguous;
+  // each owner still has separate controls and two independent practice panels.
+  function renderCourseGroup(group, idx, groups) {
+    const first = group[0];
+    const expanded = group.some(u => openUnits.has(u.id));
+    if (expanded) group.forEach(u => openUnits.add(u.id));
+    let body = '';
+    if (expanded) {
+      body = '<section class="gj-sub gj-sub-xh">' + unitTools(first) +
+        group.map(u => '<div class="gj-blocks" data-gj-unit-xh="' + u.id + '">' +
+          u.blocks.map(b => '<div class="gj-block-wrap">' + renderBlockHtml(b.id) + '</div>').join('') + '</div>').join('') + '</section>' +
+        group.map((u, i) => '<div class="gj-unit-practice">' + (i ? unitHeader(u, true) + unitTools(u) : '') +
+          practiceHtml(u, 'pk') + practiceHtml(u, 'mcq') + '</div>').join('');
+    }
+    const title = first.id + ':partTitle';
+    const banner = first.partTitle && first.partTitle !== groups[idx - 1]?.[0].partTitle
+      ? '<div class="gj-part-banner" data-gj-part-unit="' + first.id + '"><div>' + esc(getSectionMetaInfo(activeSectionId).title) +
+        '</div><h1 class="gj-part-title" data-gj-slot="' + title + '">' + slotContent(title) + '</h1></div>' : '';
+    return banner + '<section class="gj-unit-card' + (expanded ? ' is-open' : '') +
+      (globalEditMode ? ' is-editing-blanks gj-mode-blank' : '') + '" data-gj-unit-card="' + first.id + '" data-gj-unit="' + first.id +
+      '">' + unitHeader(first, expanded) + '<div class="gj-unit-body" data-gj-unit-body="' + first.id + '">' + body + '</div></section>';
+  }
+
 
   function renderUnitView() {
     var units = [];
@@ -4358,16 +3898,7 @@
       return;
     }
 
-    var lastPartTitle = '';
-    var html = units.map(function (u) {
-      var prefix = '';
-      var pt = typeof u.partTitle === 'string' ? u.partTitle.trim() : '';
-      if (pt && pt !== lastPartTitle) {
-        prefix = '<div class="gj-part-banner" data-gj-part-unit="' + esc(u.id) + '"><div>' + esc(getSectionMetaInfo(activeSectionId).title) + '</div><h1 class="gj-part-title">' + esc(pt) + '</h1></div>';
-      }
-      lastPartTitle = pt;
-      return prefix + renderUnitCardHtml(u);
-    }).join('');
+    var html = courseGroups().map(renderCourseGroup).join('');
 
     if (orphans.length > 0) {
       var orphanId = '__orphan__';
@@ -4397,7 +3928,7 @@
 
     contentRoot.innerHTML = html;
     renderTree();
-    draw.refresh();
+    refreshLayers();
   }
 
   function renderQuizView() {
@@ -4448,7 +3979,7 @@
 
     contentRoot.innerHTML = filterBar + '<div class="gj-quiz-list">' + cardsHtml + '</div>';
     renderTree();
-    draw.refresh();
+    refreshLayers();
   }
 
   function renderMain() {
@@ -4460,53 +3991,66 @@
   }
 
   function rerenderBlock(blockId) {
+    if (unitMap.has(blockId)) {
+      for (const key of [blockId + ':title', blockId + ':partTitle']) {
+        const el = contentRoot.querySelector('[data-gj-slot="' + cssEsc(key) + '"]');
+        if (el) el.innerHTML = slotContent(key);
+      }
+    }
+    refreshLayers();
     var el = contentRoot.querySelector('[data-block-id="' + cssEsc(blockId) + '"]');
     if (el) el.outerHTML = renderBlockHtml(blockId);
   }
 
-  function rerenderUnitXh(uid) {
-    var u = unitMap.get(uid);
-    if (!u) return;
-    var isEditing = globalEditMode;
-    var card = contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(uid) + '"]');
-    if (card) {
-      card.classList.toggle('is-editing-blanks', isEditing);
-      card.classList.toggle('gj-mode-blank', isEditing);
-    }
-    var secEl = contentRoot.querySelector('[data-gj-unit-xh="' + cssEsc(uid) + '"]');
-    if (secEl) secEl.outerHTML = renderUnitXhSectionHtml(u, getUnitStats(u));
-    refreshUnitMiniStats(uid);
-    updateSectionBar();
+  function refreshLecture() {
+    const y = window.scrollY;
+    sectionSearchDocs.clear();
+    indexSectionData(activeSectionData);
+    renderMain();
     updateGlobalStats();
+    refreshLayers();
+    knowledge?.invalidate();
+    window.scrollTo({ top: y, behavior: 'instant' });
   }
 
-  function onBlankOverridesMutated(uid, blockId) {
-    if (utf8ByteLength(JSON.stringify({ overrides: blankOverrides })) > MAX_OVERRIDES_BYTES) {
-      blankOverrides = loadOverridesLocalCache();
-      showToast('挖空配置超过 512 KB，本次修改未保存', 3200);
-      return;
+  function changeBlanks(added, uid, undo = false) {
+    if (reading || utf8ByteLength(JSON.stringify(added)) > MAX_OVERRIDES_BYTES) {
+      showToast('自建空过多，请精简后重试');
+      return false;
     }
+    const before = blankOverrides.added;
+    const flags = [syncDirty, overridesDirty, overridesSyncStatus];
+    blankOverrides.added = added;
+    overridesDirty = !!currentUser;
+    if (currentUser && needsProjection) syncDirty = true;
+    overridesSyncStatus = currentUser ? 'saving' : 'local';
+    if (!cacheDraft()) {
+      blankOverrides.added = before;
+      [syncDirty, overridesDirty, overridesSyncStatus] = flags;
+      return false;
+    }
+    if (!undo) {
+      blankUndo.push({ uid, added: before });
+      if (blankUndo.length > 30) blankUndo.shift();
+    } else blankUndo.pop();
+    const y = window.scrollY;
     rebuildActiveBlanks();
-    if (blockId) {
-      rerenderBlock(blockId);
-      var hasOv = unitHasBlankOverrides(uid);
-      var ribbon = contentRoot.querySelector('[data-gj-be-ribbon="' + cssEsc(uid) + '"]');
-      if (ribbon) {
-        var resetBtn = ribbon.querySelector('[data-gj-unit-reset-overrides]');
-        if (resetBtn) resetBtn.disabled = !hasOv;
-      }
-      var actionsEl = contentRoot.querySelector('[data-gj-xh-actions="' + cssEsc(uid) + '"]');
-      var u = unitMap.get(uid);
-      if (actionsEl && u) {
-        actionsEl.innerHTML = renderUnitXhHeaderActionsHtml(uid, getUnitStats(u).blanksTotal > 0);
-      }
-      refreshUnitMiniStats(uid);
-      updateSectionBar();
-      updateGlobalStats();
-    } else {
-      rerenderUnitXh(uid);
+    const affected = Object.keys({ ...before, ...added }).filter(k => before[k] !== added[k]);
+    for (const key of affected) {
+      const slot = contentRoot.querySelector('[data-gj-slot="' + cssEsc(key) + '"]');
+      if (slot) slot.innerHTML = slotContent(key, !/:(kind|title|text)$/.test(key) || !blockMap.has(slotMap.get(key)?.blockId));
     }
-    saveBlankOverrides(false);
+    const actions = contentRoot.querySelector('[data-gj-xh-actions="' + cssEsc(uid) + '"]');
+    if (actions) actions.innerHTML = renderUnitXhHeaderActionsHtml(uid, getUnitStats(unitMap.get(uid)).blanksTotal > 0);
+    for (const ribbon of contentRoot.querySelectorAll('[data-gj-be-ribbon]')) ribbon.outerHTML = renderUnitXhRibbonHtml(ribbon.dataset.gjBeRibbon);
+    updateSectionBar();
+    updateGlobalStats();
+    refreshUnitMiniStats(uid);
+    refreshLayers();
+    knowledge?.invalidate();
+    window.scrollTo({ top:y, behavior:'instant' });
+    if (currentUser) flushCloudSync(false);
+    return true;
   }
 
   function rerenderBlank(blankId) {
@@ -4520,10 +4064,9 @@
   // Unit actions only change these answers. Keep other units, notes, ink and
   // open question editors mounted, including everything above the viewport.
   function rerenderUnitBlanks(uid) {
-    const unit = contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(uid) + '"]');
-    for (const wrap of unit.querySelectorAll('[data-gj-blank-wrap]')) {
+    for (const wrap of contentRoot.querySelectorAll('[data-gj-blank-wrap]')) {
       const info = blankMap.get(wrap.dataset.gjBlankWrap);
-      if (info) wrap.outerHTML = renderBlankHtml(info, false);
+      if (info?.unitId === uid) wrap.outerHTML = renderBlankHtml(info, false);
     }
     refreshUnitMiniStats(uid);
   }
@@ -4534,6 +4077,7 @@
     var card = contentRoot.querySelector('[data-gj-pk-card="' + cssEsc(pkId) + '"]');
     if (card) card.outerHTML = renderPkItemHtml(pkId);
     refreshUnitMiniStats(meta.unitId);
+    refreshLayers();
   }
 
   function updateQuizFilterCounts() {
@@ -4557,7 +4101,7 @@
     if (!q) return;
     var card = contentRoot.querySelector('[data-gj-mcq-card="' + cssEsc(mcqId) + '"]');
     if (card) card.outerHTML = renderMcqCardHtml(q);
-    draw.refresh();
+    refreshLayers();
     if (activeView === 'quiz') {
       updateQuizFilterCounts();
       updateDot(tree.querySelector('[data-toc-id="' + cssEsc(mcqId) + '"]'), Number(isMcqResolved(state.mcqs[mcqId])), 1);
@@ -4570,6 +4114,14 @@
   function refreshUnitMiniStats(unitId) {
     const slot = contentRoot.querySelector('[data-gj-unit-stats="' + cssEsc(unitId) + '"]');
     const u = unitMap.get(unitId);
+    if (u) for (const type of ['pk','mcq']) {
+      const panel = contentRoot.querySelector('[data-gj-practice="' + unitId + ':' + type + '"]');
+      if (!panel) continue;
+      const info = practiceInfo(u, type);
+      panel.querySelector('.gj-pill').textContent = info.ids.length ? info.label : '';
+      const redo = panel.querySelector('.gj-redo');
+      if (redo) redo.disabled = !info.dirty;
+    }
     const extra = u ? [] : getOrphanMcqs();
     const count = u ? totals(getUnitStats(u)) : [extra.filter(q => isMcqResolved(state.mcqs[q.id])).length, extra.length];
     if (slot) slot.textContent = count.join('/');
@@ -4611,7 +4163,7 @@
     closeAllPopovers();
     editingTextSlots.clear();
     editingTipBlocks.clear();
-    if (overridesDirty) saveBlankOverrides(true);
+    if (overridesDirty) flushCloudSync(false);
 
     var mySeq = ++loadSeq;
     if (!forceReload && sectionCache.has(secMeta.id)) {
@@ -4726,6 +4278,7 @@
     state.notes[targetKey] = (prior || []).slice();
     var newItem = {
       id: 'n-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      lectureView: state.lectureView,
       slotKey: slotKey,
       anchorText: anchorText,
       anchorScope: anchorScope,
@@ -5005,45 +4558,30 @@
     while (end > start && /\s/.test(meta.plainText[end - 1])) end--;
     if (end <= start) return;
 
-    var phrase = meta.plainText.slice(start, end);
-    if (phrase.length > 24) {
-      showToast('单次自定义挖空限制 1–24 字');
-      return;
+    const segments = new Intl.Segmenter('zh', { granularity: 'grapheme' }).segment(meta.plainText);
+    if (segments.containing(start)?.index !== start || (end < meta.plainText.length && segments.containing(end).index !== end)) {
+      return showToast('请选择完整的字形');
     }
-    if (/^[\s，。、；：！？“”‘’"'（）()【】《》—·…\-.,;:!?]+$/.test(phrase)) {
-      showToast('不能只把标点符号设为挖空');
-      return;
+    const list = (blankOverrides.added[slotKey] || []).slice();
+    const batch = [];
+    for (const match of meta.plainText.slice(start, end).matchAll(/[^\n]+/g)) {
+      const answer = match[0].trim();
+      if (!answer || !/[\p{L}\p{N}]/u.test(answer)) continue;
+      const left = start + match.index + match[0].indexOf(answer), right = left + answer.length;
+      if (answer.length > 80 || right > 16000) return showToast('请分段选择，每行最多 80 字');
+      if (list.some(b => left < b.end && b.start < right)) return showToast('所选内容与已有自建空重叠');
+      const id = 'gj-cb-' + crypto.randomUUID();
+      batch.push({ id, start: left, end: right, answer });
     }
-
-    var activeBlanks = getSlotActiveBlanks(slotKey);
-    if (activeBlanks.some(function (ab) { return ab.start < end && ab.end > start; })) {
-      showToast('所选范围与现有挖空重叠，请先点 × 取消原挖空');
-      return;
-    }
-
-    // Smart restore: if selection exactly matches a disabled original blank, restore it cleanly
-    var exactDisabledOrig = meta.origBlanks.find(function (ob) {
-      if (!isOrigBlankDisabled(ob.id)) return false;
-      var r = resolveBlankRangeInText(meta.plainText, ob.rawText || ob.answer, ob.start, ob.end, activeBlanks);
-      return r && r.start === start && r.end === end;
-    });
-    if (exactDisabledOrig) {
-      delete blankOverrides.disabled[exactDisabledOrig.id];
-      onBlankOverridesMutated(meta.unitId, meta.blockId);
-      return;
-    }
-
-    if (!blankOverrides.added) blankOverrides.added = {};
-    var list = (blankOverrides.added[slotKey] || []).slice();
-    var id = 'gj-cb-' + slotKey + '-' + start + '-' + end;
-    list.push({ id: id, start: start, end: end, answer: phrase });
-    list.sort(function (a, b) { return a.start - b.start; });
-    blankOverrides.added[slotKey] = list;
-    onBlankOverridesMutated(meta.unitId, meta.blockId);
+    if (!batch.length) return showToast('请至少选择一个字或数字');
+    markJustFinishedDragSelect();
+    list.push(...batch);
+    list.sort((a, b) => a.start - b.start);
+    changeBlanks({ ...blankOverrides.added, [slotKey]: list }, meta.unitId);
   }
 
   function handleContentSelection() {
-    if (draw.isOn()) return;
+    if (reading || draw.isOn()) return;
     var sel = window.getSelection();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return;
     var selectedStr = sel.toString().trim();
@@ -5119,7 +4657,8 @@
         while (e > s && /\s/.test(plain[e - 1])) e--;
         if (e > s) {
           var exactSlice = plain.slice(s, e);
-          if (exactSlice === cleanSelStr || exactSlice === rawText) {
+        if (exactSlice === cleanSelStr || exactSlice === rawText ||
+            exactSlice.replace(/\s+/g,'') === cleanSelStr.replace(/\s+/g,'')) {
             selStart = s;
             selEnd = e;
             matchedSlotQuote = exactSlice;
@@ -5202,6 +4741,7 @@
 
     if (!Array.isArray(state.hl[hlKey])) state.hl[hlKey] = [];
     var existing = state.hl[hlKey].find(function (it) {
+      if (it.q !== quote) return false;
       if (hasExactRange) {
         if (Number.isInteger(it.start) && Number.isInteger(it.end)) {
           return it.start === start && it.end === end;
@@ -5219,7 +4759,7 @@
         existing.end = end;
       }
     } else {
-      var newItem = { q: quote, c: colorIdx, t: Date.now() };
+      var newItem = { q: quote, lectureView: state.lectureView, c: colorIdx, t: Date.now() };
       if (hasExactRange) {
         newItem.start = start;
         newItem.end = end;
@@ -5233,7 +4773,7 @@
   }
 
   // ===== Span Jump & Flash =====
-  function jumpToBlockQuote(blockId, quote) {
+  function jumpToBlockQuote(blockId, quote, slotKey) {
     var entry = blockMap.get(blockId);
     if (!entry) {
       showToast('未在当前板块找到对应讲义段落');
@@ -5248,11 +4788,15 @@
     }
 
     var prevBlockId = flashTarget ? flashTarget.blockId : null;
-    flashTarget = { blockId: blockId, quote: quote };
+    if (slotKey && !slotMap.get(slotKey)?.plainText.includes(quote)) {
+      showToast('当前版本的引文已变化，可切换至跟课正本查看');
+      return;
+    }
+    flashTarget = { blockId, quote, slotKey };
     if (prevBlockId && prevBlockId !== blockId) rerenderBlock(prevBlockId);
     rerenderBlock(blockId);
 
-    var targetEl = contentRoot.querySelector('[data-block-id="' + cssEsc(blockId) + '"]');
+    const targetEl = contentRoot.querySelector(slotKey ? '[data-gj-slot="' + cssEsc(slotKey) + '"]' : '[data-block-id="' + cssEsc(blockId) + '"]');
     if (targetEl) {
       targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -5304,7 +4848,7 @@
       } else {
         editingTextSlots.clear();
         editingTipBlocks.clear();
-        if (overridesDirty) saveBlankOverrides(true);
+        if (overridesDirty) flushCloudSync(false);
       }
       renderMain();
     });
@@ -5312,9 +4856,12 @@
 
   if (sectionBarEl) {
     sectionBarEl.addEventListener('click', function (e) {
+      if (e.target.closest('[data-gj-version],[data-gj-history]')) {
+        openVersionDialog(!!e.target.closest('[data-gj-history]'));
+        return;
+      }
       if (e.target.closest('#gjExpandAllUnits')) {
         unitMap.forEach(function (u) { openUnits.add(u.id); });
-        if (getOrphanMcqs().length > 0) openUnits.add('__orphan__');
         renderUnitView();
         return;
       }
@@ -5322,7 +4869,7 @@
         openUnits.clear();
         editingTextSlots.clear();
         editingTipBlocks.clear();
-        if (overridesDirty) saveBlankOverrides(true);
+        if (overridesDirty) flushCloudSync(false);
         renderUnitView();
         return;
       }
@@ -5342,21 +4889,8 @@
   if (btnReset) {
     btnReset.addEventListener('click', function () {
       if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮、手账笔记、涂鸦与个人批注将保留）')) return;
-      var preservedHl = state.hl || {};
-      var preservedNotes = state.notes || {};
-      var preservedMcqMarks = state.mcqMarks || {};
-      var preservedTipEdits = state.tipEdits || {};
-      var preservedTextEdits = state.textEdits || {};
-      var preservedDrawings = state.drawings || {};
-      var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
-      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, marginNotes: state.marginNotes });
-      state.hl = preservedHl;
-      state.notes = preservedNotes;
-      state.mcqMarks = preservedMcqMarks;
-      state.tipEdits = preservedTipEdits;
-      state.textEdits = preservedTextEdits;
-      state.drawings = preservedDrawings;
-      state.ui = preservedUi;
+      state = { ...state, blanks: {}, pk: {}, mcqs: {} };
+      practiceUndo.clear();
       multiDrafts.clear();
       mcqPeekExp.clear();
       closeAllPopovers();
@@ -5431,6 +4965,133 @@
     saveState(true);
   });
 
+  function changeVersion(view, changes = [], undo = false) {
+    if (reading) return;
+    let next = V2.setView(versionSession, view);
+    if (undo) next = V2.undo(next);
+    for (const [key, choice] of changes) next = V2.setSlot(bookIndex, next, key, choice);
+    const nextState = V2.applyView(bookIndex, next, { ownerId: owner(), state });
+    if (utf8ByteLength(JSON.stringify(nextState)) > MAX_STATE_BYTES) {
+      return showToast('进度空间不足，请先导出旧版记录并精简，未删除原有内容');
+    }
+    versionSession = next;
+    state = nextState;
+    refreshLecture();
+    saveState();
+  }
+
+  function oldRecords() {
+    const raw = JSON.parse(backup.rawState), config = JSON.parse(backup.rawOverrides);
+    const counts = ledger.counts;
+    const labels = { automatic: '已迁移', equivalent: '原位保留', pending: '待核对', history: '仅存档' };
+    const groups = { pending: [], history: [], automatic: [], equivalent: [] };
+    for (const rec of ledger.records) {
+      const [field] = rec.path;
+      const value = rec.path.reduce((v, k) => v?.[k], ['added','disabled'].includes(field) ? config : raw);
+      const category = ({ drawings: '画笔快照', hl: '高亮', notes: '批注', blanks: '旧空作答', added: '自建空',
+        marginNotes: '页边笔记', textEdits: '改字', tipEdits: '卡片改字' })[field] || field;
+      groups[rec.status].push('<details><summary>' + esc(category + ' · ' + rec.path.slice(1).join(' / ')) +
+        '</summary><pre>' + esc(JSON.stringify(value, null, 2)) + '</pre></details>');
+    }
+    return '<p>共 ' + counts.total + ' 条原始记录。待核对的引文、画笔和旧空成绩保留在此，不会自动挂到相似文字。</p>' +
+      '<button type="button" class="mini-btn" data-gj-export>下载原始快照</button>' +
+      Object.keys(groups).filter(k => groups[k].length).map(k => '<details ' + (k === 'pending' ? 'open' : '') +
+        '><summary>' + labels[k] + '（' + counts[k] + '）</summary>' + groups[k].join('') + '</details>').join('');
+  }
+
+  function comparisonHtml() {
+    const keys = new Set([...Object.keys(versionSession.drafts), ...Object.keys(versionSession.choices)]);
+    for (const oldKey of Object.keys(versionSession.edits)) {
+      for (const { slotKey } of V2.aliases(bookIndex, oldKey)) keys.add(slotKey);
+    }
+    const details = [...keys].map(key => {
+      const { official, personal, origins } = V2.compare(bookIndex, versionSession, key);
+      return '<details><summary>' + esc((official || personal).slice(0, 36)) + '</summary>' +
+        '<b>最新正本</b><pre>' + esc(official) + '</pre><b>我的版本</b><pre>' + esc(personal) + '</pre>' +
+        origins.filter(o => o.status !== 'unchanged').map(o =>
+          '<b>原版</b><pre>' + esc(o.original) + '</pre><b>我的原改字</b><pre>' + esc(o.edited) +
+          '</pre><button type="button" class="mini-btn" data-gj-adopt="' + esc(key) + '" data-old="' + esc(o.oldSlotKey) +
+          '">使用这份原改字</button>').join('') + '<button type="button" class="mini-btn" data-gj-adopt="' +
+          esc(key) + '">采纳最新正本</button></details>';
+    }).join('');
+    return '<p>跟课正本按原书排版。修改文字只影响我的版本，切换后原文不匹配的自建空会暂停。</p>' +
+      '<button type="button" class="mini-btn" data-gj-view="official" aria-pressed="' + (state.lectureView === 'official') +
+      '">跟课正本</button><button type="button" class="mini-btn" data-gj-view="personal" aria-pressed="' +
+      (state.lectureView === 'personal') + '">我的版本</button>' +
+      (versionSession.history.length ? '<button type="button" class="mini-btn" data-gj-version-undo>撤销上次改字</button>' : '') +
+      (currentUser?.isAdmin ? '<button type="button" class="mini-btn" data-gj-legacy>查看旧共享挖空</button>' : '') +
+      (details ? '<h3>查看我的原改字</h3>' + details : '');
+  }
+
+  async function legacyBlanks(dialog) {
+    if (!currentUser?.isAdmin) return;
+    const seq = authSeq;
+    const { overrides } = await request('blank-overrides');
+    if (seq !== authSeq || !dialog.open) return;
+    const prior = JSON.parse(backup.rawState);
+    const projected = projectBackup(V2.snapshot({ ownerId: owner(), state: prior, overrides }), true);
+    const candidates = new Map();
+    for (const [slot, items] of Object.entries(projected.added)) {
+      for (const current of items) candidates.set(current.id, { slot, current });
+    }
+    const list = Object.entries(overrides.added || {}).flatMap(([key, items]) => items.map(b => {
+      const id = projected.blankAliases[b.id];
+      const { slot, current } = candidates.get(id) || {};
+      const row = document.createElement('p');
+      row.textContent = key + ' · ' + b.answer + ' ';
+      if (current && !current.answer.includes('\n') && projected.activeIds.includes(id)) {
+        const btn = document.createElement('button');
+        btn.className = 'mini-btn';
+        btn.textContent = '导入到我的自建空';
+        btn.onclick = () => {
+          if (seq !== authSeq) return;
+          const existing = blankOverrides.added[slot] || [];
+          const meta = bookIndex.next.get(slot);
+          if (V2.visibleText(meta, state).slice(current.start, current.end) !== current.answer ||
+              existing.some(x => x.start < current.end && x.end > current.start)) {
+            btn.textContent = '已有重叠或版本不同';
+            return;
+          }
+          const added = { ...blankOverrides.added, [slot]: [...existing, current].sort((a,b) => a.start - b.start) };
+          if (changeBlanks(added, meta.unitId)) { btn.disabled = true; btn.textContent = '已导入'; refreshLecture(); }
+        };
+        row.append(btn);
+      } else row.append('待核对');
+      return row;
+    }));
+    dialog.querySelector('article').replaceChildren('只读存档 · ' + list.length + ' 个旧共享挖空', ...list);
+  }
+
+  function openVersionDialog(history) {
+    if (reading) return;
+    versionDialog?.remove();
+    const dialog = versionDialog = document.createElement('dialog');
+    dialog.className = 'gj-version-dialog';
+    dialog.innerHTML = '<header><strong>' + (history ? '旧版记录' : '讲义版本') +
+      '</strong><form method="dialog"><button class="mini-btn">关闭</button></form></header><article>' +
+      (history ? oldRecords() : comparisonHtml()) + '</article>';
+    dialog.addEventListener('click', e => {
+      const b = e.target.closest('button')?.dataset;
+      if (!b) return;
+      if (b.gjView) {
+        dialog.close();
+        changeVersion(b.gjView);
+      } else if (b.gjAdopt || b.gjVersionUndo != null) {
+        changeVersion(versionSession.view, b.gjAdopt ? [[b.gjAdopt, b.old ? { oldSlotKey: b.old } : 'official']] : [], !b.gjAdopt);
+        dialog.querySelector('article').innerHTML = comparisonHtml();
+      } else if (b.gjLegacy != null) legacyBlanks(dialog).catch(() => showToast('旧版存档暂时无法读取'));
+      else if (b.gjExport != null) {
+        const link = document.createElement('a');
+        link.download = 'gongji-v1.json';
+        link.href = URL.createObjectURL(new Blob([backup.rawState], { type: 'application/json' }));
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 5000);
+      }
+    });
+    document.body.append(dialog);
+    dialog.showModal();
+  }
+
   function saveTipEdit(blockId) {
     var entry = blockMap.get(blockId);
     if (!entry || !entry.block || entry.block.type !== 'tip') return;
@@ -5445,23 +5106,8 @@
       if (textInp) textInp.focus();
       return;
     }
-    var origTitle = String(entry.block.title || '').trim();
-    var origText = String(entry.block.text || '');
-    if (!state.tipEdits || typeof state.tipEdits !== 'object') state.tipEdits = {};
-    if (newTitle === origTitle && newText === origText) {
-      delete state.tipEdits[blockId];
-    } else {
-      state.tipEdits[blockId] = {
-        title: newTitle,
-        text: newText,
-        updatedAt: Date.now(),
-      };
-    }
     editingTipBlocks.delete(blockId);
-    saveState();
-    rerenderBlock(blockId);
-    knowledge?.invalidate();
-    showToast('已保存个人卡片');
+    changeVersion('personal', [[blockId + ':title', { text: newTitle }], [blockId + ':text', { text: newText }]]);
   }
 
   function cancelTipEdit(blockId) {
@@ -5470,14 +5116,8 @@
   }
 
   function restoreTipEdit(blockId) {
-    if (state.tipEdits && Object.prototype.hasOwnProperty.call(state.tipEdits, blockId)) {
-      delete state.tipEdits[blockId];
-    }
     editingTipBlocks.delete(blockId);
-    saveState();
-    rerenderBlock(blockId);
-    knowledge?.invalidate();
-    showToast('已恢复讲义原版内容');
+    changeVersion(versionSession.view, [[blockId + ':title', 'official'], [blockId + ':text', 'official']]);
   }
 
   function saveTextEdit(slotKey) {
@@ -5492,26 +5132,8 @@
       if (inp) inp.focus();
       return;
     }
-    if (!state.textEdits || typeof state.textEdits !== 'object') state.textEdits = {};
-    if (newText === meta.origPlainText || newText === meta.origMarkupText) {
-      delete state.textEdits[slotKey];
-    } else {
-      state.textEdits[slotKey] = {
-        text: newText,
-        updatedAt: Date.now(),
-      };
-    }
     editingTextSlots.delete(slotKey);
-    syncSlotPlainText(slotKey);
-    syncBlockRestoredText(meta.blockId);
-    rebuildActiveBlanks();
-    saveState();
-    rerenderBlock(meta.blockId);
-    refreshUnitMiniStats(meta.unitId);
-    updateSectionBar();
-    updateGlobalStats();
-    knowledge?.invalidate();
-    showToast('已保存文字修改');
+    changeVersion('personal', [[slotKey, { text: newText }]]);
   }
 
   function cancelTextEdit(slotKey) {
@@ -5521,22 +5143,8 @@
   }
 
   function restoreTextEdit(slotKey) {
-    var meta = slotMap.get(slotKey);
-    if (!meta) return;
-    if (state.textEdits && Object.prototype.hasOwnProperty.call(state.textEdits, slotKey)) {
-      delete state.textEdits[slotKey];
-    }
     editingTextSlots.delete(slotKey);
-    syncSlotPlainText(slotKey);
-    syncBlockRestoredText(meta.blockId);
-    rebuildActiveBlanks();
-    saveState();
-    rerenderBlock(meta.blockId);
-    refreshUnitMiniStats(meta.unitId);
-    updateSectionBar();
-    updateGlobalStats();
-    knowledge?.invalidate();
-    showToast('已恢复原文');
+    changeVersion(versionSession.view, [[slotKey, 'official']]);
   }
 
   contentRoot.addEventListener('keydown', function (e) {
@@ -5594,11 +5202,13 @@
       // Grading replaces the whole wrapper. Use its stable id in the new DOM,
       // including table cells and custom blanks, and never wrap to the top.
       const current = contentRoot.querySelector('[data-gj-blank-wrap="' + cssEsc(bid) + '"]');
-      const unit = current?.closest('[data-gj-unit-card]');
-      for (const next of unit?.querySelectorAll('input[data-gj-blank-input]:enabled') || []) {
+      for (const next of contentRoot.querySelectorAll('input[data-gj-blank-input]:enabled')) {
+        if (blankMap.get(next.dataset.gjBlankInput)?.unitId !== info.unitId) continue;
         if (!(current.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
         if (next.value.trim() || !next.getClientRects().length) continue;
-        next.focus();
+        next.focus({ preventScroll: true });
+        const rect = next.getBoundingClientRect();
+        if (rect.top < stack() || rect.bottom > innerHeight) next.scrollIntoView({ block: 'center' });
         break;
       }
     }
@@ -5612,6 +5222,12 @@
   });
 
   contentRoot.addEventListener('click', function (e) {
+    const practice = e.target.closest('[data-gj-practice-toggle],[data-gj-practice-reset],[data-gj-practice-undo]');
+    if (practice) {
+      e.stopPropagation();
+      changePractice(practice);
+      return;
+    }
     // Retry failed section load
     var retryBtn = e.target.closest('[data-gj-retry-section]');
     if (retryBtn) {
@@ -5687,92 +5303,33 @@
 
     // Blank Edit Mode controls (恢复默认 / 取消原空 / 恢复原空 / 删除自定义空)
 
-    var resetOverridesBtn = e.target.closest('[data-gj-unit-reset-overrides]');
-    if (resetOverridesBtn) {
-      var resetUid = resetOverridesBtn.dataset.gjUnitResetOverrides;
-      if (!unitHasBlankOverrides(resetUid)) return;
-      if (!confirm('确定恢复本单元的默认挖空设置吗？')) return;
-      var origIds = unitOrigBlanksMap.get(resetUid) || [];
-      for (var oi = 0; oi < origIds.length; oi++) {
-        if (blankOverrides.disabled) delete blankOverrides.disabled[origIds[oi]];
+    if (globalEditMode) {
+      if (e.target.closest('[data-gj-undo-blanks]')) {
+        const prev = blankUndo.at(-1);
+        if (prev) changeBlanks(prev.added, prev.uid, true);
+        return;
       }
-      var slotKeys = unitSlotKeysMap.get(resetUid) || [];
-      var removedState = false;
-      for (var si = 0; si < slotKeys.length; si++) {
-        var sk = slotKeys[si];
-        var oldAdded = blankOverrides.added && blankOverrides.added[sk];
-        if (Array.isArray(oldAdded)) {
-          for (var ai = 0; ai < oldAdded.length; ai++) {
-            if (oldAdded[ai] && state.blanks[oldAdded[ai].id]) {
-              delete state.blanks[oldAdded[ai].id];
-              removedState = true;
-            }
-          }
-          delete blankOverrides.added[sk];
+      const reset = e.target.closest('[data-gj-unit-reset-overrides]');
+      if (reset) {
+        const uid = reset.dataset.gjUnitResetOverrides;
+        const count = unitOverrides(uid).length;
+        if (count && confirm('清除此单元的 ' + count + ' 个自建空？本次编辑中可撤销。')) {
+          const added = { ...blankOverrides.added };
+          for (const key of unitSlotKeysMap.get(uid) || []) delete added[key];
+          changeBlanks(added, uid);
         }
+        return;
       }
-      if (removedState) saveState();
-      onBlankOverridesMutated(resetUid, null);
-      showToast('已恢复本单元默认挖空');
-      return;
-    }
-
-    var beDisableBtn = e.target.closest('[data-gj-be-disable]');
-    if (beDisableBtn) {
-      var disBid = beDisableBtn.dataset.gjBeDisable;
-      var origInfoDis = origBlankMap.get(disBid);
-      if (origInfoDis) {
-        if (!blankOverrides.disabled) blankOverrides.disabled = {};
-        blankOverrides.disabled[disBid] = true;
-        onBlankOverridesMutated(origInfoDis.unitId, origInfoDis.blockId);
+      const remove = e.target.closest('[data-gj-be-remove]');
+      if (remove) {
+        if (e.detail && justFinishedDragSelect) return;
+        const [key, id] = remove.dataset.gjBeRemove.split('|');
+        const added = { ...blankOverrides.added };
+        added[key] = added[key].filter(b => b.id !== id);
+        if (!added[key].length) delete added[key];
+        changeBlanks(added, slotMap.get(key).unitId);
+        return;
       }
-      return;
-    }
-
-    var beRestoreBtn = e.target.closest('[data-gj-be-restore]');
-    if (beRestoreBtn) {
-      var resBid = beRestoreBtn.dataset.gjBeRestore;
-      var origInfoRes = origBlankMap.get(resBid);
-      if (origInfoRes) {
-        if (blankOverrides.disabled) delete blankOverrides.disabled[resBid];
-        var resMeta = slotMap.get(origInfoRes.slotKey);
-        var resPlain = resMeta ? (resMeta.plainText || '') : '';
-        var resRange = resolveBlankRangeInText(resPlain, origInfoRes.rawText || origInfoRes.answer, origInfoRes.start, origInfoRes.end, []);
-        var rStart = resRange ? resRange.start : origInfoRes.start;
-        var rEnd = resRange ? resRange.end : origInfoRes.end;
-        var addedForSlot = blankOverrides.added && blankOverrides.added[origInfoRes.slotKey];
-        if (Array.isArray(addedForSlot) && addedForSlot.length > 0) {
-          var keptRes = addedForSlot.filter(function (it) {
-            var overlap = it.start < rEnd && it.end > rStart;
-            if (overlap && state.blanks[it.id]) delete state.blanks[it.id];
-            return !overlap;
-          });
-          if (keptRes.length > 0) blankOverrides.added[origInfoRes.slotKey] = keptRes;
-          else delete blankOverrides.added[origInfoRes.slotKey];
-        }
-        onBlankOverridesMutated(origInfoRes.unitId, origInfoRes.blockId);
-      }
-      return;
-    }
-
-    var beRemoveBtn = e.target.closest('[data-gj-be-remove]');
-    if (beRemoveBtn) {
-      var rmParts = beRemoveBtn.dataset.gjBeRemove.split('|');
-      var rmSlotKey = rmParts[0];
-      var rmCbid = rmParts[1];
-      var rmMeta = slotMap.get(rmSlotKey);
-      var rmList = blankOverrides.added && blankOverrides.added[rmSlotKey];
-      if (rmMeta && Array.isArray(rmList)) {
-        var keptRm = rmList.filter(function (it) { return it.id !== rmCbid; });
-        if (keptRm.length > 0) blankOverrides.added[rmSlotKey] = keptRm;
-        else delete blankOverrides.added[rmSlotKey];
-        if (state.blanks[rmCbid]) {
-          delete state.blanks[rmCbid];
-          saveState();
-        }
-        onBlankOverridesMutated(rmMeta.unitId, rmMeta.blockId);
-      }
-      return;
     }
 
     // Add unit-level journal note (+ 记笔记)
@@ -5826,10 +5383,15 @@
 
     // Toggle unit accordion
     var unitToggle = e.target.closest('[data-gj-unit-toggle]');
+    if (!unitToggle && !globalEditMode && !e.target.closest('input,button,textarea,[data-gj-blank-wrap]') && getSelection()?.isCollapsed) {
+      unitToggle = e.target.closest('[data-gj-unit-head]')?.querySelector('[data-gj-unit-toggle]');
+    }
     if (unitToggle) {
       var uid = unitToggle.dataset.gjUnitToggle;
       if (openUnits.has(uid)) {
-        openUnits.delete(uid);
+        const group = courseGroups().find(g => g.some(u => u.id === uid));
+        if (group) group.forEach(u => openUnits.delete(u.id));
+        else openUnits.delete(uid);
         editingTextSlots.forEach(function (sk) {
           var sm = slotMap.get(sk);
           if (sm && sm.unitId === uid) editingTextSlots.delete(sk);
@@ -5838,7 +5400,7 @@
           var be = blockMap.get(bid);
           if (be && be.unitId === uid) editingTipBlocks.delete(bid);
         });
-        if (overridesDirty) saveBlankOverrides(true);
+        if (overridesDirty) flushCloudSync(false);
       } else {
         openUnits.add(uid);
         if (uid !== '__orphan__') {
@@ -5882,6 +5444,9 @@
     }
 
     // Unit-wide blank actions
+    if (globalEditMode && e.target.closest('[data-gj-unit-grade-blanks],[data-gj-unit-reveal-blanks],[data-gj-unit-clear-blanks]')) {
+      setGlobalEditMode(false);
+    }
     var gradeUnitBtn = e.target.closest('[data-gj-unit-grade-blanks]');
     if (gradeUnitBtn) {
       var gUid = gradeUnitBtn.dataset.gjUnitGradeBlanks;
@@ -6007,7 +5572,7 @@
     // Jump to block & quote from paikeng span
     var jumpSpanBtn = e.target.closest('[data-gj-jump-block]');
     if (jumpSpanBtn) {
-      jumpToBlockQuote(jumpSpanBtn.dataset.gjJumpBlock, jumpSpanBtn.dataset.gjJumpQuote);
+      jumpToBlockQuote(jumpSpanBtn.dataset.gjJumpBlock, jumpSpanBtn.dataset.gjJumpQuote, jumpSpanBtn.dataset.gjJumpSlot);
       return;
     }
 
@@ -6151,144 +5716,142 @@
     authArea.addEventListener('click', function (e) {
       if (e.target.closest('#btnLogout')) {
         flushCloudSync(true);
-        flushBlankOverridesSync(true);
       }
     }, true);
   }
 
-  async function syncBlankOverridesAfterAuth(user, preloadedServerOverrides) {
-    var seq = authSeq;
-    var server = preloadedServerOverrides !== undefined
-      ? preloadedServerOverrides : await fetchBlankOverridesFromServer();
-    if (seq !== authSeq) return;
-    var local = loadOverridesLocalCache();
-    blankOverrides = local;
-    overridesReady = !!server;
+  function projectBackup(snap, shared = false) {
+    const original = JSON.parse(snap.rawState);
+    const own = shared ? JSON.parse(snap.rawOverrides) : original.userBlanks || {};
+    const ownedBlankIds = Object.values(own.added || {}).flat().map(x => x.id);
+    return V2.project(bookIndex, V2.begin(bookIndex, snap, { ownedBlankIds }));
+  }
+
+  function toCurrent(raw, revision) {
+    return normalizeState(raw?.contentVersion === 2 ? raw :
+      projectBackup(V2.snapshot({ ownerId: owner(), state: raw || {}, revision })).state);
+  }
+
+  function resumeView() {
+    versionSession = V2.resume(bookIndex, { ownerId: owner(), state }, backup);
+    state = V2.applyView(bookIndex, versionSession, { ownerId: owner(), state });
+  }
+
+  async function hydrateUserState(user, skipSectionSwitch) {
+    const seq = ++authSeq;
+    ++loadSeq;
+    ++jumpSeq;
+    clearTimeout(jumpFlashTimer);
+    clearTimeout(flashTimer);
+    lastJumpFlashEl = flashTarget = null;
+    margins?.destroy();
+    margins = saving = versionSession = backup = ledger = null;
+    versionDialog?.remove();
+    versionDialog = null;
+    clearTimeout(syncTimer);
+    currentUser = user;
+    cloudReady = syncDirty = overridesDirty = false;
     overridesSyncStatus = 'local';
-    if (server) {
-      var pending = false;
-      var base = emptyBlankOverrides();
+    state = emptyState();
+    blankOverrides = { contentVersion: 2, added: {} };
+    stateBase = blankBase = null;
+    multiDrafts.clear(); mcqPeekExp.clear(); stmtFlags.clear();
+    openUnits.clear(); openPractice.clear(); practiceUndo.clear(); blankUndo.length = 0;
+    sectionSearchDocs.clear();
+    slotMap.clear(); blankMap.clear();
+    tree.replaceChildren();
+    statBlanksOk.closest('.gj-stat-pill').hidden = true;
+    closeAllPopovers();
+    setGlobalEditMode(false, { silent: true });
+    draw.registerHost(drawHost);
+    contentRoot.replaceChildren();
+    sectionBarEl.replaceChildren();
+    const key = getActiveStorageKey();
+    const cached = local(key), draft = local(key + '_pending');
+    const cachedBlanks = local(key + '_blanks_v2');
+    const ownerId = owner();
+    let remote, privateBlanks, archived;
+    if (user) {
       try {
-        pending = !!localStorage.getItem(BLANK_OVERRIDES_PENDING_KEY);
-        base = normalizeBlankOverridesObj(JSON.parse(localStorage.getItem(BLANK_BASE_KEY)));
-      } catch (e) {}
-      blankOverrides = pending ? reconcileOverrides(server, local, base) : server;
-      try { localStorage.setItem(BLANK_BASE_KEY, JSON.stringify(server)); } catch (e) {}
-      saveOverridesLocalCache(blankOverrides);
-      if (JSON.stringify(blankOverrides) !== JSON.stringify(server)) {
-        if (user) saveBlankOverrides(true);
-      } else {
-        try { localStorage.removeItem(BLANK_OVERRIDES_PENDING_KEY); } catch (e) {}
-        if (user) overridesSyncStatus = 'ok';
+        [remote, privateBlanks] = await Promise.all([request('state'), request('user-blanks')]);
+        if (remote.state?.contentVersion === 2) archived = await request('state?version=1');
+      } catch {
+        if (seq !== authSeq) return;
+        remote = privateBlanks = null;
+        showToast('未能读取云端，暂存本账号草稿。请联网后刷新', 5000);
       }
     }
-    rebuildActiveBlanks();
-  }
-
-  async function hydrateUserState(user, skipSectionSwitch, preloadedServerOverrides) {
-    var seq = ++authSeq;
-    margins?.destroy();
-    margins = null;
-    overridesReady = overridesDirty = overridesSaving = false;
-    clearTimeout(overridesSaveTimer);
-    currentUser = user;
-    cloudReady = false;
-    multiDrafts.clear();
-    mcqPeekExp.clear();
-    stmtFlags.clear();
-    draw.registerHost(drawHost);
-    setGlobalEditMode(false, { silent: true });
-    closeAllPopovers();
-    syncDirty = false;
-    clearTimeout(syncTimer);
-
-    if (!user) {
-      state = loadLocalState(GUEST_KEY);
-      sectionSearchDocs.clear();
-      activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
-      syncAllSlotPlainTexts();
-      await syncBlankOverridesAfterAuth(null, preloadedServerOverrides);
-      if (seq !== authSeq) return;
-      updateGlobalStats();
-      await selectSection(state.ui.section, false);
-      return;
-    }
-
-    var guestState = loadLocalState(GUEST_KEY);
-    var localUserState = loadLocalState(getActiveStorageKey(), true);
-    var serverState = null;
-
-    var statePromise = window.ZZApi ? window.ZZApi.getModuleState(MODULE_ID) : Promise.resolve(null);
-    var ovPromise = preloadedServerOverrides !== undefined
-      ? Promise.resolve(preloadedServerOverrides)
-      : fetchBlankOverridesFromServer();
-
-    var fetched = await Promise.all([statePromise, ovPromise]);
     if (seq !== authSeq) return;
-
-    var res = fetched[0];
-    var serverOv = fetched[1];
-    if (res && res.ok && res.data && res.data.state && typeof res.data.state === 'object') {
-      serverState = res.data.state;
+    cloudReady = !!remote;
+    const pending = draft?.ownerId === ownerId ? draft : null;
+    const raw = remote?.state ?? cached ?? {};
+    needsProjection = !!user && raw.contentVersion !== 2;
+    stateRevision = remote?.revision ?? pending?.stateRevision ?? 0;
+    blankRevision = privateBlanks?.revision ?? cachedBlanks?.revision ?? 0;
+    const prior = raw.contentVersion === 2 ? archived?.state ?? local(key + '_v1') ?? {} : raw;
+    backup = V2.snapshot({ ownerId, state: prior, revision: archived?.revision ?? stateRevision });
+    ledger = projectBackup(backup);
+    if (!reading && raw.contentVersion !== 2 && ledger.counts.total && (!user || !remote)) {
+      localStorage.setItem(key + '_v1', backup.rawState);
     }
-
-    await syncBlankOverridesAfterAuth(user, serverOv);
-    if (seq !== authSeq) return;
-
-    var baseUserState = serverState || localUserState;
-    // Recover unsent local records without replacing conflicting account keys.
-    var recovered = false;
-    if (serverState && localUserState) {
-      try {
-        if (localStorage.getItem(getActiveStorageKey() + '_pending')) {
-          var recovery = mergeGuestIntoUser(serverState, localUserState);
-          if (Object.keys(recovery.deferredInk).length) {
-            localStorage.setItem(getActiveStorageKey() + '_unsynced_ink', JSON.stringify(recovery.deferredInk));
-            showToast('笔迹合并超限，未同步的笔迹已单独保存在本机', 4500);
-          }
-          baseUserState = recovery.merged;
-          recovered = recovery.changed;
-        }
-      } catch (e) {}
+    state = normalizeState(raw.contentVersion === 2 ? raw : ledger.state);
+    stateBase = structuredClone(state);
+    const ownCache = cachedBlanks?.ownerId === ownerId ? cachedBlanks.added : null;
+    blankBase = privateBlanks?.added ?? ownCache ?? {};
+    blankOverrides.added = structuredClone(blankBase);
+    if (raw.contentVersion !== 2 && !blankRevision && !Object.keys(ownCache || {}).length) {
+      blankOverrides.added = ledger.added;
+      overridesDirty = !!user && Object.keys(ledger.added).length > 0;
     }
-    var mergeRes = hasProgressEntries(guestState)
-      ? mergeGuestIntoUser(baseUserState, guestState)
-      : { merged: normalizeState(baseUserState), changed: false };
-
-    cloudReady = !!serverState;
-    state = mergeRes.merged;
-    sectionSearchDocs.clear();
-    // Navigation is saved locally without a cloud write on every tab switch.
-    if (localUserState) state.ui = localUserState.ui;
-    activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
-    syncAllSlotPlainTexts();
-    rebuildActiveBlanks();
-
-    var shouldSync = recovered || mergeRes.changed;
-    saveState(!shouldSync);
-    if (cloudReady && hasProgressEntries(guestState)) {
-      try {
-        if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
-          const rest = ZZQuizState.unmergedMargins(state, guestState);
-          if (Object.keys(mergeRes.deferredInk).length || rest.length) {
-            localStorage.setItem(GUEST_KEY, JSON.stringify({ drawings: mergeRes.deferredInk, marginNotes: rest }));
-            showToast('超限的笔迹或页边笔记已保留在游客记录中，请精简后重试', 4500);
-          } else localStorage.removeItem(GUEST_KEY);
-        }
-      } catch (e) {}
+    // Replay unsent deltas with their original revision; a stale write triggers the same guarded merge as a live tab.
+    if (user && pending?.syncDirty && cached) {
+      state = toCurrent(cached, pending.stateRevision);
+      stateBase = pending.stateBase;
+      stateRevision = pending.stateRevision;
+      syncDirty = true;
+    } else if (user && draft === 1 && cached) {
+      state = mergeGuestIntoUser(state, toCurrent(cached)).merged;
+      syncDirty = true;
     }
-    setSyncDot(!cloudReady ? 'err' : (shouldSync ? 'syncing' : 'ok'));
-    if (!cloudReady) showToast('云端进度读取失败，本次仅保存在本机，请联网后刷新', 4000);
-
-    if (!skipSectionSwitch && manifest && state.ui.section && state.ui.section !== activeSectionId) {
-      await selectSection(state.ui.section, false);
+    if (user && pending?.overridesDirty && ownCache) {
+      blankBase = pending.blankBase;
+      blankOverrides.added = ownCache;
+      blankRevision = pending.blankRevision;
+      overridesDirty = true;
+    }
+    if (cached?.ui && user) state.ui = normalizeState(cached).ui;
+    const guest = user && !reading && remote && local(GUEST_KEY);
+    let transfer;
+    if (hasProgressEntries(guest)) {
+      transfer = mergeGuestIntoUser(state, toCurrent(guest));
+      state = transfer.merged;
+      syncDirty ||= transfer.changed;
+    }
+    resumeView();
+    if (reading) {
+      state = { ...emptyState(), lectureView: state.lectureView, textEdits: state.textEdits, personalEdits: state.personalEdits };
     } else {
-      updateGlobalStats();
-      if (!skipSectionSwitch) renderMain();
+      if (overridesDirty && raw.contentVersion !== 2) syncDirty = true;
+      if (cacheDraft() && transfer?.changed) {
+        const rest = ZZQuizState.unmergedMargins(state, guest);
+        // Guest blanks and their scores belong to this device, not to the next account.
+        if (guest.contentVersion === 2) localStorage.setItem(GUEST_KEY, JSON.stringify({
+          ...guest, notes: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, hl: {},
+          marginNotes: rest, drawings: transfer.deferredInk,
+        }));
+      }
+      if (user) {
+        overridesSyncStatus = cloudReady ? 'ok' : 'err';
+        setSyncDot(cloudReady ? 'ok' : 'err');
+        if (cloudReady && (syncDirty || overridesDirty)) flushCloudSync(false);
+      }
     }
+    activeView = state.ui.view === 'quiz' ? 'quiz' : 'unit';
+    updateGlobalStats();
+    if (!skipSectionSwitch) await selectSection(state.ui.section, false);
+    return seq === authSeq;
   }
 
-  // ===== Boot =====
   async function boot() {
     searchInput.disabled = true;
     if (!reading && !authUI && window.ZZAuth && authArea && authModal) {
@@ -6299,7 +5862,7 @@
           knowledge?.dispose(true);
           ZZKnowledge.accessChanged();
           searchInput.disabled = true;
-          await hydrateUserState(user, false);
+          if (!await hydrateUserState(user, false)) return;
           mountMargins();
           searchInput.disabled = false;
           connectKnowledge(true);
@@ -6314,39 +5877,16 @@
         return r.json();
       });
     var mePromise = window.ZZAuth ? window.ZZAuth.me().catch(function () { return { user: null }; }) : Promise.resolve({ user: null });
-    var overridesPromise = fetchBlankOverridesFromServer().catch(function () { return null; });
-
+    const migration = fetch('/data/gongji/migration-v1-v2.json', { redirect: 'error' })
+      .then(r => { if (!r.ok) throw Error('讲义迁移表不可用'); return r.json(); });
     try {
-      var results = await Promise.all([manifestPromise, mePromise, overridesPromise]);
-      manifest = results[0];
-      var meRes = results[1];
-      var initialServerOv = results[2];
-
-      if (!manifest || !Array.isArray(manifest.sections) || manifest.sections.length === 0) {
-        throw new Error('manifest.json 缺少有效的 sections 列表');
-      }
-
-      if (reading) {
-        currentUser = meRes?.user;
-        const saved = currentUser && await ZZApi.getModuleState('gongji');
-        const local = meRes?.ok ? loadLocalState(getActiveStorageKey()) : emptyState();
-        let base = saved?.ok ? normalizeState(saved.data.state || {}) : local;
-        try {
-          if (saved?.ok && localStorage.getItem(getActiveStorageKey() + '_pending')) {
-            base = mergeGuestIntoUser(base,local).merged;
-          }
-        } catch {}
-        state = emptyState();
-        for (const key of ['tipEdits','textEdits']) state[key] = base[key];
-        blankOverrides = initialServerOv || blankOverrides;
-      } else if (meRes && meRes.user) {
-        if (authUI) authUI.setUser(meRes.user);
-        await hydrateUserState(meRes.user, true, initialServerOv);
-      } else {
-        await syncBlankOverridesAfterAuth(null, initialServerOv);
-        updateGlobalStats();
-      }
-
+      const [book, meRes, mapping] = await Promise.all([manifestPromise, mePromise, migration]);
+      manifest = book;
+      if (!manifest?.sections?.length) throw Error('讲义清单无效');
+      const sections = await Promise.all(manifest.sections.map(s => getSectionOnce(s.id)));
+      bookIndex = V2.createIndex(mapping, sections);
+      if (meRes?.user) authUI?.setUser(meRes.user);
+      if (!await hydrateUserState(meRes?.user || null, true)) return;
       // Resolve initial section: query param > state.ui.section > first section
       var params = new URLSearchParams(location.search);
       var qSec = params.get('section');
@@ -6366,7 +5906,7 @@
       searchInput.disabled = reading;
       const navigated = await connectKnowledge(!!meRes?.ok);
       if (!navigated && activeView === 'unit' && unitMap.has(state.ui.unitId)) {
-        applyJumpFlash(contentRoot.querySelector('[data-gj-unit="' + cssEsc(state.ui.unitId) + '"]'));
+        applyJumpFlash(unitTarget(state.ui.unitId));
       }
       if (!reading) ensureAllSectionsLoaded().then(renderTree);
     } catch (err) {

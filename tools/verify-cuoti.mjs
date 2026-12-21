@@ -280,6 +280,10 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
   w.Storage.prototype.getItem = function (key) { calls.push(key); return getItem.call(this, key); };
   w.fetch = async path => {
     calls.push(path);
+    if (path === '/api/modules/gongji/user-blanks?progress=1') {
+      assert(signedIn);
+      return { ok: true, json: async () => ({ ownerId: 1, revision: 0, contentVersion: 2, activeIds: [] }) };
+    }
     return { ok: true, json: async () => json(path.slice(1)) };
   };
   w.ZZAuth = {
@@ -288,7 +292,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
   };
   w.ZZApi = {
     isOnline: () => true, getModules: async () => ({ ok: true, data: visible }),
-    getModuleState: async id => { calls.push('state:' + id); return { ok: true, data: { state: data[id] } }; },
+    getModuleState: async id => { calls.push('state:' + id); return { ok: true, data: { ownerId: 1, revision: 0, state: data[id] } }; },
     getPrefs: async () => ({ ok: true, data: { prefs: { homeOrder: cloudOrder } } }),
     putPrefs: async prefs => uploads.push(plain(prefs.homeOrder))
   };
@@ -314,7 +318,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
     assert(!calls.some(s => s.includes('xingce')), calls.join(' '));
   }
   assert.deepEqual(errors, []);
-  return { w, doc, uploads, errors };
+  return { w, doc, uploads, errors, calls };
 }
 
 if (JSDOM) {
@@ -411,7 +415,7 @@ if (JSDOM) {
     w.close();
   }
   for (const signedIn of [false, true]) {
-    const { w, doc, uploads, errors } = await page(true, false, signedIn);
+    const { w, doc, uploads, errors, calls } = await page(true, false, signedIn);
     const grid = doc.querySelector('#hubGrid');
     // jsdom does not register synthetic MouseEvents as active hardware pointers.
     let capture;
@@ -426,6 +430,8 @@ if (JSDOM) {
     assert(!reference.querySelector('.hub-retry, progress, [role="progressbar"]'));
     assert.equal(uploads.length, Number(signedIn));
     assert.equal(grid.querySelector('.hub-label strong').textContent, '5');
+    assert.equal(calls.includes('/api/modules/gongji/user-blanks?progress=1'),signedIn);
+    assert(!grid.querySelector('[data-module-id="gongji"]').textContent.includes('挖空'));
     assert(grid.querySelector('[data-hub-action="mix"]') && grid.querySelector('a[href="/moni"]'));
     grid.querySelector('[data-hub-action="mix"]').click();
     await delay();

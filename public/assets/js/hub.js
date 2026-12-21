@@ -157,6 +157,7 @@
           return [mod.id, loadLocalModuleState(mod.id, user)];
         }
         var res = await window.ZZApi.getModuleState(mod.id);
+        if (mod.id === 'gongji' && res.data?.ownerId !== user.id) return [mod.id, undefined];
         if (res.ok && res.data?.state && typeof res.data.state === 'object') {
           return [mod.id, res.data.state];
         }
@@ -176,7 +177,7 @@
     const done = valid.reduce((n, s) => n + s.done, 0);
     const total = valid.reduce((n, s) => n + s.total, 0);
     overviewEl.innerHTML = `<div class="hub-overview-head">
-      <span>总完成率　<b>${esc(percentage(done, total))}</b>　${done} / ${total} 项</span>
+      <span>总完成率　<b>${esc(percentage(done, total))}</b>　${total ? done + ' / ' + total + ' 项' : '暂无可计进度'}</span>
       ${currentUser ? '' : '<button id="hubOverviewLoginBtn" type="button">登录同步</button>'}
       </div><div class="hub-meter"><i style="width:${total ? done * 100 / total : 0}%"></i></div>`;
     document.getElementById('hubOverviewLoginBtn')?.addEventListener('click', () => authUI.openModal('login'));
@@ -349,11 +350,12 @@
     if (mod.id === 'cuoti') return `<div class="hub-reading"><span>收录 <b>${sum.done}</b> 题</span>
         <span>二次错题 <b>${sum.parts[0]?.twice || 0}</b> 题</span></div>`;
     const { done, total } = sum;
+    if (!(total > 0) || !Number.isFinite(total) || !Number.isFinite(done)) return '<div class="hub-reading">暂无可计进度</div>';
     const pct = percentage(done, total);
     const unit = ['zhengzhi','gongji'].includes(mod.id) ? '项' : '题';
     return `<div class="hub-reading"><b>${esc(pct)}</b><span>${done} / ${total} ${unit}</span></div>
       <div class="hub-meter" role="progressbar" aria-label="${esc(mod.title)}完成率" aria-valuetext="${esc(pct)}"
-        aria-valuemin="0" aria-valuenow="${done}" aria-valuemax="${total}"><i style="width:${100 * done / total}%"></i></div>`;
+        aria-valuemin="0" aria-valuenow="${done}" aria-valuemax="${total}"><i style="width:${Math.min(100, Math.max(0, 100 * done / total))}%"></i></div>`;
   }
 
   function details(mod, sum) {
@@ -365,7 +367,8 @@
       return papers ? '已完成 ' + papers.done + ' / ' + papers.total + ' 套' : '';
     }
     if (mod.id === 'xingce') return '已刷 ' + sum.done + ' 道专项题';
-    return sum.parts.map(part => esc(part.label) + ' ' + part.done).join('　');
+    return sum.parts.filter(part => mod.id !== 'gongji' || part.total > 0)
+      .map(part => esc(part.label) + ' ' + part.done).join('　');
   }
 
   function renderGrid(modules, summaries, stateMap) {
@@ -519,9 +522,27 @@
     return null;
   }
 
-  async function fetchBlankOverridesForModules(modules) {
+  async function fetchBlankOverridesForModules(modules, user) {
     var pairs = await Promise.all(
       modules.map(async function (mod) {
+        if (mod.id === 'gongji') {
+          if (!user) {
+            try {
+              const guest = JSON.parse(localStorage.getItem('gongji_study_guest_blanks_v2'));
+              if (guest?.ownerId === 'guest' && guest.contentVersion === 2) return [mod.id, guest];
+            } catch {}
+            return [mod.id, null];
+          }
+          if (!isOnline()) return [mod.id, null];
+          try {
+            const response = await fetch('/api/modules/gongji/user-blanks?progress=1', {
+              credentials: 'same-origin', cache: 'no-store',
+            });
+            const info = response.ok && await response.json();
+            if (info && info.ownerId === user.id && info.contentVersion === 2) return [mod.id, info];
+          } catch {}
+          return [mod.id, undefined];
+        }
         if (!isOnline() || !window.ZZApi || typeof window.ZZApi.getModuleBlankOverrides !== 'function') {
           return [mod.id, loadLocalBlankOverrides(mod.id)];
         }
@@ -551,7 +572,7 @@
     const tracked = cachedModules.filter(mod => mod.id !== 'zhishiku');
     var fetched = await Promise.all([
       fetchStatesForModules(tracked, currentUser, lastMeState),
-      fetchBlankOverridesForModules(tracked),
+      fetchBlankOverridesForModules(tracked, currentUser),
       Promise.all(tracked.map(ensureProgressScript)),
       preferredOrder(version),
     ]);
@@ -562,6 +583,7 @@
     cachedModules = orderedModules(cachedModules, fetched[3]);
     var summaries = cachedModules.map(function (mod) {
       if (mod.id === 'zhishiku') return {done: 0, total: 0, parts: []};
+      if (mod.id === 'gongji' && overridesMap.gongji === undefined) return null;
       if (stateMap[mod.id] === undefined || (mod.id === 'cuoti' && Object.values(stateMap).includes(undefined))) return null;
       if (mod.id === 'cuoti') return summarizeModule(mod, window.ZZWrongAgg.count(stateMap, visibleIds));
       return summarizeModule(mod, stateMap[mod.id], overridesMap[mod.id]);

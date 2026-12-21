@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "sectionId": "jingji",
   "title": "经济",
   "placeholder": false,
@@ -8,9 +8,9 @@
   ],
   "stats": {
     "units": 5,
-    "blocks": 34,
-    "blanks": 58,
-    "paikeng": 31,
+    "blocks": 39,
+    "blanks": 0,
+    "paikeng": 61,
     "mcqs": 28
   },
   "units": [
@@ -22,234 +22,733 @@
       "sourceNotes": "北宋公基串讲讲义 第九编第一节（含印页71两处公式文本化与M0纠偏）",
       "blocks": [
         {
+          "id": "gj-jj-u01-h100",
+          "type": "heading",
+          "sourceKeys": [
+            "p336"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "level": 1,
+          "text": "第九编经济公文常识"
+        },
+        {
+          "id": "gj-jj-u01-h101",
+          "type": "heading",
+          "sourceKeys": [
+            "p337"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "一、马克思主义政治经济学"
+        },
+        {
           "id": "gj-jj-u01-h01",
           "type": "heading",
+          "sourceKeys": [
+            "p338"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
           "level": 3,
           "text": "（一）商品二因素与劳动二重性"
         },
         {
           "id": "gj-jj-u01-b01",
           "type": "table",
-          "caption": "商品二因素与劳动二重性对比",
-          "columns": [
-            "维度",
-            "自然属性维度",
-            "社会属性维度",
-            "二者关系"
+          "sourceKeys": [
+            "96.0",
+            "96.1",
+            "96.2"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "sourceTableId": 96,
+          "hasHeader": true,
+          "colWidths": [
+            15.2895,
+            25.6466,
+            27.5693,
+            31.4946
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u01-b01-r100",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "96.0:0",
+                "96.0:1",
+                "96.0:2",
+                "96.0:3"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "96.0:0",
+                  "col": 0,
+                  "text": "对比项",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "96.0:1",
+                  "col": 1,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "96.0:2",
+                  "col": 2,
+                  "text": "",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "96.0:3",
+                  "col": 3,
+                  "text": "二者关系",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
               "id": "gj-jj-u01-b01-r01",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "96.1:0",
+                "96.1:1",
+                "96.1:2",
+                "96.1:3"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "商品二因素",
-                "使用价值：满足需要的有用性；自然属性；反映人与自然关系",
-                "{{价值}}：凝结在商品中的无差别人类劳动；社会属性、本质属性",
-                "使用价值是价值的物质承担者；二者相互排斥、不可兼得"
+                {
+                  "sourceKey": "96.1:0",
+                  "col": 0,
+                  "text": "商品二因素",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.1:1",
+                  "col": 1,
+                  "text": "使用价值：满足人们某种需要的有用性；自然属性；反映人与自然的关系",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.1:2",
+                  "col": 2,
+                  "text": "价值：凝结在商品中的无差别的人类劳动；社会属性、本质属性；反映人与人之间的经济关系",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.1:3",
+                  "col": 3,
+                  "text": "使用价值是价值的物质承担者；使用价值与价值相互排斥、不可兼得（生产者要获得价值必须让渡使用价值，消费者要获得使用价值必须支付价值）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u01-b01-r02",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "96.2:0",
+                "96.2:1",
+                "96.2:2",
+                "96.2:3"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "劳动二重性",
-                "{{具体劳动}}：特定具体形式的劳动，创造使用价值",
-                "{{抽象劳动}}：撇开具体形式的无差别人类劳动，形成价值",
-                "同一劳动过程的两个方面，不是两次也不是两种劳动"
+                {
+                  "sourceKey": "96.2:0",
+                  "col": 0,
+                  "text": "劳动二重性",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.2:1",
+                  "col": 1,
+                  "text": "具体劳动：在特定具体形式下进行的劳动；形成使用价值；自然属性",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.2:2",
+                  "col": 2,
+                  "text": "抽象劳动：撇开一切具体形式的无差别的人类劳动；形成价值；社会属性",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "96.2:3",
+                  "col": 3,
+                  "text": "劳动二重性是同一劳动过程的两个方面，不是两次劳动、也不是两种劳动",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u01-b01-k01",
-              "answer": "价值",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b01-k02",
-              "answer": "具体劳动",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b01-k03",
-              "answer": "抽象劳动",
-              "alts": []
             }
           ]
         },
         {
-          "id": "gj-jj-u01-b91",
-          "type": "para",
-          "text": "**商品二因素**：商品的本质属性反映{{人与人之间}}的经济关系；交易中，生产者要实现价值必须{{让渡使用价值}}，消费者要获得商品效用必须{{支付价值}}。",
-          "blanks": [
-            {
-              "id": "gj-jj-u01-b91-k01",
-              "answer": "人与人之间",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b91-k02",
-              "answer": "让渡使用价值",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b91-k03",
-              "answer": "支付价值",
-              "alts": []
-            }
-          ]
+          "id": "gj-jj-u01-b100",
+          "type": "tip",
+          "sourceKeys": [
+            "p339",
+            "p340"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "kind": "易错点",
+          "tipKind": "易错点",
+          "title": "【易错点】",
+          "text": "商品是用于交换的劳动产品；有使用价值的不一定是商品（自产自用、赠送的物品）；有价值的必定是商品，也必定有使用价值；交换价值是价值的表现形式；价格是价值的货币表现。"
         },
         {
           "id": "gj-jj-u01-h02",
           "type": "heading",
+          "sourceKeys": [
+            "p341"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
           "level": 3,
           "text": "（二）价值量与价值规律"
         },
         {
-          "id": "gj-jj-u01-b02",
+          "id": "gj-jj-u01-b101",
           "type": "para",
-          "text": "**价值规律的基本内容**：商品的价值量由生产商品的{{社会必要劳动时间}}决定，商品交换以价值量为基础实行等价交换。\n**价值规律的表现形式**：{{价格围绕价值上下波动}}；供不应求时价格上升形成卖方市场，供过于求时价格下降形成{{买方市场}}。",
-          "blanks": [
-            {
-              "id": "gj-jj-u01-b02-k01",
-              "answer": "社会必要劳动时间",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b02-k02",
-              "answer": "价格围绕价值上下波动",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b02-k03",
-              "answer": "买方市场",
-              "alts": []
-            }
-          ]
+          "sourceKeys": [
+            "p342"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "text": "**价值规律的基本内容：**商品的价值量由生产商品的社会必要劳动时间决定，商品交换以价值量为基础实行等价交换。"
+        },
+        {
+          "id": "gj-jj-u01-b102",
+          "type": "para",
+          "sourceKeys": [
+            "p343"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "text": "**价值规律的表现形式：**价格围绕价值上下波动（供不应求则价格上升，形成卖方市场；供过于求则价格下降，形成买方市场）。"
         },
         {
           "id": "gj-jj-u01-h03",
           "type": "heading",
+          "sourceKeys": [
+            "p344"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
           "level": 3,
           "text": "（三）货币的五大职能"
         },
         {
           "id": "gj-jj-u01-b03",
           "type": "table",
-          "caption": "货币的五大职能",
-          "columns": [
-            "职能",
-            "关键词",
-            "核心注意点"
+          "sourceKeys": [
+            "97.0",
+            "97.1",
+            "97.2",
+            "97.3",
+            "97.4",
+            "97.5"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70
+          ],
+          "blanks": [],
+          "sourceTableId": 97,
+          "hasHeader": true,
+          "colWidths": [
+            18.7567,
+            46.2465,
+            34.9968
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u01-b03-r100",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.0:0",
+                "97.0:1",
+                "97.0:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "97.0:0",
+                  "col": 0,
+                  "text": "职能",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "97.0:1",
+                  "col": 1,
+                  "text": "关键词",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "97.0:2",
+                  "col": 2,
+                  "text": "注意",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
               "id": "gj-jj-u01-b03-r01",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.1:0",
+                "97.1:1",
+                "97.1:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "价值尺度",
-                "标价、价签",
-                "最基本、最重要职能；只需{{观念上}}的货币"
+                {
+                  "sourceKey": "97.1:0",
+                  "col": 0,
+                  "text": "价值尺度",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.1:1",
+                  "col": 1,
+                  "text": "标价、价签",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.1:2",
+                  "col": 2,
+                  "text": "最基本、最重要的职能；只需要观念上的货币",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u01-b03-r02",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.2:0",
+                "97.2:1",
+                "97.2:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "流通手段",
-                "一手交钱、一手交货",
-                "基本职能；必须是{{现实货币}}"
+                {
+                  "sourceKey": "97.2:0",
+                  "col": 0,
+                  "text": "流通手段",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.2:1",
+                  "col": 1,
+                  "text": "一手交钱、一手交货",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.2:2",
+                  "col": 2,
+                  "text": "基本职能；必须是现实货币",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u01-b03-r03",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.3:0",
+                "97.3:1",
+                "97.3:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "支付手段",
-                "赊账、预付、租金、税金、工资、还债",
-                "货币与商品在{{时间上分离}}"
+                {
+                  "sourceKey": "97.3:0",
+                  "col": 0,
+                  "text": "支付手段",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.3:1",
+                  "col": 1,
+                  "text": "赊账、预付、租金、税金、工资、还债",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.3:2",
+                  "col": 2,
+                  "text": "货币与商品在时间上分离",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u01-b03-r04",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.4:0",
+                "97.4:1",
+                "97.4:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "贮藏手段",
-                "真金白银",
-                "“购买力的暂栖处”；必须是足值的{{金属货币}}"
+                {
+                  "sourceKey": "97.4:0",
+                  "col": 0,
+                  "text": "贮藏手段",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.4:1",
+                  "col": 1,
+                  "text": "真金白银",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.4:2",
+                  "col": 2,
+                  "text": "“购买力的暂栖处”；必须是足值的金属货币",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u01-b03-r05",
+              "unitId": "gj-jj-u01",
+              "sourceKeys": [
+                "97.5:0",
+                "97.5:1",
+                "97.5:2"
+              ],
+              "pdfPage": 70,
+              "pdfPages": [
+                70
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "世界货币",
-                "国际间支付、购买、财富转移",
-                "美元、欧元、日元、人民币等"
+                {
+                  "sourceKey": "97.5:0",
+                  "col": 0,
+                  "text": "世界货币",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.5:1",
+                  "col": 1,
+                  "text": "国际间支付、购买、财富转移",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "97.5:2",
+                  "col": 2,
+                  "text": "美元、欧元、日元、人民币等",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u01-b03-k01",
-              "answer": "观念上",
-              "alts": [
-                "观念"
-              ]
-            },
-            {
-              "id": "gj-jj-u01-b03-k02",
-              "answer": "现实货币",
-              "alts": [
-                "现实的货币"
-              ]
-            },
-            {
-              "id": "gj-jj-u01-b03-k03",
-              "answer": "时间上分离",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b03-k04",
-              "answer": "金属货币",
-              "alts": []
             }
           ]
+        },
+        {
+          "id": "gj-jj-u01-b103",
+          "type": "tip",
+          "sourceKeys": [
+            "p345",
+            "p346"
+          ],
+          "pdfPage": 70,
+          "pdfPages": [
+            70,
+            71
+          ],
+          "blanks": [],
+          "kind": "易错点",
+          "tipKind": "易错点",
+          "title": "【易错点】",
+          "text": "纸币由国家发行并强制使用，本身没有价值，只能执行流通手段和支付手段职能。世界上最早的纸币是北宋四川成都的“交子”。数字人民币基于M0定位，采用双层运营体系，支持可控匿名、离线交易和“支付即结算”，实行中心化管理。"
         },
         {
           "id": "gj-jj-u01-h04",
           "type": "heading",
+          "sourceKeys": [
+            "p347"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
           "level": 3,
           "text": "（四）资本与剩余价值"
         },
         {
-          "id": "gj-jj-u01-b04",
+          "id": "gj-jj-u01-b104",
           "type": "para",
-          "text": "**按在剩余价值生产中的作用划分**：资本分为不变资本（c，购买厂房、机器、原材料，不产生价值增殖）和{{可变资本}}（v，购买劳动力，是剩余价值的唯一源泉）。\n**按价值周转方式划分**：资本分为固定资本（机器、厂房，价值分批转移）和流动资本（原材料、工资，价值一次收回）。\n**剩余价值生产方法**：包括{{绝对剩余价值}}（延长工作日、提高劳动强度）、相对剩余价值（提高社会劳动生产率）和{{超额剩余价值}}（个别企业提高劳动生产率，本质属相对剩余价值）。",
-          "blanks": [
-            {
-              "id": "gj-jj-u01-b04-k01",
-              "answer": "可变资本",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b04-k02",
-              "answer": "绝对剩余价值",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u01-b04-k03",
-              "answer": "超额剩余价值",
-              "alts": []
-            }
-          ]
+          "sourceKeys": [
+            "p348"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "**1.按在剩余价值生产中的作用划分：**不变资本（C）用于购买厂房、机器、原材料，不产生价值增殖；可变资本（V）用于购买劳动力，是剩余价值的唯一源泉。"
         },
         {
-          "id": "gj-jj-u01-b05",
-          "type": "tip",
-          "tipKind": "公式",
-          "title": "商品总价值、剩余价值率与利润率公式",
-          "text": "商品总价值：W = c + v + m（c为不变资本，v为可变资本，m为剩余价值）。剩余价值率：m' = m / v，反映资本家对工人的剥削程度。利润率：p' = m / (c + v)，反映预付总资本的增殖程度（由于c+v > v，利润率总是小于剩余价值率）。"
+          "id": "gj-jj-u01-b105",
+          "type": "para",
+          "sourceKeys": [
+            "p349"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "**2.按价值周转方式划分：**固定资本（机器、厂房）价值分批转移；流动资本（原材料、工资）价值一次收回。"
         },
         {
-          "id": "gj-jj-u01-b06",
-          "type": "tip",
-          "tipKind": "易错点",
-          "title": "商品判定与纸币、数字人民币",
-          "text": "商品是用于交换的劳动产品：有使用价值的不一定是商品（自产自用、赠送物品）；有价值的必定是商品也必定有使用价值；交换价值是价值的表现形式，价格是价值的货币表现。纸币可执行流通手段和支付手段职能（最早纸币为北宋成都“交子”）。数字人民币基于M0定位，采用双层运营体系，支持可控匿名、离线交易和“支付即结算”，实行中心化管理。"
+          "id": "gj-jj-u01-b106",
+          "type": "para",
+          "sourceKeys": [
+            "p350"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "3.商品总价值＝c＋v＋m；"
+        },
+        {
+          "id": "gj-jj-u01-b107",
+          "type": "para",
+          "sourceKeys": [
+            "p351"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "剩余价值率m′＝m/v，反映剥削程度；利润率p′＝m/(c＋v)，反映资本增殖程度。"
+        },
+        {
+          "id": "gj-jj-u01-b108",
+          "type": "para",
+          "sourceKeys": [
+            "p352"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "**4.剩余价值生产方法：**"
+        },
+        {
+          "id": "gj-jj-u01-b109",
+          "type": "para",
+          "sourceKeys": [
+            "p353"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "绝对剩余价值（延长工作日、提高劳动强度）；"
+        },
+        {
+          "id": "gj-jj-u01-b110",
+          "type": "para",
+          "sourceKeys": [
+            "p354"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "相对剩余价值（提高社会劳动生产率）；"
+        },
+        {
+          "id": "gj-jj-u01-b111",
+          "type": "para",
+          "sourceKeys": [
+            "p355"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "text": "超额剩余价值（个别企业提高劳动生产率，本质属于相对剩余价值）。"
         }
       ],
       "paikengGroups": [
@@ -259,144 +758,568 @@
           "items": [
             {
               "id": "gj-jj-pk01",
+              "unitId": "gj-jj-u01",
               "isCorrect": false,
               "text": "使用价值是商品的社会属性，具体劳动形成商品的价值",
-              "wrong": "使用价值是商品的社会属性，具体劳动形成商品的价值",
-              "wrongPhrase": "社会属性，具体劳动形成商品的价值",
-              "corrections": [
-                "自然属性，抽象劳动形成商品的价值",
-                "自然属性，具体劳动创造商品的使用价值",
-                "自然属性；抽象劳动形成价值",
-                "自然属性",
-                "抽象劳动"
+              "right": "使用价值是商品的自然属性，具体劳动形成商品的使用价值",
+              "note": "做衣服的具体劳动使衣服能穿，形成使用价值，体现自然属性。撇开劳动的具体形式看，抽象劳动形成价值，体现社会属性。",
+              "sources": [
+                "北宋"
               ],
-              "right": "使用价值是自然属性由具体劳动创造，价值是社会属性由抽象劳动形成",
-              "note": "记忆口诀：具使自（具体劳动→使用价值→自然属性），抽价社（抽象劳动→价值→社会属性）。",
               "spans": [
                 {
                   "blockId": "gj-jj-u01-b01",
-                  "quote": "具体劳动：特定具体形式的劳动，创造使用价值"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk02",
-              "isCorrect": false,
-              "text": "数字人民币采用去中心化管理，本质上与比特币相同",
-              "wrong": "数字人民币采用去中心化管理，本质上与比特币相同",
-              "wrongPhrase": "去中心化管理，本质上与比特币相同",
-              "corrections": [
-                "中心化管理，本质上是法定货币而非比特币",
-                "中心化管理，与比特币有本质区别",
-                "中心化管理，本质上与比特币不同",
-                "中心化",
-                "中心化管理",
-                "法定货币",
-                "不同"
-              ],
-              "right": "数字人民币是法定货币，基于M0定位，实行中心化管理与双层运营体系",
-              "note": "数字人民币与实物人民币等价，具有价值特征和法偿性，不同于去中心化的虚拟商品比特币。",
-              "spans": [
+                  "slotKey": "gj-jj-u01-b01-r01:c1",
+                  "sourceKey": "96.1:1",
+                  "quote": "使用价值：满足人们某种需要的有用性；自然属性；反映人与自然的关系"
+                },
                 {
-                  "blockId": "gj-jj-u01-b06",
-                  "quote": "数字人民币基于M0定位，采用双层运营体系"
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r01:c2",
+                  "sourceKey": "96.1:2",
+                  "quote": "价值：凝结在商品中的无差别的人类劳动；社会属性、本质属性；反映人与人之间的经济关系"
+                },
+                {
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r02:c1",
+                  "sourceKey": "96.2:1",
+                  "quote": "具体劳动：在特定具体形式下进行的劳动；形成使用价值；自然属性"
+                },
+                {
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r02:c2",
+                  "sourceKey": "96.2:2",
+                  "quote": "抽象劳动：撇开一切具体形式的无差别的人类劳动；形成价值；社会属性"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-jj-u01-kp01",
+                "gj-jj-u01-kp02",
+                "gj-jj-u01-kp03"
+              ],
+              "sourceKeys": [
+                "96.1:1",
+                "96.1:2",
+                "96.2:1",
+                "96.2:2"
+              ],
+              "wrong": "使用价值是商品的社会属性，具体劳动形成商品的价值",
+              "wrongPhrase": "社会属性，具体劳动形成商品的价值",
+              "corrections": [
+                "自然属性，具体劳动形成商品的使用价值",
+                "自然属性，抽象劳动形成商品的价值"
               ]
             },
             {
               "id": "gj-jj-pk20",
+              "unitId": "gj-jj-u01",
               "isCorrect": true,
               "text": "具体劳动和抽象劳动是同一劳动过程的两个方面，不是两次也不是两种劳动",
               "right": "具体劳动和抽象劳动是同一劳动过程的两个方面，不是两次也不是两种劳动",
-              "note": "该表述正确。易误以为生产者先进行具体劳动、再进行抽象劳动；实际二者在时间空间上完全统一，是同一生产劳动的两个侧面。",
+              "note": "裁缝缝制一件衣服，按缝制这种特定形式看是具体劳动，按一般人类劳动的耗费看是抽象劳动。两种看法指向同一过程。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-jj-u01-b01",
-                  "quote": "同一劳动过程的两个方面，不是两次也不是两种劳动"
+                  "slotKey": "gj-jj-u01-b01-r02:c0",
+                  "sourceKey": "96.2:0",
+                  "quote": "劳动二重性"
+                },
+                {
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r02:c3",
+                  "sourceKey": "96.2:3",
+                  "quote": "劳动二重性是同一劳动过程的两个方面，不是两次劳动、也不是两种劳动"
                 }
               ],
+              "kpIds": [
+                "gj-jj-u01-kp04"
+              ],
+              "sourceKeys": [
+                "96.2:0",
+                "96.2:3"
+              ]
+            },
+            {
+              "id": "gj-jj-pk32",
+              "unitId": "gj-jj-u01",
+              "isCorrect": true,
+              "text": "农户自留自食的粮食有使用价值，出售粮食取得货款则须向买方让渡使用价值",
+              "right": "农户自留自食的粮食有使用价值，出售粮食取得货款则须向买方让渡使用价值",
+              "note": "能满足需要并不足以判定商品，还要看劳动产品是否用于交换。出售时，生产者让渡粮食的使用价值，买方支付价款。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r01:c0",
+                  "sourceKey": "96.1:0",
+                  "quote": "商品二因素"
+                },
+                {
+                  "blockId": "gj-jj-u01-b01",
+                  "slotKey": "gj-jj-u01-b01-r01:c3",
+                  "sourceKey": "96.1:3",
+                  "quote": "使用价值是价值的物质承担者；使用价值与价值相互排斥、不可兼得（生产者要获得价值必须让渡使用价值，消费者要获得使用价值必须支付价值）"
+                },
+                {
+                  "blockId": "gj-jj-u01-b100",
+                  "slotKey": "gj-jj-u01-b100:text",
+                  "sourceKey": "p340",
+                  "quote": "商品是用于交换的劳动产品；有使用价值的不一定是商品（自产自用、赠送的物品）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp05",
+                "gj-jj-u01-kp06"
+              ],
+              "sourceKeys": [
+                "96.1:0",
+                "96.1:3",
+                "p340"
+              ]
+            },
+            {
+              "id": "gj-jj-pk33",
+              "unitId": "gj-jj-u01",
+              "isCorrect": false,
+              "text": "生产同样一件商品，某厂耗时更久，商品价值量就一定更大",
+              "right": "生产同样一件商品，某厂耗时更久，商品价值量不一定更大",
+              "note": "单位商品价值量取决于社会必要劳动时间。若社会生产条件不变，单个厂商效率低、用时长，不能据此提高商品价值量。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b101",
+                  "slotKey": "gj-jj-u01-b101",
+                  "sourceKey": "p342",
+                  "quote": "价值规律的基本内容：商品的价值量由生产商品的社会必要劳动时间决定，商品交换以价值量为基础实行等价交换。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp07"
+              ],
+              "sourceKeys": [
+                "p342"
+              ],
+              "wrong": "生产同样一件商品，某厂耗时更久，商品价值量就一定更大",
+              "wrongPhrase": "就一定更大",
+              "corrections": [
+                "不一定更大",
+                "未必更大"
               ]
             },
             {
               "id": "gj-jj-pk03",
+              "unitId": "gj-jj-u01",
               "isCorrect": false,
               "text": "商品供过于求时通常形成卖方市场",
+              "right": "商品供过于求时通常形成买方市场",
+              "note": "供给超过需求时，卖方争取买主，价格通常下降，买方更有选择余地。供不应求时情况相反，价格围绕价值波动。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b102",
+                  "slotKey": "gj-jj-u01-b102",
+                  "sourceKey": "p343",
+                  "quote": "价值规律的表现形式：价格围绕价值上下波动（供不应求则价格上升，形成卖方市场；供过于求则价格下降，形成买方市场）。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp08"
+              ],
+              "sourceKeys": [
+                "p343"
+              ],
               "wrong": "商品供过于求时通常形成卖方市场",
               "wrongPhrase": "卖方市场",
               "corrections": [
-                "买方市场"
-              ],
-              "right": "商品供过于求时通常形成买方市场",
-              "note": "供过于求时，买方在交易中通常更有选择余地。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u01-b02",
-                  "quote": "供过于求时价格下降形成买方市场"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk21",
-              "isCorrect": true,
-              "text": "当剩余价值、不变资本和可变资本均为正时，利润率低于剩余价值率",
-              "right": "当剩余价值、不变资本和可变资本均为正时，利润率低于剩余价值率",
-              "note": "该表述正确。剩余价值率m'=m/v，利润率p'=m/(c+v)；因存在不变资本c>0，分母c+v恒大于v，故利润率总是小于剩余价值率。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u01-b05",
-                  "quote": "由于c+v > v，利润率总是小于剩余价值率"
-                }
-              ],
-              "sources": [
-                "北宋"
+                "买方市场",
+                "买方占优势的市场"
               ]
             },
             {
               "id": "gj-jj-pk22",
+              "unitId": "gj-jj-u01",
               "isCorrect": true,
               "text": "货币执行价值尺度职能时，只需要观念上的货币即可",
               "right": "货币执行价值尺度职能时，只需要观念上的货币即可",
-              "note": "该表述正确。易与流通手段（必须是现实货币）混淆；商品标价、价签只需用观念货币标明价值，无需把真钱摆在商品旁。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u01-b03",
-                  "quote": "最基本、最重要职能；只需观念上的货币"
-                }
-              ],
+              "note": "标价只需用货币表示商品的价值。到了实际成交、钱货同时交付时，才需要现实货币充当交换媒介。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b100",
+                  "slotKey": "gj-jj-u01-b100:text",
+                  "sourceKey": "p340",
+                  "quote": "价格是价值的货币表现"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r01:c0",
+                  "sourceKey": "97.1:0",
+                  "quote": "价值尺度"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r01:c1",
+                  "sourceKey": "97.1:1",
+                  "quote": "标价、价签"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r01:c2",
+                  "sourceKey": "97.1:2",
+                  "quote": "最基本、最重要的职能；只需要观念上的货币"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r02:c2",
+                  "sourceKey": "97.2:2",
+                  "quote": "基本职能；必须是现实货币"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp09",
+                "gj-jj-u01-kp10"
+              ],
+              "sourceKeys": [
+                "p340",
+                "97.1:0",
+                "97.1:1",
+                "97.1:2",
+                "97.2:2"
               ]
             },
             {
               "id": "gj-jj-pk04",
+              "unitId": "gj-jj-u01",
               "isCorrect": false,
               "text": "购物时当场付清货款，纸币执行贮藏手段职能",
+              "right": "购物时当场付清货款，纸币执行流通手段职能",
+              "note": "当场交钱取货，货币直接媒介交换。赊购后还款才是清偿债务，体现支付手段。贮藏手段强调把购买力暂时保存起来。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r02:c0",
+                  "sourceKey": "97.2:0",
+                  "quote": "流通手段"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r02:c1",
+                  "sourceKey": "97.2:1",
+                  "quote": "一手交钱、一手交货"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r03:c0",
+                  "sourceKey": "97.3:0",
+                  "quote": "支付手段"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r03:c1",
+                  "sourceKey": "97.3:1",
+                  "quote": "赊账、预付、租金、税金、工资、还债"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r03:c2",
+                  "sourceKey": "97.3:2",
+                  "quote": "货币与商品在时间上分离"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r04:c0",
+                  "sourceKey": "97.4:0",
+                  "quote": "贮藏手段"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r04:c2",
+                  "sourceKey": "97.4:2",
+                  "quote": "“购买力的暂栖处”"
+                },
+                {
+                  "blockId": "gj-jj-u01-b103",
+                  "slotKey": "gj-jj-u01-b103:text",
+                  "sourceKey": "p346",
+                  "quote": "只能执行流通手段和支付手段职能"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp11",
+                "gj-jj-u01-kp12"
+              ],
+              "sourceKeys": [
+                "97.2:0",
+                "97.2:1",
+                "97.3:0",
+                "97.3:1",
+                "97.3:2",
+                "97.4:0",
+                "97.4:2",
+                "p346"
+              ],
               "wrong": "购物时当场付清货款，纸币执行贮藏手段职能",
               "wrongPhrase": "贮藏手段",
               "corrections": [
-                "流通手段"
-              ],
-              "right": "购物时当场付清货款，纸币执行流通手段职能",
-              "note": "偿还债务、缴纳税金、支付工资租金均属支付手段，特点是货款时间分离。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u01-b06",
-                  "quote": "纸币可执行流通手段和支付手段职能"
-                }
-              ],
+                "流通手段",
+                "商品流通媒介"
+              ]
+            },
+            {
+              "id": "gj-jj-pk34",
+              "unitId": "gj-jj-u01",
+              "isCorrect": true,
+              "text": "把足值金条作为财富贮存和用美元支付进口货款，分别体现贮藏手段和世界货币职能",
+              "right": "把足值金条作为财富贮存和用美元支付进口货款，分别体现贮藏手段和世界货币职能",
+              "note": "前者将购买力保存起来，后者使货币越出一国范围充当国际支付工具。判断职能要看货币用在什么场合。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r04:c0",
+                  "sourceKey": "97.4:0",
+                  "quote": "贮藏手段"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r04:c1",
+                  "sourceKey": "97.4:1",
+                  "quote": "真金白银"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r04:c2",
+                  "sourceKey": "97.4:2",
+                  "quote": "“购买力的暂栖处”；必须是足值的金属货币"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r05:c0",
+                  "sourceKey": "97.5:0",
+                  "quote": "世界货币"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r05:c1",
+                  "sourceKey": "97.5:1",
+                  "quote": "国际间支付、购买、财富转移"
+                },
+                {
+                  "blockId": "gj-jj-u01-b03",
+                  "slotKey": "gj-jj-u01-b03-r05:c2",
+                  "sourceKey": "97.5:2",
+                  "quote": "美元、欧元、日元、人民币等"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp13",
+                "gj-jj-u01-kp14"
+              ],
+              "sourceKeys": [
+                "97.4:0",
+                "97.4:1",
+                "97.4:2",
+                "97.5:0",
+                "97.5:1",
+                "97.5:2"
+              ]
+            },
+            {
+              "id": "gj-jj-pk02",
+              "unitId": "gj-jj-u01",
+              "isCorrect": false,
+              "text": "数字人民币采用去中心化管理，本质上与比特币相同",
+              "right": "数字人民币采用中心化管理，与比特币有本质区别",
+              "note": "讲义把中心化管理与双层运营并列。运营分层描述服务分工，不能由此推断管理权分散，更不能将数字人民币等同比特币。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b103",
+                  "slotKey": "gj-jj-u01-b103:text",
+                  "sourceKey": "p346",
+                  "quote": "数字人民币基于M0定位，采用双层运营体系，支持可控匿名、离线交易和“支付即结算”，实行中心化管理。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp15"
+              ],
+              "sourceKeys": [
+                "p346"
+              ],
+              "wrong": "数字人民币采用去中心化管理，本质上与比特币相同",
+              "wrongPhrase": "去中心化管理，本质上与比特币相同",
+              "corrections": [
+                "中心化管理，与比特币有本质区别",
+                "中心化管理，实行双层运营",
+                "中心化管理，与比特币本质不同"
+              ]
+            },
+            {
+              "id": "gj-jj-pk35",
+              "unitId": "gj-jj-u01",
+              "isCorrect": false,
+              "text": "购买原材料和购买劳动力的资本都属流动资本，所以二者都是可变资本",
+              "right": "购买原材料和购买劳动力的资本都属流动资本，其中只有后者是可变资本",
+              "note": "按周转方式，原材料和工资都归入流动资本，厂房、机器属固定资本。按在剩余价值生产中的作用，原材料属不变资本，购买劳动力的资本才是可变资本。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b104",
+                  "slotKey": "gj-jj-u01-b104",
+                  "sourceKey": "p348",
+                  "quote": "1.按在剩余价值生产中的作用划分：不变资本（C）用于购买厂房、机器、原材料，不产生价值增殖；可变资本（V）用于购买劳动力，是剩余价值的唯一源泉。"
+                },
+                {
+                  "blockId": "gj-jj-u01-b105",
+                  "slotKey": "gj-jj-u01-b105",
+                  "sourceKey": "p349",
+                  "quote": "2.按价值周转方式划分：固定资本（机器、厂房）价值分批转移；流动资本（原材料、工资）价值一次收回。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp16",
+                "gj-jj-u01-kp17"
+              ],
+              "sourceKeys": [
+                "p348",
+                "p349"
+              ],
+              "wrong": "购买原材料和购买劳动力的资本都属流动资本，所以二者都是可变资本",
+              "wrongPhrase": "所以二者都是可变资本",
+              "corrections": [
+                "其中只有后者是可变资本",
+                "但只有购买劳动力的资本是可变资本"
+              ]
+            },
+            {
+              "id": "gj-jj-pk36",
+              "unitId": "gj-jj-u01",
+              "isCorrect": false,
+              "text": "若c＝60、v＝20，剩余价值率为50%，则商品总价值为120",
+              "right": "若c＝60、v＝20，剩余价值率为50%，则商品总价值为90",
+              "note": "剩余价值率的分母是可变资本v，所以m＝20×50%＝10。商品总价值为c＋v＋m＝60＋20＋10＝90。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b106",
+                  "slotKey": "gj-jj-u01-b106",
+                  "sourceKey": "p350",
+                  "quote": "3.商品总价值＝c＋v＋m；"
+                },
+                {
+                  "blockId": "gj-jj-u01-b107",
+                  "slotKey": "gj-jj-u01-b107",
+                  "sourceKey": "p351",
+                  "quote": "剩余价值率m′＝m/v，反映剥削程度"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp18",
+                "gj-jj-u01-kp19"
+              ],
+              "sourceKeys": [
+                "p350",
+                "p351"
+              ],
+              "wrong": "若c＝60、v＝20，剩余价值率为50%，则商品总价值为120",
+              "wrongPhrase": "120",
+              "corrections": [
+                "90",
+                "九十"
+              ]
+            },
+            {
+              "id": "gj-jj-pk21",
+              "unitId": "gj-jj-u01",
+              "isCorrect": true,
+              "text": "当剩余价值、不变资本和可变资本均为正时，利润率低于剩余价值率",
+              "right": "当剩余价值、不变资本和可变资本均为正时，利润率低于剩余价值率",
+              "note": "两式的分子同为m。因c、v都大于零，利润率的分母c＋v大于剩余价值率的分母v，分子为正时前者的比值更小。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b107",
+                  "slotKey": "gj-jj-u01-b107",
+                  "sourceKey": "p351",
+                  "quote": "剩余价值率m′＝m/v，反映剥削程度；利润率p′＝m/(c＋v)，反映资本增殖程度。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp20"
+              ],
+              "sourceKeys": [
+                "p351"
+              ]
+            },
+            {
+              "id": "gj-jj-pk37",
+              "unitId": "gj-jj-u01",
+              "isCorrect": true,
+              "text": "延长工作日取得的是绝对剩余价值，个别企业率先提效取得的超额剩余价值本质上属于相对剩余价值",
+              "right": "延长工作日取得的是绝对剩余价值，个别企业率先提效取得的超额剩余价值本质上属于相对剩余价值",
+              "note": "必要劳动时间不变时，延长工作日增加绝对剩余价值。社会劳动生产率提高、必要劳动时间缩短产生相对剩余价值，个别企业率先提效取得的超额部分也属这一类。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u01-b108",
+                  "slotKey": "gj-jj-u01-b108",
+                  "sourceKey": "p352",
+                  "quote": "4.剩余价值生产方法："
+                },
+                {
+                  "blockId": "gj-jj-u01-b109",
+                  "slotKey": "gj-jj-u01-b109",
+                  "sourceKey": "p353",
+                  "quote": "绝对剩余价值（延长工作日、提高劳动强度）；"
+                },
+                {
+                  "blockId": "gj-jj-u01-b110",
+                  "slotKey": "gj-jj-u01-b110",
+                  "sourceKey": "p354",
+                  "quote": "相对剩余价值（提高社会劳动生产率）；"
+                },
+                {
+                  "blockId": "gj-jj-u01-b111",
+                  "slotKey": "gj-jj-u01-b111",
+                  "sourceKey": "p355",
+                  "quote": "超额剩余价值（个别企业提高劳动生产率，本质属于相对剩余价值）。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u01-kp21",
+                "gj-jj-u01-kp22"
+              ],
+              "sourceKeys": [
+                "p352",
+                "p353",
+                "p354",
+                "p355"
               ]
             }
           ]
@@ -417,7 +1340,12 @@
         "gj-q-bs-331",
         "gj-q-bs-333",
         "gj-q-bs-338"
-      ]
+      ],
+      "pdfPages": [
+        70,
+        71
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-jj-u02",
@@ -429,177 +1357,664 @@
         {
           "id": "gj-jj-u02-h01",
           "type": "heading",
-          "level": 3,
-          "text": "（一）微观经济核心概念"
+          "sourceKeys": [
+            "p356"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "二、微观经济"
         },
         {
-          "id": "gj-jj-u02-b01",
+          "id": "gj-jj-u02-b100",
           "type": "table",
-          "caption": "微观经济核心概念",
-          "columns": [
-            "概念",
-            "核心要点"
+          "sourceKeys": [
+            "98.0",
+            "98.1",
+            "98.2",
+            "98.3",
+            "98.4",
+            "98.5",
+            "98.6"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "sourceTableId": 98,
+          "hasHeader": true,
+          "colWidths": [
+            22.5963,
+            77.4037
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u02-b100-r100",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.0:0",
+                "98.0:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "98.0:0",
+                  "col": 0,
+                  "text": "概念",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "98.0:1",
+                  "col": 1,
+                  "text": "要点",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
-              "id": "gj-jj-u02-b01-r01",
+              "id": "gj-jj-u02-b100-r101",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.1:0",
+                "98.1:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "需求与供给定律",
-                "其他条件不变时，需求量与价格{{反方向}}变动；供给量与价格同方向变动。"
+                {
+                  "sourceKey": "98.1:0",
+                  "col": 0,
+                  "text": "需求定律",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.1:1",
+                  "col": 1,
+                  "text": "其他条件不变时，需求量与价格反方向变动",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u02-b01-r02",
+              "id": "gj-jj-u02-b100-r102",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.2:0",
+                "98.2:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "需求价格弹性",
-                "需求量变动率与价格变动率之比；富有弹性商品降价可增加总收益，{{缺乏弹性}}商品（如粮食、食盐）降价会减少总收益。"
+                {
+                  "sourceKey": "98.2:0",
+                  "col": 0,
+                  "text": "供给定律",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.2:1",
+                  "col": 1,
+                  "text": "其他条件不变时，供给量与价格同方向变动",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u02-b01-r03",
+              "id": "gj-jj-u02-b100-r103",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.3:0",
+                "98.3:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "均衡价格",
-                "需求量与供给量相等时的价格；价格高于均衡价则供过于求，低于均衡价则供不应求。"
+                {
+                  "sourceKey": "98.3:0",
+                  "col": 0,
+                  "text": "需求价格弹性",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.3:1",
+                  "col": 1,
+                  "text": "需求量变动率与价格变动率之比；富有弹性的商品降价可增加总收益，缺乏弹性的商品（如粮食、食盐）降价会减少总收益",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u02-b01-r04",
+              "id": "gj-jj-u02-b100-r104",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.4:0",
+                "98.4:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "边际效用递减",
-                "一定时间内消费数量增加，新增效用递减；消费者追求{{总效用最大化}}。"
+                {
+                  "sourceKey": "98.4:0",
+                  "col": 0,
+                  "text": "均衡价格",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.4:1",
+                  "col": 1,
+                  "text": "需求量与供给量相等时的价格；\n价格高于均衡价则供过于求，低于均衡价则供不应求",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u02-b01-r05",
+              "id": "gj-jj-u02-b100-r105",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.5:0",
+                "98.5:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "互补品与替代品",
-                "互补品需求量正相关、交叉弹性小于零（电动牙刷与刷头）；替代品需求量负相关、交叉弹性大于零（牛肉与羊肉）。"
+                {
+                  "sourceKey": "98.5:0",
+                  "col": 0,
+                  "text": "边际效用递减",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.5:1",
+                  "col": 1,
+                  "text": "在一定时间内，随着消费某种商品数量的增加，消费者从中得到的效用增量递减；消费者追求的是总效用最大化",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u02-b01-k01",
-              "answer": "反方向",
-              "alts": []
             },
             {
-              "id": "gj-jj-u02-b01-k02",
-              "answer": "缺乏弹性",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u02-b01-k03",
-              "answer": "总效用最大化",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u02-b91",
-          "type": "para",
-          "text": "**边际效用**：指消费者每增加一单位某种商品消费所带来的{{效用增量}}；当边际效用降为{{零}}时，总效用达到最大。",
-          "blanks": [
-            {
-              "id": "gj-jj-u02-b91-k01",
-              "answer": "效用增量",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u02-b91-k02",
-              "answer": "零",
-              "alts": []
+              "id": "gj-jj-u02-b100-r106",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "98.6:0",
+                "98.6:1"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "98.6:0",
+                  "col": 0,
+                  "text": "互补品与替代品",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "98.6:1",
+                  "col": 1,
+                  "text": "互补品需求量正相关（电动牙刷与刷头）；替代品需求量负相关（牛肉与羊肉）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             }
           ]
         },
         {
           "id": "gj-jj-u02-h02",
           "type": "heading",
-          "level": 3,
-          "text": "（二）市场类型与市场失灵"
+          "sourceKeys": [
+            "p357"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "三、市场与市场失灵"
         },
         {
           "id": "gj-jj-u02-b02",
           "type": "table",
-          "caption": "四种市场类型对比",
-          "columns": [
-            "市场类型",
-            "厂商数量",
-            "产品差别",
-            "典型行业",
-            "进入难度"
+          "sourceKeys": [
+            "99.0",
+            "99.1",
+            "99.2",
+            "99.3",
+            "99.4"
+          ],
+          "pdfPage": 71,
+          "pdfPages": [
+            71,
+            72
+          ],
+          "blanks": [],
+          "sourceTableId": 99,
+          "hasHeader": true,
+          "colWidths": [
+            16.3584,
+            16.3583,
+            21.6391,
+            32.4586,
+            13.1856
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u02-b02-r100",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "99.0:0",
+                "99.0:1",
+                "99.0:2",
+                "99.0:3",
+                "99.0:4"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "99.0:0",
+                  "col": 0,
+                  "text": "市场类型",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "99.0:1",
+                  "col": 1,
+                  "text": "厂商数量",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "99.0:2",
+                  "col": 2,
+                  "text": "产品差别",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "99.0:3",
+                  "col": 3,
+                  "text": "典型行业",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "99.0:4",
+                  "col": 4,
+                  "text": "进入难度",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
               "id": "gj-jj-u02-b02-r01",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "99.1:0",
+                "99.1:1",
+                "99.1:2",
+                "99.1:3",
+                "99.1:4"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "完全竞争",
-                "很多",
-                "无差别",
-                "{{农产品}}",
-                "容易"
+                {
+                  "sourceKey": "99.1:0",
+                  "col": 0,
+                  "text": "完全竞争",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.1:1",
+                  "col": 1,
+                  "text": "很多",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.1:2",
+                  "col": 2,
+                  "text": "无差别",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.1:3",
+                  "col": 3,
+                  "text": "农产品",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.1:4",
+                  "col": 4,
+                  "text": "容易",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u02-b02-r02",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "99.2:0",
+                "99.2:1",
+                "99.2:2",
+                "99.2:3",
+                "99.2:4"
+              ],
+              "pdfPage": 71,
+              "pdfPages": [
+                71
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "垄断竞争",
-                "较多",
-                "有差别",
-                "轻工业、服务业、{{日用品}}",
-                "较易"
+                {
+                  "sourceKey": "99.2:0",
+                  "col": 0,
+                  "text": "垄断竞争",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.2:1",
+                  "col": 1,
+                  "text": "较多",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.2:2",
+                  "col": 2,
+                  "text": "有差别",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.2:3",
+                  "col": 3,
+                  "text": "轻工业、服务业、日用品",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.2:4",
+                  "col": 4,
+                  "text": "较易",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u02-b02-r03",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "99.3:0",
+                "99.3:1",
+                "99.3:2",
+                "99.3:3",
+                "99.3:4"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "寡头垄断",
-                "几家",
-                "有差别或无差别",
-                "重工业、{{通信}}、自然资源",
-                "不易"
+                {
+                  "sourceKey": "99.3:0",
+                  "col": 0,
+                  "text": "寡头垄断",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.3:1",
+                  "col": 1,
+                  "text": "几家",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.3:2",
+                  "col": 2,
+                  "text": "有差别或无差别",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.3:3",
+                  "col": 3,
+                  "text": "重工业、通信、自然资源",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.3:4",
+                  "col": 4,
+                  "text": "不易",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u02-b02-r04",
+              "unitId": "gj-jj-u02",
+              "sourceKeys": [
+                "99.4:0",
+                "99.4:1",
+                "99.4:2",
+                "99.4:3",
+                "99.4:4"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "完全垄断",
-                "一家",
-                "特定行业",
-                "{{电力}}、自来水、天然气",
-                "不可能"
+                {
+                  "sourceKey": "99.4:0",
+                  "col": 0,
+                  "text": "完全垄断",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.4:1",
+                  "col": 1,
+                  "text": "一家",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.4:2",
+                  "col": 2,
+                  "text": "特定行业",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.4:3",
+                  "col": 3,
+                  "text": "电力、自来水、天然气",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "99.4:4",
+                  "col": 4,
+                  "text": "不可能",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u02-b02-k01",
-              "answer": "农产品",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u02-b02-k02",
-              "answer": "日用品",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u02-b02-k03",
-              "answer": "通信",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u02-b02-k04",
-              "answer": "电力",
-              "alts": []
             }
           ]
         },
         {
           "id": "gj-jj-u02-b03",
           "type": "tip",
+          "sourceKeys": [
+            "p358",
+            "p359",
+            "p360"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "kind": "易错点",
           "tipKind": "易错点",
-          "title": "三级价格歧视与市场失灵四大原因",
-          "text": "1. 价格歧视分三级：一级“因人定价”（按每个消费者支付意愿定价）；二级“按购买量定价”（第二杯半价、批发市场）；三级“按群体定价”（老人票、学生票）。2. 市场失灵四类原因：垄断、外部性、公共物品、信息不完全；此外市场调节本身存在自发性（为逐利不择手段）、盲目性（一哄而上）、滞后性（事后调节）三大固弊。"
+          "title": "【易错点】",
+          "text": "1.价格歧视三级：一级“因人定价”（按每个消费者的支付意愿定价）；二级“按购买量定价”（第二杯半价、批发市场）；三级“按群体定价”（老人票、学生票）。\n2.市场失灵的四类原因：垄断、外部性、公共物品、信息不完全。"
         }
       ],
       "paikengGroups": [
@@ -608,123 +2023,546 @@
           "title": "微观经济与市场失灵排坑",
           "items": [
             {
-              "id": "gj-jj-pk05",
+              "id": "gj-jj-pk38",
+              "unitId": "gj-jj-u02",
               "isCorrect": false,
-              "text": "垄断竞争市场中的产品完全同质",
-              "wrong": "垄断竞争市场中的产品完全同质",
-              "wrongPhrase": "完全同质",
-              "corrections": [
-                "存在差异"
-              ],
-              "right": "垄断竞争市场中的产品存在差异",
-              "note": "垄断竞争的典型特征是厂商较多，产品之间存在差异。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b02",
-                  "quote": "垄断竞争"
-                }
-              ],
+              "text": "其他条件不变，价格从均衡价上调，需求量减少、供给量增加，市场将供不应求",
+              "right": "其他条件不变，价格从均衡价上调，需求量减少、供给量增加，市场将供过于求",
+              "note": "均衡时供需相等。提价会使买方少买、卖方多供，供给量超过需求量。降到均衡价以下，才会出现短缺。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r101:c0",
+                  "sourceKey": "98.1:0",
+                  "quote": "需求定律"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r101:c1",
+                  "sourceKey": "98.1:1",
+                  "quote": "其他条件不变时，需求量与价格反方向变动"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r102:c0",
+                  "sourceKey": "98.2:0",
+                  "quote": "供给定律"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r102:c1",
+                  "sourceKey": "98.2:1",
+                  "quote": "其他条件不变时，供给量与价格同方向变动"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r104:c0",
+                  "sourceKey": "98.4:0",
+                  "quote": "均衡价格"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r104:c1",
+                  "sourceKey": "98.4:1",
+                  "quote": "需求量与供给量相等时的价格；\n价格高于均衡价则供过于求，低于均衡价则供不应求"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp01",
+                "gj-jj-u02-kp02",
+                "gj-jj-u02-kp03"
+              ],
+              "sourceKeys": [
+                "98.1:0",
+                "98.1:1",
+                "98.2:0",
+                "98.2:1",
+                "98.4:0",
+                "98.4:1"
+              ],
+              "wrong": "其他条件不变，价格从均衡价上调，需求量减少、供给量增加，市场将供不应求",
+              "wrongPhrase": "供不应求",
+              "corrections": [
+                "供过于求",
+                "出现供给过剩"
               ]
             },
             {
+              "id": "gj-jj-pk23",
+              "unitId": "gj-jj-u02",
+              "isCorrect": true,
+              "text": "对于粮食、食盐等缺乏需求价格弹性的商品，降价反而会减少销售总收益",
+              "right": "对于粮食、食盐等缺乏需求价格弹性的商品，降价反而会减少销售总收益",
+              "note": "总收益等于价格乘销量。需求缺乏弹性时，小幅降价引起的销量增加不足以抵消降价损失。需求富有弹性时，降价则可能增加总收益。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r103:c0",
+                  "sourceKey": "98.3:0",
+                  "quote": "需求价格弹性"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r103:c1",
+                  "sourceKey": "98.3:1",
+                  "quote": "需求量变动率与价格变动率之比；富有弹性的商品降价可增加总收益，缺乏弹性的商品（如粮食、食盐）降价会减少总收益"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp04"
+              ],
+              "sourceKeys": [
+                "98.3:0",
+                "98.3:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk39",
+              "unitId": "gj-jj-u02",
+              "isCorrect": false,
+              "text": "连续吃两个包子，第二个带来的满足少于第一个但仍为正，吃完第二个后总效用下降",
+              "right": "连续吃两个包子，第二个带来的满足少于第一个但仍为正，吃完第二个后总效用上升",
+              "note": "边际效用是多吃一个包子新增的满足。若第一个带来10单位、第二个带来6单位，总效用就从10增到16，递减的只是增量。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r105:c0",
+                  "sourceKey": "98.5:0",
+                  "quote": "边际效用递减"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r105:c1",
+                  "sourceKey": "98.5:1",
+                  "quote": "在一定时间内，随着消费某种商品数量的增加，消费者从中得到的效用增量递减；消费者追求的是总效用最大化"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp05"
+              ],
+              "sourceKeys": [
+                "98.5:0",
+                "98.5:1"
+              ],
+              "wrong": "连续吃两个包子，第二个带来的满足少于第一个但仍为正，吃完第二个后总效用下降",
+              "wrongPhrase": "总效用下降",
+              "corrections": [
+                "总效用上升",
+                "总效用继续增加"
+              ]
+            },
+            {
+              "id": "gj-jj-pk40",
+              "unitId": "gj-jj-u02",
+              "isCorrect": true,
+              "text": "电动牙刷与刷头是互补品，需求量通常同向变化，牛肉与羊肉作为替代品则相反",
+              "right": "电动牙刷与刷头是互补品，需求量通常同向变化，牛肉与羊肉作为替代品则相反",
+              "note": "购买电动牙刷通常也会带来对刷头的需求。若消费者用牛肉替代羊肉，牛肉需求增加的同时，羊肉需求会减少。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r106:c0",
+                  "sourceKey": "98.6:0",
+                  "quote": "互补品与替代品"
+                },
+                {
+                  "blockId": "gj-jj-u02-b100",
+                  "slotKey": "gj-jj-u02-b100-r106:c1",
+                  "sourceKey": "98.6:1",
+                  "quote": "互补品需求量正相关（电动牙刷与刷头）；替代品需求量负相关（牛肉与羊肉）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp06",
+                "gj-jj-u02-kp07"
+              ],
+              "sourceKeys": [
+                "98.6:0",
+                "98.6:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk05",
+              "unitId": "gj-jj-u02",
+              "isCorrect": false,
+              "text": "垄断竞争市场中的产品完全同质",
+              "right": "垄断竞争市场中的产品存在差异",
+              "note": "两类市场的厂商都多、进入都较容易。讲义用农产品举例说明完全竞争的产品无差别，用轻工业、服务业和日用品说明垄断竞争的产品有差别。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r01:c0",
+                  "sourceKey": "99.1:0",
+                  "quote": "完全竞争"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r01:c1",
+                  "sourceKey": "99.1:1",
+                  "quote": "很多"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r01:c2",
+                  "sourceKey": "99.1:2",
+                  "quote": "无差别"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r01:c3",
+                  "sourceKey": "99.1:3",
+                  "quote": "农产品"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r01:c4",
+                  "sourceKey": "99.1:4",
+                  "quote": "容易"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r02:c0",
+                  "sourceKey": "99.2:0",
+                  "quote": "垄断竞争"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r02:c1",
+                  "sourceKey": "99.2:1",
+                  "quote": "较多"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r02:c2",
+                  "sourceKey": "99.2:2",
+                  "quote": "有差别"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r02:c3",
+                  "sourceKey": "99.2:3",
+                  "quote": "轻工业、服务业、日用品"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r02:c4",
+                  "sourceKey": "99.2:4",
+                  "quote": "较易"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp08"
+              ],
+              "sourceKeys": [
+                "99.1:0",
+                "99.1:1",
+                "99.1:2",
+                "99.1:3",
+                "99.1:4",
+                "99.2:0",
+                "99.2:1",
+                "99.2:2",
+                "99.2:3",
+                "99.2:4"
+              ],
+              "wrong": "垄断竞争市场中的产品完全同质",
+              "wrongPhrase": "完全同质",
+              "corrections": [
+                "存在差异",
+                "有差别"
+              ]
+            },
+            {
+              "id": "gj-jj-pk41",
+              "unitId": "gj-jj-u02",
+              "isCorrect": false,
+              "text": "某地自来水由一家独供、通信由几家厂商主导，两者都属于完全垄断",
+              "right": "某地自来水由一家独供、通信由几家厂商主导，前者是完全垄断，后者是寡头垄断",
+              "note": "两种市场都有进入壁垒，但几家厂商主导通信市场是寡头垄断，产品可以有差别或无差别。自来水只有一家供应时，才符合题中完全垄断的条件。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r03:c0",
+                  "sourceKey": "99.3:0",
+                  "quote": "寡头垄断"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r03:c1",
+                  "sourceKey": "99.3:1",
+                  "quote": "几家"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r03:c2",
+                  "sourceKey": "99.3:2",
+                  "quote": "有差别或无差别"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r03:c3",
+                  "sourceKey": "99.3:3",
+                  "quote": "重工业、通信、自然资源"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r03:c4",
+                  "sourceKey": "99.3:4",
+                  "quote": "不易"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r04:c0",
+                  "sourceKey": "99.4:0",
+                  "quote": "完全垄断"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r04:c1",
+                  "sourceKey": "99.4:1",
+                  "quote": "一家"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r04:c2",
+                  "sourceKey": "99.4:2",
+                  "quote": "特定行业"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r04:c3",
+                  "sourceKey": "99.4:3",
+                  "quote": "电力、自来水、天然气"
+                },
+                {
+                  "blockId": "gj-jj-u02-b02",
+                  "slotKey": "gj-jj-u02-b02-r04:c4",
+                  "sourceKey": "99.4:4",
+                  "quote": "不可能"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp09",
+                "gj-jj-u02-kp10"
+              ],
+              "sourceKeys": [
+                "99.3:0",
+                "99.3:1",
+                "99.3:2",
+                "99.3:3",
+                "99.3:4",
+                "99.4:0",
+                "99.4:1",
+                "99.4:2",
+                "99.4:3",
+                "99.4:4"
+              ],
+              "wrong": "某地自来水由一家独供、通信由几家厂商主导，两者都属于完全垄断",
+              "wrongPhrase": "两者都属于完全垄断",
+              "corrections": [
+                "前者是完全垄断，后者是寡头垄断",
+                "只有前者属于完全垄断"
+              ]
+            },
+            {
+              "id": "gj-jj-pk42",
+              "unitId": "gj-jj-u02",
+              "isCorrect": false,
+              "text": "商家按每位顾客愿意支付的最高价分别报价，属于三级价格歧视",
+              "right": "商家按每位顾客愿意支付的最高价分别报价，属于一级价格歧视",
+              "note": "逐个识别支付意愿，按个人报价，属于一级。三级按学生、老人等可识别群体定价，同组顾客可以享受相同票价。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p359",
+                  "quote": "一级“因人定价”（按每个消费者的支付意愿定价）"
+                },
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p359",
+                  "quote": "三级“按群体定价”（老人票、学生票）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp11"
+              ],
+              "sourceKeys": [
+                "p359"
+              ],
+              "wrong": "商家按每位顾客愿意支付的最高价分别报价，属于三级价格歧视",
+              "wrongPhrase": "三级价格歧视",
+              "corrections": [
+                "一级价格歧视",
+                "一级价格歧视中的因人定价"
+              ]
+            },
+            {
+              "id": "gj-jj-pk24",
+              "unitId": "gj-jj-u02",
+              "isCorrect": true,
+              "text": "“第二杯半价”和批发市场按件优惠属于二级价格歧视",
+              "right": "“第二杯半价”和批发市场按件优惠属于二级价格歧视",
+              "note": "同一个顾客买一杯和买两杯面临不同的单位价格，优惠取决于购买量。即使商家没有识别顾客身份，也能实行这种定价。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p359",
+                  "quote": "二级“按购买量定价”（第二杯半价、批发市场）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp12"
+              ],
+              "sourceKeys": [
+                "p359"
+              ]
+            },
+            {
+              "id": "gj-jj-pk08",
+              "unitId": "gj-jj-u02",
+              "isCorrect": false,
+              "text": "电影院推出学生票、老人票属于二级价格歧视",
+              "right": "电影院推出学生票、老人票属于三级价格歧视",
+              "note": "即使只买一张票，符合年龄或学生身份条件的人也可享受优惠。这里改变票价的条件是群体身份，二级才看购买量。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p359",
+                  "quote": "二级“按购买量定价”（第二杯半价、批发市场）"
+                },
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p359",
+                  "quote": "三级“按群体定价”（老人票、学生票）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp13"
+              ],
+              "sourceKeys": [
+                "p359"
+              ],
+              "wrong": "电影院推出学生票、老人票属于二级价格歧视",
+              "wrongPhrase": "二级价格歧视",
+              "corrections": [
+                "三级价格歧视",
+                "按群体定价的三级价格歧视"
+              ]
+            },
+            {
+              "id": "gj-jj-pk43",
+              "unitId": "gj-jj-u02",
+              "isCorrect": true,
+              "text": "垄断定价、排污殃及下游居民、公共照明供给不足和卖方隐瞒车况，都可能涉及市场失灵",
+              "right": "垄断定价、排污殃及下游居民、公共照明供给不足和卖方隐瞒车况，都可能涉及市场失灵",
+              "note": "依次核对四种情形。独家厂商限制竞争，污水让第三方承担成本，公共照明难向每名受益者收费，旧车买卖双方对车况的了解不对等。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u02-b03",
+                  "slotKey": "gj-jj-u02-b03:text",
+                  "sourceKey": "p360",
+                  "quote": "市场失灵的四类原因：垄断、外部性、公共物品、信息不完全"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u02-kp14",
+                "gj-jj-u02-kp15",
+                "gj-jj-u02-kp16",
+                "gj-jj-u02-kp17"
+              ],
+              "sourceKeys": [
+                "p360"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "gj-jj-u02-g02",
+          "title": "讲义外拓展",
+          "items": [
+            {
               "id": "gj-jj-pk06",
+              "unitId": "gj-jj-u02",
               "isCorrect": false,
               "text": "两商品交叉弹性小于零，表明这两种商品互为替代品",
+              "right": "两商品交叉弹性小于零，表明这两种商品互为互补品",
+              "note": "交叉价格弹性比较一种商品的需求量变动率与另一种商品的价格变动率。若甲涨价、乙需求量下降，二者变动方向相反，比值为负，说明两者互补。",
+              "sources": [
+                "OpenStax《Principles of Microeconomics 2e》第5.4节"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "98.6:0",
+                "98.6:1"
+              ],
               "wrong": "两商品交叉弹性小于零，表明这两种商品互为替代品",
               "wrongPhrase": "替代品",
               "corrections": [
                 "互补品",
                 "互补商品"
               ],
-              "right": "交叉弹性小于零表明互为互补品，大于零表明互为替代品",
-              "note": "甲商品涨价导致乙商品需求减少（变动反方向、比值<0），说明两者需配套使用（互补品）。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b01",
-                  "quote": "互补品需求量正相关、交叉弹性小于零"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk23",
-              "isCorrect": true,
-              "text": "对于粮食、食盐等缺乏需求价格弹性的商品，降价反而会减少销售总收益",
-              "right": "对于粮食、食盐等缺乏需求价格弹性的商品，降价反而会减少销售总收益",
-              "note": "该表述正确。反直觉考点：“薄利多销”只适用于富有弹性商品；生活必需品需求缺乏弹性，降价带来的销量增幅小于价格降幅，导致总收益减少（“谷贱伤农”）。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b01",
-                  "quote": "缺乏弹性商品（如粮食、食盐）降价会减少总收益"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。OpenStax微观经济学教材第5.4节按需求交叉价格弹性的正负区分替代品与互补品。讲义只列两种商品需求量之间的关系。"
             },
             {
               "id": "gj-jj-pk07",
+              "unitId": "gj-jj-u02",
               "isCorrect": false,
               "text": "煤矿企业为逐利不顾安全突击生产、盲目超产体现市场调节的滞后性",
+              "right": "煤矿企业为逐利不顾安全突击生产、盲目超产体现市场调节的自发性",
+              "note": "题眼在为逐利而不顾安全。盲目性侧重信息不足下的跟风，滞后性侧重从价格变化到生产调整之间的时间差。",
+              "sources": [
+                "人民教育出版社《我国的社会主义市场经济体制》第二课"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "p360"
+              ],
               "wrong": "煤矿企业为逐利不顾安全突击生产、盲目超产体现市场调节的滞后性",
               "wrongPhrase": "滞后性",
               "corrections": [
                 "自发性",
                 "自发性弱点"
               ],
-              "right": "受利益驱使不顾安全违法逐利，主要体现市场调节的自发性弱点",
-              "note": "区分自发性（逐利不择手段）、盲目性（信息不全跟风）、滞后性（时间差事后调节）。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b03",
-                  "quote": "自发性（为逐利不择手段）"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk24",
-              "isCorrect": true,
-              "text": "“第二杯半价”和批发市场按件优惠属于二级价格歧视",
-              "right": "“第二杯半价”和批发市场按件优惠属于二级价格歧视",
-              "note": "该表述正确。易与按群体划分（学生票、老人票）的三级价格歧视混淆；按购买数量分段定价正是二级价格歧视的典型特征。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b03",
-                  "quote": "二级“按购买量定价”（第二杯半价、批发市场）"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk08",
-              "isCorrect": false,
-              "text": "电影院推出学生票、老人票属于二级价格歧视",
-              "wrong": "电影院推出学生票、老人票属于二级价格歧视",
-              "wrongPhrase": "二级价格歧视",
-              "corrections": [
-                "三级价格歧视",
-                "三级"
-              ],
-              "right": "按群体划分定价（学生票、老人票）属于三级价格歧视，第二杯半价属二级价格歧视",
-              "note": "一级因人定价，二级按量定价，三级按群体定价。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u02-b03",
-                  "quote": "三级“按群体定价”（老人票、学生票）"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。人教版《经济与社会》第二课“市场缺陷”按逐利动机、信息局限、调节时差区分自发性、盲目性和滞后性。讲义列的是市场失灵的四类原因。"
             }
           ]
         }
@@ -739,7 +2577,12 @@
         "gj-q-bs-323",
         "gj-q-bs-325",
         "gj-q-bs-340"
-      ]
+      ],
+      "pdfPages": [
+        71,
+        72
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-jj-u03",
@@ -749,117 +2592,346 @@
       "sourceNotes": "北宋公基串讲讲义 第九编第四节",
       "blocks": [
         {
-          "id": "gj-jj-u03-h01",
+          "id": "gj-jj-u03-h100",
           "type": "heading",
-          "level": 3,
-          "text": "（一）宏观调控的目标、手段与“两只手”"
+          "sourceKeys": [
+            "p361"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "四、宏观调控与政策工具"
         },
         {
-          "id": "gj-jj-u03-b01",
+          "id": "gj-jj-u03-b100",
           "type": "para",
-          "text": "**宏观调控的目标**：四大目标为{{促进经济增长}}（最主要）、增加就业、稳定物价、保持国际收支平衡。\n**宏观调控的手段**：分为{{经济手段}}（最主要，间接调控）、法律手段（经济立法与司法）和行政手段（辅助，直接、最具强制力）。\n**亚当·斯密《国富论》**：提出“{{看不见的手}}”指市场调节。\n**“看得见的手”**：凯恩斯《就业、利息和货币通论》提出“看得见的手”指宏观调控。",
-          "blanks": [
-            {
-              "id": "gj-jj-u03-b01-k01",
-              "answer": "促进经济增长",
-              "alts": [
-                "经济增长"
-              ]
-            },
-            {
-              "id": "gj-jj-u03-b01-k02",
-              "answer": "经济手段",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u03-b01-k03",
-              "answer": "看不见的手",
-              "alts": []
-            }
-          ]
+          "sourceKeys": [
+            "p362"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "text": "**1.宏观调控的目标**是促进经济增长（最主要）、增加就业、稳定物价、保持国际收支平衡。"
         },
         {
-          "id": "gj-jj-u03-h02",
-          "type": "heading",
-          "level": 3,
-          "text": "（二）财政政策和货币政策"
+          "id": "gj-jj-u03-b101",
+          "type": "para",
+          "sourceKeys": [
+            "p363"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "text": "**2.宏观调控的手段**有三种：经济手段（最主要，间接调控）、法律手段（经济立法与经济司法）、行政手段（辅助，直接、最具强制力）。"
+        },
+        {
+          "id": "gj-jj-u03-b102",
+          "type": "para",
+          "sourceKeys": [
+            "p364"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "text": "**3.“看不见的手”**指市场调节，出自亚当·斯密《国富论》；"
+        },
+        {
+          "id": "gj-jj-u03-b103",
+          "type": "para",
+          "sourceKeys": [
+            "p365"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "text": "**“看得见的手”**指宏观调控，出自凯恩斯《就业、利息和货币通论》。"
+        },
+        {
+          "id": "gj-jj-u03-b104",
+          "type": "para",
+          "sourceKeys": [
+            "p366"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "text": "**4.财政政策和货币政策**"
         },
         {
           "id": "gj-jj-u03-b02",
           "type": "table",
-          "caption": "财政政策与货币政策工具对比",
-          "columns": [
-            "项目",
-            "财政政策",
-            "货币政策"
+          "sourceKeys": [
+            "100.0",
+            "100.1",
+            "100.2",
+            "100.3",
+            "100.4"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "sourceTableId": 100,
+          "hasHeader": true,
+          "colWidths": [
+            20.1871,
+            40.7185,
+            39.0944
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u03-b02-r100",
+              "unitId": "gj-jj-u03",
+              "sourceKeys": [
+                "100.0:0",
+                "100.0:1",
+                "100.0:2"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "100.0:0",
+                  "col": 0,
+                  "text": "项目",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "100.0:1",
+                  "col": 1,
+                  "text": "财政政策",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "100.0:2",
+                  "col": 2,
+                  "text": "货币政策",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
               "id": "gj-jj-u03-b02-r01",
+              "unitId": "gj-jj-u03",
+              "sourceKeys": [
+                "100.1:0",
+                "100.1:1",
+                "100.1:2"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "制定主体",
-                "政府（财政部等）",
-                "{{中国人民银行}}（央行）"
+                {
+                  "sourceKey": "100.1:0",
+                  "col": 0,
+                  "text": "制定主体",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.1:1",
+                  "col": 1,
+                  "text": "政府",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.1:2",
+                  "col": 2,
+                  "text": "中国人民银行",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u03-b02-r02",
+              "unitId": "gj-jj-u03",
+              "sourceKeys": [
+                "100.2:0",
+                "100.2:1",
+                "100.2:2"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "核心工具",
-                "税收、税率、财政收支、国债、政府购买、转移支付",
-                "利率、存款准备金率、再贴现率、{{公开市场业务}}"
+                {
+                  "sourceKey": "100.2:0",
+                  "col": 0,
+                  "text": "关键词",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.2:1",
+                  "col": 1,
+                  "text": "税收、税率、财政收支、国债、政府购买、转移支付",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.2:2",
+                  "col": 2,
+                  "text": "利率、存款准备金率、再贴现率、公开市场业务、",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u03-b02-r03",
+              "unitId": "gj-jj-u03",
+              "sourceKeys": [
+                "100.3:0",
+                "100.3:1",
+                "100.3:2"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "经济过热（通胀）",
-                "增税、减发国债、减少支出（{{紧缩性}}）",
-                "提高存款准备金率、提高再贴现率、{{卖出债券}}、提高利率（紧缩性）"
+                {
+                  "sourceKey": "100.3:0",
+                  "col": 0,
+                  "text": "经济过热\n（通胀）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.3:1",
+                  "col": 1,
+                  "text": "增税、减发国债、减少支出（紧缩性）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.3:2",
+                  "col": 2,
+                  "text": "提高存款准备金率、提高再贴现率、卖出债券、提高利率（紧缩性）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u03-b02-r04",
+              "unitId": "gj-jj-u03",
+              "sourceKeys": [
+                "100.4:0",
+                "100.4:1",
+                "100.4:2"
+              ],
+              "pdfPage": 72,
+              "pdfPages": [
+                72
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "经济萧条（通缩）",
-                "减税、增发国债、增加支出（扩张性）",
-                "降低存款准备金率、降低再贴现率、买入债券、降低利率（扩张性）"
+                {
+                  "sourceKey": "100.4:0",
+                  "col": 0,
+                  "text": "经济萧条\n（通缩）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.4:1",
+                  "col": 1,
+                  "text": "减税、增发国债、增加支出（扩张性）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "100.4:2",
+                  "col": 2,
+                  "text": "降低存款准备金率、降低再贴现率、买入债券、降低利率（扩张性）",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u03-b02-k01",
-              "answer": "中国人民银行",
-              "alts": [
-                "央行"
-              ]
-            },
-            {
-              "id": "gj-jj-u03-b02-k02",
-              "answer": "公开市场业务",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u03-b02-k03",
-              "answer": "紧缩性",
-              "alts": [
-                "紧缩"
-              ]
-            },
-            {
-              "id": "gj-jj-u03-b02-k04",
-              "answer": "卖出债券",
-              "alts": []
             }
           ]
         },
         {
           "id": "gj-jj-u03-b03",
           "type": "tip",
+          "sourceKeys": [
+            "p367"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "kind": "口诀",
           "tipKind": "口诀",
-          "title": "逆周期调节财政与货币政策口诀",
-          "text": "经济过热用紧缩（增税减债减支出，提高三率卖债券），经济过冷用扩张（减税增债增支出，降低三率买债券）。注：“三率”指存贷款利率、存款准备金率、再贴现率。"
+          "title": "【口诀】",
+          "text": "经济过热用紧缩（增税减债减支出，提高三率卖债券），经济过冷用扩张（减税增债增支出，降低三率买债券）。"
         }
       ],
       "paikengGroups": [
@@ -868,124 +2940,487 @@
           "title": "宏观调控与双政策排坑",
           "items": [
             {
+              "id": "gj-jj-pk44",
+              "unitId": "gj-jj-u03",
+              "isCorrect": false,
+              "text": "讲义列出的宏观调控四项目标中，保持国际收支平衡居于最主要地位",
+              "right": "讲义列出的宏观调控四项目标中，促进经济增长居于最主要地位",
+              "note": "讲义把促进经济增长列为最主要目标。增加就业、稳定物价、保持国际收支平衡也在目标之内，题中混淆了列入目标与居于首位。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b100",
+                  "slotKey": "gj-jj-u03-b100",
+                  "sourceKey": "p362",
+                  "quote": "1.宏观调控的目标是促进经济增长（最主要）、增加就业、稳定物价、保持国际收支平衡。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp01"
+              ],
+              "sourceKeys": [
+                "p362"
+              ],
+              "wrong": "讲义列出的宏观调控四项目标中，保持国际收支平衡居于最主要地位",
+              "wrongPhrase": "保持国际收支平衡",
+              "corrections": [
+                "促进经济增长",
+                "推动经济增长"
+              ]
+            },
+            {
               "id": "gj-jj-pk09",
+              "unitId": "gj-jj-u03",
               "isCorrect": false,
               "text": "行政手段是宏观调控的最主要手段",
+              "right": "行政手段是宏观调控的辅助手段",
+              "note": "行政手段直接、强制性强，承担辅助作用。讲义把经济手段列为最主要的间接调控方式，另列经济立法、经济司法等法律手段。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b101",
+                  "slotKey": "gj-jj-u03-b101",
+                  "sourceKey": "p363",
+                  "quote": "2.宏观调控的手段有三种：经济手段（最主要，间接调控）、法律手段（经济立法与经济司法）、行政手段（辅助，直接、最具强制力）。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp02"
+              ],
+              "sourceKeys": [
+                "p363"
+              ],
               "wrong": "行政手段是宏观调控的最主要手段",
               "wrongPhrase": "最主要手段",
               "corrections": [
                 "辅助手段",
                 "辅助性手段"
-              ],
-              "right": "行政手段是宏观调控的辅助手段",
-              "note": "宏观调控以经济手段和法律手段为主，辅之以必要的行政手段。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u03-b01",
-                  "quote": "经济手段（最主要，间接调控）"
-                }
-              ],
-              "sources": [
-                "北宋"
               ]
             },
             {
-              "id": "gj-jj-pk10",
-              "isCorrect": false,
-              "text": "调整存款准备金率和公开市场买卖国债属于财政政策",
-              "wrong": "调整存款准备金率和公开市场买卖国债属于财政政策",
-              "wrongPhrase": "财政政策",
-              "corrections": [
-                "货币政策",
-                "央行货币政策"
-              ],
-              "right": "存款准备金率、再贴现率、利率和公开市场业务均由央行操作，属于货币政策",
-              "note": "财政部发行/增减国债属财政政策，央行在公开市场买卖债券吞吐货币属货币政策。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u03-b02",
-                  "quote": "利率、存款准备金率、再贴现率、公开市场业务"
-                }
-              ],
+              "id": "gj-jj-pk45",
+              "unitId": "gj-jj-u03",
+              "isCorrect": true,
+              "text": "价格随供求变化引导生产，体现“看不见的手”，政府进行宏观调控体现“看得见的手”",
+              "right": "价格随供求变化引导生产，体现“看不见的手”，政府进行宏观调控体现“看得见的手”",
+              "note": "先找调节主体。前者由市场信号引导，讲义联系亚当·斯密《国富论》来讲，后者由政府调控，讲义联系凯恩斯的《就业、利息和货币通论》来讲。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b102",
+                  "slotKey": "gj-jj-u03-b102",
+                  "sourceKey": "p364",
+                  "quote": "3.“看不见的手”指市场调节，出自亚当·斯密《国富论》；"
+                },
+                {
+                  "blockId": "gj-jj-u03-b103",
+                  "slotKey": "gj-jj-u03-b103",
+                  "sourceKey": "p365",
+                  "quote": "“看得见的手”指宏观调控，出自凯恩斯《就业、利息和货币通论》。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp03",
+                "gj-jj-u03-kp04"
+              ],
+              "sourceKeys": [
+                "p364",
+                "p365"
               ]
             },
             {
               "id": "gj-jj-pk25",
+              "unitId": "gj-jj-u03",
               "isCorrect": true,
               "text": "财政政策由政府制定，税收、国债、政府购买和转移支付均属财政政策工具",
               "right": "财政政策由政府制定，税收、国债、政府购买和转移支付均属财政政策工具",
-              "note": "该表述正确。易把政府发行国债与央行公开市场买卖国债混淆：财政部增发或减发国债属财政政策，央行在二级市场买卖债券才属货币政策。",
+              "note": "政府征税、发行国债筹集资金，政府购买和转移支付则涉及资金支出。即使都涉及国债，央行在公开市场买卖债券属于货币政策操作。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
+                  "blockId": "gj-jj-u03-b104",
+                  "slotKey": "gj-jj-u03-b104",
+                  "sourceKey": "p366",
+                  "quote": "4.财政政策和货币政策"
+                },
+                {
                   "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r100:c1",
+                  "sourceKey": "100.0:1",
+                  "quote": "财政政策"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r01:c0",
+                  "sourceKey": "100.1:0",
+                  "quote": "制定主体"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r01:c1",
+                  "sourceKey": "100.1:1",
+                  "quote": "政府"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r02:c0",
+                  "sourceKey": "100.2:0",
+                  "quote": "关键词"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r02:c1",
+                  "sourceKey": "100.2:1",
                   "quote": "税收、税率、财政收支、国债、政府购买、转移支付"
                 }
               ],
+              "kpIds": [
+                "gj-jj-u03-kp05",
+                "gj-jj-u03-kp06"
+              ],
+              "sourceKeys": [
+                "p366",
+                "100.0:1",
+                "100.1:0",
+                "100.1:1",
+                "100.2:0",
+                "100.2:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk10",
+              "unitId": "gj-jj-u03",
+              "isCorrect": false,
+              "text": "调整存款准备金率和公开市场买卖国债属于财政政策",
+              "right": "调整存款准备金率和公开市场买卖国债属于货币政策",
+              "note": "存款准备金率和公开市场业务都是中央银行调节货币供给的工具。区分国债的两种用法，政府发债筹资属于财政政策，央行买卖债券属于货币政策。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r100:c2",
+                  "sourceKey": "100.0:2",
+                  "quote": "货币政策"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r01:c0",
+                  "sourceKey": "100.1:0",
+                  "quote": "制定主体"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r01:c2",
+                  "sourceKey": "100.1:2",
+                  "quote": "中国人民银行"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r02:c1",
+                  "sourceKey": "100.2:1",
+                  "quote": "税收、税率、财政收支、国债、政府购买、转移支付"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r02:c2",
+                  "sourceKey": "100.2:2",
+                  "quote": "利率、存款准备金率、再贴现率、公开市场业务"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp07",
+                "gj-jj-u03-kp08"
+              ],
+              "sourceKeys": [
+                "100.0:2",
+                "100.1:0",
+                "100.1:2",
+                "100.2:1",
+                "100.2:2"
+              ],
+              "wrong": "调整存款准备金率和公开市场买卖国债属于财政政策",
+              "wrongPhrase": "财政政策",
+              "corrections": [
+                "货币政策",
+                "央行的货币政策"
+              ]
+            },
+            {
+              "id": "gj-jj-pk46",
+              "unitId": "gj-jj-u03",
+              "isCorrect": true,
+              "text": "经济过热时，政府通过增税和减少财政支出来抑制需求，属于紧缩性财政政策",
+              "right": "经济过热时，政府通过增税和减少财政支出来抑制需求，属于紧缩性财政政策",
+              "note": "增税减少可支配收入，缩减支出降低政府需求。讲义把增税、减发国债和减少支出列为经济过热时的紧缩措施。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r100:c1",
+                  "sourceKey": "100.0:1",
+                  "quote": "财政政策"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r03:c0",
+                  "sourceKey": "100.3:0",
+                  "quote": "经济过热\n（通胀）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r03:c1",
+                  "sourceKey": "100.3:1",
+                  "quote": "增税、减发国债、减少支出（紧缩性）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b03",
+                  "slotKey": "gj-jj-u03-b03:text",
+                  "sourceKey": "p367",
+                  "quote": "经济过热用紧缩（增税减债减支出，提高三率卖债券）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp09"
+              ],
+              "sourceKeys": [
+                "100.0:1",
+                "100.3:0",
+                "100.3:1",
+                "p367"
               ]
             },
             {
               "id": "gj-jj-pk11",
+              "unitId": "gj-jj-u03",
               "isCorrect": false,
               "text": "央行要通过公开市场操作回笼资金，可买入债券",
+              "right": "央行要通过公开市场操作回笼资金，可卖出债券",
+              "note": "央行卖出债券时，购买方把资金交给央行，市场资金被回笼。央行买入债券时付款给市场，资金流向相反。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r100:c2",
+                  "sourceKey": "100.0:2",
+                  "quote": "货币政策"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r02:c2",
+                  "sourceKey": "100.2:2",
+                  "quote": "公开市场业务"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r03:c2",
+                  "sourceKey": "100.3:2",
+                  "quote": "卖出债券、提高利率（紧缩性）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c2",
+                  "sourceKey": "100.4:2",
+                  "quote": "买入债券、降低利率（扩张性）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp10"
+              ],
+              "sourceKeys": [
+                "100.0:2",
+                "100.2:2",
+                "100.3:2",
+                "100.4:2"
+              ],
               "wrong": "央行要通过公开市场操作回笼资金，可买入债券",
               "wrongPhrase": "买入",
               "corrections": [
                 "卖出",
                 "出售"
-              ],
-              "right": "央行要通过公开市场操作回笼资金，可卖出债券",
-              "note": "卖债券=收回市场上的钱（紧缩）；买债券=向市场投放钱（扩张）。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u03-b03",
-                  "quote": "经济过热用紧缩（增税减债减支出，提高三率卖债券）"
-                }
-              ],
+              ]
+            },
+            {
+              "id": "gj-jj-pk47",
+              "unitId": "gj-jj-u03",
+              "isCorrect": false,
+              "text": "按讲义的逆周期调节口诀，经济过热时应同时降低利率、存款准备金率和再贴现率",
+              "right": "按讲义的逆周期调节口诀，经济过热时应同时提高利率、存款准备金率和再贴现率",
+              "note": "经济过热时的方向是收紧，口诀中的“提高三率”对应利率、存款准备金率和再贴现率一起上调。降低三率属于扩张方向。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r03:c0",
+                  "sourceKey": "100.3:0",
+                  "quote": "经济过热\n（通胀）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r03:c2",
+                  "sourceKey": "100.3:2",
+                  "quote": "提高存款准备金率、提高再贴现率、卖出债券、提高利率（紧缩性）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b03",
+                  "slotKey": "gj-jj-u03-b03:text",
+                  "sourceKey": "p367",
+                  "quote": "提高三率卖债券"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp11"
+              ],
+              "sourceKeys": [
+                "100.3:0",
+                "100.3:2",
+                "p367"
+              ],
+              "wrong": "按讲义的逆周期调节口诀，经济过热时应同时降低利率、存款准备金率和再贴现率",
+              "wrongPhrase": "降低",
+              "corrections": [
+                "提高",
+                "上调"
+              ]
+            },
+            {
+              "id": "gj-jj-pk48",
+              "unitId": "gj-jj-u03",
+              "isCorrect": true,
+              "text": "经济萧条时，政府减税、增发国债、增加支出，与央行降息都属扩张措施",
+              "right": "经济萧条时，政府减税、增发国债、增加支出，与央行降息都属扩张措施",
+              "note": "调节方向相同，执行主体和工具不同。政府用税收、国债和财政支出扩大需求，央行通过利率等货币政策工具配合。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c0",
+                  "sourceKey": "100.4:0",
+                  "quote": "经济萧条\n（通缩）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c1",
+                  "sourceKey": "100.4:1",
+                  "quote": "减税、增发国债、增加支出（扩张性）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c2",
+                  "sourceKey": "100.4:2",
+                  "quote": "降低存款准备金率、降低再贴现率、买入债券、降低利率（扩张性）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b03",
+                  "slotKey": "gj-jj-u03-b03:text",
+                  "sourceKey": "p367",
+                  "quote": "经济过冷用扩张（减税增债增支出，降低三率买债券）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u03-kp12",
+                "gj-jj-u03-kp13"
+              ],
+              "sourceKeys": [
+                "100.4:0",
+                "100.4:1",
+                "100.4:2",
+                "p367"
               ]
             },
             {
               "id": "gj-jj-pk26",
+              "unitId": "gj-jj-u03",
               "isCorrect": true,
               "text": "经济低迷时，央行可通过降准、买入债券实施扩张性货币政策",
               "right": "经济低迷时，央行可通过降准、买入债券实施扩张性货币政策",
-              "note": "该表述正确。容易把“买债券”和“卖债券”搞反：央行买入债券是向市场投放基础货币，配合降准、降息扩大货币供给，属于扩张性货币政策。",
+              "note": "降准能释放银行可用资金。央行买入债券时向交易对手支付资金，两种操作都指向扩张。",
+              "sources": [
+                "北宋"
+              ],
               "spans": [
                 {
                   "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r100:c2",
+                  "sourceKey": "100.0:2",
+                  "quote": "货币政策"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r01:c2",
+                  "sourceKey": "100.1:2",
+                  "quote": "中国人民银行"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c0",
+                  "sourceKey": "100.4:0",
+                  "quote": "经济萧条\n（通缩）"
+                },
+                {
+                  "blockId": "gj-jj-u03-b02",
+                  "slotKey": "gj-jj-u03-b02-r04:c2",
+                  "sourceKey": "100.4:2",
                   "quote": "降低存款准备金率、降低再贴现率、买入债券、降低利率（扩张性）"
                 }
               ],
-              "sources": [
-                "北宋"
+              "kpIds": [
+                "gj-jj-u03-kp14"
+              ],
+              "sourceKeys": [
+                "100.0:2",
+                "100.1:2",
+                "100.4:0",
+                "100.4:2"
               ]
-            },
+            }
+          ]
+        },
+        {
+          "id": "gj-jj-u03-g02",
+          "title": "讲义外拓展",
+          "items": [
             {
               "id": "gj-jj-pk12",
+              "unitId": "gj-jj-u03",
               "isCorrect": false,
               "text": "在标准IS-LM模型中，扩张性财政政策配合紧缩性货币政策导致利率下降",
+              "right": "在标准IS-LM模型中，扩张性财政政策配合紧缩性货币政策导致利率上升",
+              "note": "在价格水平固定、IS向右下倾斜且LM向右上倾斜的标准模型中，财政扩张使IS右移，货币紧缩使LM左移。两种变动都推高均衡利率，对产出的影响方向相反。",
+              "sources": [
+                "曼昆《宏观经济学》IS–LM模型的政策分析"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "100.3:2",
+                "100.4:1"
+              ],
               "wrong": "在标准IS-LM模型中，扩张性财政政策配合紧缩性货币政策导致利率下降",
               "wrongPhrase": "下降",
               "corrections": [
                 "上升",
                 "提高"
               ],
-              "right": "在标准IS-LM模型中，扩张性财政政策配合紧缩性货币政策导致利率上升",
-              "note": "“松财政+紧货币”会造成利率显著上升；“双松”用于严重衰退，“双紧”用于严重通胀。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u03-b02",
-                  "quote": "提高存款准备金率、提高再贴现率、卖出债券、提高利率（紧缩性）"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。曼昆《宏观经济学》应用IS–LM模型一章分别推导了财政扩张与货币紧缩的利率效应。讲义表格仅用于对照两类政策的方向。"
             }
           ]
         }
@@ -997,7 +3432,11 @@
       "mcqIds": [
         "gj-q-bs-319",
         "gj-q-bs-320"
-      ]
+      ],
+      "pdfPages": [
+        72
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-jj-u04",
@@ -1007,153 +3446,58 @@
       "sourceNotes": "北宋公基串讲讲义 第九编第五节（已修复净出口减号）",
       "blocks": [
         {
-          "id": "gj-jj-u04-h01",
+          "id": "gj-jj-u04-h100",
           "type": "heading",
-          "level": 3,
-          "text": "（一）失业类型"
+          "sourceKeys": [
+            "p368"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "五、失业、通货膨胀与汇率"
         },
         {
-          "id": "gj-jj-u04-b01",
-          "type": "table",
-          "caption": "四种失业类型辨析",
-          "columns": [
-            "失业类型",
-            "成因与典型场景"
+          "id": "gj-jj-u04-b100",
+          "type": "para",
+          "sourceKeys": [
+            "p369"
           ],
-          "rows": [
-            {
-              "id": "gj-jj-u04-b01-r01",
-              "cells": [
-                "摩擦性失业",
-                "跳槽、毕业、搬家等岗位转换过程中的{{临时性}}失业"
-              ]
-            },
-            {
-              "id": "gj-jj-u04-b01-r02",
-              "cells": [
-                "结构性失业",
-                "劳动者技能与产业岗位要求{{不匹配}}引发的失业"
-              ]
-            },
-            {
-              "id": "gj-jj-u04-b01-r03",
-              "cells": [
-                "季节性失业",
-                "农业、旅游业等受季节气候变化影响的失业"
-              ]
-            },
-            {
-              "id": "gj-jj-u04-b01-r04",
-              "cells": [
-                "周期性失业",
-                "由{{经济衰退}}、金融危机等经济周期波动引起的失业"
-              ]
-            }
+          "pdfPage": 72,
+          "pdfPages": [
+            72
           ],
-          "blanks": [
-            {
-              "id": "gj-jj-u04-b01-k01",
-              "answer": "临时性",
-              "alts": [
-                "临时"
-              ]
-            },
-            {
-              "id": "gj-jj-u04-b01-k02",
-              "answer": "不匹配",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b01-k03",
-              "answer": "经济衰退",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u04-h02",
-          "type": "heading",
-          "level": 3,
-          "text": "（二）通货膨胀"
+          "blanks": [],
+          "text": "**1.失业类型四种：**摩擦性失业（跳槽、毕业、搬家等临时性失业）、结构性失业（技能与岗位不匹配）、季节性失业（农业、旅游业）、周期性失业（经济衰退、金融危机引起）。"
         },
         {
           "id": "gj-jj-u04-b02",
           "type": "para",
-          "text": "**通货膨胀**：表现为物价总水平持续上涨，需求拉动型通胀的成因是{{社会总需求大于社会总供给}}。固定名义债务下，未预期的通胀对{{债务人}}有利、对债权人不利，适度通胀可刺激经济。衡量指标中，{{CPI}}是主要指标，PPI是CPI的上游指标，另有GDP平减指数。",
-          "blanks": [
-            {
-              "id": "gj-jj-u04-b02-k01",
-              "answer": "社会总需求大于社会总供给",
-              "alts": [
-                "总需求大于总供给"
-              ]
-            },
-            {
-              "id": "gj-jj-u04-b02-k02",
-              "answer": "债务人",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b02-k03",
-              "answer": "CPI",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u04-b91",
-          "type": "para",
-          "text": "**通胀实质与分档口径**：本质为流通中货币量超过实际需要量引发{{纸币贬值}}；常见公基考试口径按{{CPI}}涨幅划分，一般将涨幅超过{{3%}}视为通货膨胀、超过{{5%}}视为严重通货膨胀（注：经济学实务中亦常按温和、奔腾、恶性等分档综合研判）。",
-          "blanks": [
-            {
-              "id": "gj-jj-u04-b91-k01",
-              "answer": "纸币贬值",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b91-k02",
-              "answer": "CPI",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b91-k03",
-              "answer": "3%",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b91-k04",
-              "answer": "5%",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u04-h03",
-          "type": "heading",
-          "level": 3,
-          "text": "（三）汇率与国际收支"
+          "sourceKeys": [
+            "p370"
+          ],
+          "pdfPage": 72,
+          "pdfPages": [
+            72,
+            73
+          ],
+          "blanks": [],
+          "text": "**2.通货膨胀：**流通中的货币量超过实际需要量，导致纸币贬值、物价持续而普遍上涨，实质是社会总需求大于社会总供给。通货膨胀对债务人有利、对债权人不利，适度通胀可以刺激经济。衡量指标：CPI是主要指标（看涨幅，超过3%为通胀，超过5%为严重通胀），PPI是CPI的上游指标，另有GDP平减指数。"
         },
         {
           "id": "gj-jj-u04-b03",
           "type": "para",
-          "text": "**汇率变动影响**：人民币贬值有利于{{出口}}、抑制进口，提高进口商品国内价格，增加留学生活成本并可能引起短期资本外流；人民币升值则相反。\n**净出口**：净出口=出口-进口，出口大于进口为{{顺差}}，进口大于出口为{{逆差}}。",
-          "blanks": [
-            {
-              "id": "gj-jj-u04-b03-k01",
-              "answer": "出口",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b03-k02",
-              "answer": "顺差",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u04-b03-k03",
-              "answer": "逆差",
-              "alts": []
-            }
-          ]
+          "sourceKeys": [
+            "p371"
+          ],
+          "pdfPage": 73,
+          "pdfPages": [
+            73
+          ],
+          "blanks": [],
+          "text": "**3.汇率：**人民币贬值有利于出口、抑制进口，会提高进口商品在国内的价格，使留学生活成本上升，并可能引起短期资本外流；人民币升值则相反。净出口＝出口－进口；顺差指出口大于进口，逆差指进口大于出口。"
         }
       ],
       "paikengGroups": [
@@ -1162,104 +3506,278 @@
           "title": "失业、通胀与汇率排坑",
           "items": [
             {
-              "id": "gj-jj-pk13",
-              "isCorrect": false,
-              "text": "固定名义债务下，未预期的通胀通常对债权人有利、对债务人不利",
-              "wrong": "固定名义债务下，未预期的通胀通常对债权人有利、对债务人不利",
-              "wrongPhrase": "对债权人有利、对债务人不利",
-              "corrections": [
-                "对债务人有利、对债权人不利",
-                "利于债务人、不利于债权人",
-                "对债务人有利",
-                "对债权人不利"
-              ],
-              "right": "固定名义债务下，未预期的通胀通常对债务人有利、对债权人不利",
-              "note": "通胀时债务人归还的货币实际价值缩水，债权人收回本息的实际购买力受损。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u04-b02",
-                  "quote": "通胀对债务人有利、对债权人不利"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk14",
-              "isCorrect": false,
-              "text": "人民币贬值有利于中国居民出国留学和海淘进口商品",
-              "wrong": "人民币贬值有利于中国居民出国留学和海淘进口商品",
-              "wrongPhrase": "有利于",
-              "corrections": [
-                "不利于",
-                "会提高成本、不利于",
-                "抑制"
-              ],
-              "right": "人民币贬值使外币变贵，提高进口价格和留学成本，但有利于我国商品出口",
-              "note": "贬值利出口、不利进口与出境消费；升值利进口与留学、不利出口。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u04-b03",
-                  "quote": "人民币贬值有利于出口、抑制进口"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk27",
-              "isCorrect": true,
-              "text": "社会总需求超过社会总供给可能引发需求拉动型通货膨胀",
-              "right": "社会总需求超过社会总供给可能引发需求拉动型通货膨胀",
-              "note": "通胀表现为物价总水平持续上涨，也可能由成本推动。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u04-b02",
-                  "quote": "成因是社会总需求大于社会总供给。固定名义债务下，未预期的通胀对债务人有利、对债权人不利，适度通胀可刺激经济"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk28",
-              "isCorrect": true,
-              "text": "劳动者现有技能与产业升级后的岗位要求不匹配，引发的是结构性失业",
-              "right": "劳动者现有技能与产业升级后的岗位要求不匹配，引发的是结构性失业",
-              "note": "该表述正确。易与摩擦性失业（跳槽毕业等短期过渡）混淆；结构性失业源于劳动力供给结构与岗位需求结构失衡，持续时间通常更长。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u04-b01",
-                  "quote": "劳动者技能与产业岗位要求不匹配引发的失业"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
               "id": "gj-jj-pk15",
+              "unitId": "gj-jj-u04",
               "isCorrect": false,
               "text": "大学毕业生刚离校找工作期间属于周期性失业",
+              "right": "大学毕业生刚离校找工作期间属于摩擦性失业",
+              "note": "毕业后进入劳动力市场，搜寻合适岗位需要时间，这段临时失业属于摩擦性失业。周期性失业通常由经济衰退引起。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b100",
+                  "slotKey": "gj-jj-u04-b100",
+                  "sourceKey": "p369",
+                  "quote": "摩擦性失业（跳槽、毕业、搬家等临时性失业）"
+                },
+                {
+                  "blockId": "gj-jj-u04-b100",
+                  "slotKey": "gj-jj-u04-b100",
+                  "sourceKey": "p369",
+                  "quote": "周期性失业（经济衰退、金融危机引起）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp01"
+              ],
+              "sourceKeys": [
+                "p369"
+              ],
               "wrong": "大学毕业生刚离校找工作期间属于周期性失业",
               "wrongPhrase": "周期性失业",
               "corrections": [
                 "摩擦性失业",
-                "摩擦性"
-              ],
-              "right": "跳槽、毕业、搬家等临时性求职过渡属于摩擦性失业，经济衰退引发的才属周期性失业",
-              "note": "产业转型导致的技能脱节属结构性失业，勿与摩擦性失业混淆。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u04-b01",
-                  "quote": "跳槽、毕业、搬家等岗位转换过程中的临时性失业"
-                }
-              ],
+                "摩擦性失业的情形"
+              ]
+            },
+            {
+              "id": "gj-jj-pk28",
+              "unitId": "gj-jj-u04",
+              "isCorrect": true,
+              "text": "劳动者现有技能与产业升级后的岗位要求不匹配，引发的是结构性失业",
+              "right": "劳动者现有技能与产业升级后的岗位要求不匹配，引发的是结构性失业",
+              "note": "新岗位仍然存在，求职者却缺少岗位所需技能，矛盾在劳动力供求结构。普通的求职过渡主要是搜寻和匹配需要时间。",
               "sources": [
                 "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b100",
+                  "slotKey": "gj-jj-u04-b100",
+                  "sourceKey": "p369",
+                  "quote": "摩擦性失业（跳槽、毕业、搬家等临时性失业）"
+                },
+                {
+                  "blockId": "gj-jj-u04-b100",
+                  "slotKey": "gj-jj-u04-b100",
+                  "sourceKey": "p369",
+                  "quote": "结构性失业（技能与岗位不匹配）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp02"
+              ],
+              "sourceKeys": [
+                "p369"
+              ]
+            },
+            {
+              "id": "gj-jj-pk49",
+              "unitId": "gj-jj-u04",
+              "isCorrect": false,
+              "text": "滑雪场员工每年因雪季结束失去工作，属于周期性失业",
+              "right": "滑雪场员工每年因雪季结束失去工作，属于季节性失业",
+              "note": "虽然雪季每年都会重复，但用工随自然季节变化。周期性失业中的周期指经济周期，典型诱因是经济衰退或金融危机。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b100",
+                  "slotKey": "gj-jj-u04-b100",
+                  "sourceKey": "p369",
+                  "quote": "季节性失业（农业、旅游业）、周期性失业（经济衰退、金融危机引起）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp03",
+                "gj-jj-u04-kp04"
+              ],
+              "sourceKeys": [
+                "p369"
+              ],
+              "wrong": "滑雪场员工每年因雪季结束失去工作，属于周期性失业",
+              "wrongPhrase": "周期性",
+              "corrections": [
+                "季节性",
+                "由季节变化引起的"
+              ]
+            },
+            {
+              "id": "gj-jj-pk27",
+              "unitId": "gj-jj-u04",
+              "isCorrect": true,
+              "text": "社会总需求超过社会总供给可能引发需求拉动型通货膨胀",
+              "right": "社会总需求超过社会总供给可能引发需求拉动型通货膨胀",
+              "note": "当需求扩张超过供给能力，物价总水平可能持续上涨。判断通胀要看涨价是否普遍且持续，单项商品偶尔涨价不足以判定。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b02",
+                  "slotKey": "gj-jj-u04-b02",
+                  "sourceKey": "p370",
+                  "quote": "流通中的货币量超过实际需要量，导致纸币贬值、物价持续而普遍上涨，实质是社会总需求大于社会总供给"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp05"
+              ],
+              "sourceKeys": [
+                "p370"
+              ]
+            },
+            {
+              "id": "gj-jj-pk13",
+              "unitId": "gj-jj-u04",
+              "isCorrect": false,
+              "text": "固定名义债务下，未预期的通胀通常对债权人有利、对债务人不利",
+              "right": "固定名义债务下，未预期的通胀通常对债务人有利、对债权人不利",
+              "note": "约定偿还的名义金额未变，物价却超出预期上涨。同样一笔钱能买到的商品变少，债务人实际负担减轻，债权人实际收回的购买力下降。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b02",
+                  "slotKey": "gj-jj-u04-b02",
+                  "sourceKey": "p370",
+                  "quote": "通货膨胀对债务人有利、对债权人不利"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp06"
+              ],
+              "sourceKeys": [
+                "p370"
+              ],
+              "wrong": "固定名义债务下，未预期的通胀通常对债权人有利、对债务人不利",
+              "wrongPhrase": "对债权人有利、对债务人不利",
+              "corrections": [
+                "对债务人有利、对债权人不利",
+                "有利于债务人、不利于债权人"
+              ]
+            },
+            {
+              "id": "gj-jj-pk50",
+              "unitId": "gj-jj-u04",
+              "isCorrect": false,
+              "text": "按讲义分档，判定严重通胀的CPI涨幅条件是达到或超过5%",
+              "right": "按讲义分档，判定严重通胀的CPI涨幅条件是超过5%",
+              "note": "讲义给出的条件是涨幅超过3%和超过5%。恰为5%只满足前一个严格不等式，这里仅按讲义的分档练习边界判断。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b02",
+                  "slotKey": "gj-jj-u04-b02",
+                  "sourceKey": "p370",
+                  "quote": "CPI是主要指标（看涨幅，超过3%为通胀，超过5%为严重通胀）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp07"
+              ],
+              "sourceKeys": [
+                "p370"
+              ],
+              "wrong": "按讲义分档，判定严重通胀的CPI涨幅条件是达到或超过5%",
+              "wrongPhrase": "达到或超过",
+              "corrections": [
+                "超过",
+                "大于"
+              ]
+            },
+            {
+              "id": "gj-jj-pk14",
+              "unitId": "gj-jj-u04",
+              "isCorrect": false,
+              "text": "人民币贬值有利于中国居民出国留学和海淘进口商品",
+              "right": "人民币贬值不利于中国居民出国留学和海淘进口商品",
+              "note": "外币学费或商品价格不变时，人民币贬值意味着换取同样多的外币要花更多人民币。因此进口商品和留学开支的人民币成本通常上升。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b03",
+                  "slotKey": "gj-jj-u04-b03",
+                  "sourceKey": "p371",
+                  "quote": "人民币贬值有利于出口、抑制进口，会提高进口商品在国内的价格，使留学生活成本上升"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp08"
+              ],
+              "sourceKeys": [
+                "p371"
+              ],
+              "wrong": "人民币贬值有利于中国居民出国留学和海淘进口商品",
+              "wrongPhrase": "有利于",
+              "corrections": [
+                "不利于",
+                "通常不利于"
+              ]
+            },
+            {
+              "id": "gj-jj-pk51",
+              "unitId": "gj-jj-u04",
+              "isCorrect": true,
+              "text": "其他条件不变，人民币升值通常有利于进口，人民币贬值则有利于出口，并可能引起短期资本外流",
+              "right": "其他条件不变，人民币升值通常有利于进口，人民币贬值则有利于出口，并可能引起短期资本外流",
+              "note": "人民币贬值时，外币计价的进口品折合人民币更贵，本币计价的出口品折合外币更便宜。讲义用“可能”限定资本流动方向，不能推成必然外流。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b03",
+                  "slotKey": "gj-jj-u04-b03",
+                  "sourceKey": "p371",
+                  "quote": "人民币贬值有利于出口、抑制进口，会提高进口商品在国内的价格，使留学生活成本上升，并可能引起短期资本外流；人民币升值则相反。"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp09",
+                "gj-jj-u04-kp10"
+              ],
+              "sourceKeys": [
+                "p371"
+              ]
+            },
+            {
+              "id": "gj-jj-pk52",
+              "unitId": "gj-jj-u04",
+              "isCorrect": false,
+              "text": "某年出口额为800亿元、进口额为920亿元，该年出现120亿元贸易顺差",
+              "right": "某年出口额为800亿元、进口额为920亿元，该年出现120亿元贸易逆差",
+              "note": "净出口＝出口额－进口额＝800－920＝－120亿元。负号表示进口多于出口，逆差规模为120亿元，出口大于进口才是顺差。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u04-b03",
+                  "slotKey": "gj-jj-u04-b03",
+                  "sourceKey": "p371",
+                  "quote": "净出口＝出口－进口；顺差指出口大于进口，逆差指进口大于出口"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u04-kp11"
+              ],
+              "sourceKeys": [
+                "p371"
+              ],
+              "wrong": "某年出口额为800亿元、进口额为920亿元，该年出现120亿元贸易顺差",
+              "wrongPhrase": "贸易顺差",
+              "corrections": [
+                "贸易逆差",
+                "的贸易逆差"
               ]
             }
           ]
@@ -1269,7 +3787,12 @@
       "sources": [
         "北宋"
       ],
-      "mcqIds": []
+      "mcqIds": [],
+      "pdfPages": [
+        72,
+        73
+      ],
+      "continuousWithPrev": false
     },
     {
       "id": "gj-jj-u05",
@@ -1279,200 +3802,702 @@
       "sourceNotes": "北宋公基串讲讲义 第九编第六节",
       "blocks": [
         {
-          "id": "gj-jj-u05-h01",
+          "id": "gj-jj-u05-h100",
           "type": "heading",
-          "level": 3,
-          "text": "（一）高频经济学指标与名词"
+          "sourceKeys": [
+            "p372"
+          ],
+          "pdfPage": 73,
+          "pdfPages": [
+            73
+          ],
+          "blanks": [],
+          "level": 2,
+          "text": "六、经济学名词与效应"
         },
         {
           "id": "gj-jj-u05-b01",
           "type": "table",
-          "caption": "高频经济学指标与名词",
-          "columns": [
-            "名词",
-            "核心定义与标准"
+          "sourceKeys": [
+            "101.0",
+            "101.1",
+            "101.2",
+            "101.3",
+            "101.4",
+            "101.5",
+            "101.6",
+            "101.7",
+            "101.8",
+            "101.9",
+            "101.10",
+            "101.11",
+            "101.12",
+            "101.13",
+            "101.14",
+            "101.15",
+            "101.16",
+            "101.17",
+            "101.18"
+          ],
+          "pdfPage": 73,
+          "pdfPages": [
+            73
+          ],
+          "blanks": [],
+          "sourceTableId": 101,
+          "hasHeader": true,
+          "colWidths": [
+            25.9733,
+            74.0267
+          ],
+          "headers": [
+            {
+              "id": "gj-jj-u05-b01-r100",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.0:0",
+                "101.0:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.0:0",
+                  "col": 0,
+                  "text": "名词",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                },
+                {
+                  "sourceKey": "101.0:1",
+                  "col": 1,
+                  "text": "要点",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": true
+                }
+              ]
+            }
           ],
           "rows": [
             {
               "id": "gj-jj-u05-b01-r01",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.1:0",
+                "101.1:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "恩格尔系数",
-                "{{食品支出}}占消费总支出的比重；系数越低越富裕。"
+                {
+                  "sourceKey": "101.1:0",
+                  "col": 0,
+                  "text": "恩格尔系数",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.1:1",
+                  "col": 1,
+                  "text": "食品支出占消费总支出的比重；越穷系数越高；联合国粮农组织标准分六档：60%以上贫穷；50%—60%温饱；40%—50%小康；30%—40%相对富裕；20%—30%富足；20%以下极其富裕。系数越低越富裕",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u05-b01-r02",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.2:0",
+                "101.2:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "基尼系数",
-                "衡量{{收入分配}}差异；越接近0越平等（0.3—0.4相对合理，0.4—0.5差距较大，0.5以上收入悬殊）。"
+                {
+                  "sourceKey": "101.2:0",
+                  "col": 0,
+                  "text": "基尼系数",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.2:1",
+                  "col": 1,
+                  "text": "衡量收入分配差异；越接近0越平等；0.3—0.4为相对合理，0.4—0.5为差距较大，0.5以上为收入悬殊",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u05-b01-r03",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.3:0",
+                "101.3:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "GDP 与 GNP",
-                "GDP是{{地域概念}}（领土内最终产品价值，不计中间产品）；GNP是{{国民概念}}（常住单位）；拉动经济三驾马车为投资、消费、出口。"
+                {
+                  "sourceKey": "101.3:0",
+                  "col": 0,
+                  "text": "GDP与GNP",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.3:1",
+                  "col": 1,
+                  "text": "GDP是地域概念（领土范围内，中国人在中国＋外国人在中国）；GNP是国民概念（本国国籍，在中国的中国人＋在国外的中国人）；拉动经济的三驾马车为投资、消费、出口",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u05-b01-r04",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.4:0",
+                "101.4:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "CPI 与 PPI",
-                "CPI为消费者价格指数（滞后性数据）；PPI为生产者价格指数，是CPI的上游。"
+                {
+                  "sourceKey": "101.4:0",
+                  "col": 0,
+                  "text": "CPI与PPI",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.4:1",
+                  "col": 1,
+                  "text": "CPI为消费者价格指数，是滞后性数据；PPI为生产者价格指数，是CPI的上游",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u05-b01-r05",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.5:0",
+                "101.5:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "黑天鹅与灰犀牛",
-                "黑天鹅指极难预测、影响巨大的事件；灰犀牛指大概率发生且影响巨大的潜在危机。"
+                {
+                  "sourceKey": "101.5:0",
+                  "col": 0,
+                  "text": "黑天鹅与灰犀牛",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.5:1",
+                  "col": 1,
+                  "text": "黑天鹅指极难预测、影响巨大的事件；灰犀牛指大概率发生且影响巨大的潜在危机",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
               "id": "gj-jj-u05-b01-r06",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.6:0",
+                "101.6:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "机会成本与沉没成本",
-                "机会成本指为得到某种东西而放弃的另一项收益；沉没成本指已付出、不可回收且与当前决策无关的成本。"
-              ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u05-b01-k01",
-              "answer": "食品支出",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b01-k02",
-              "answer": "收入分配",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b01-k03",
-              "answer": "地域概念",
-              "alts": [
-                "地域"
+                {
+                  "sourceKey": "101.6:0",
+                  "col": 0,
+                  "text": "机会成本与沉没成本",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.6:1",
+                  "col": 1,
+                  "text": "机会成本指为得到某种东西而放弃的另一项收益；沉没成本指已付出、不可回收且与当前决策无关的成本",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b01-k04",
-              "answer": "国民概念",
-              "alts": [
-                "国民"
-              ]
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u05-b91",
-          "type": "para",
-          "text": "**恩格尔系数**：按{{联合国粮农组织}}标准分六档，越穷系数越高——60%以上贫穷，{{50%—60%}}温饱，{{40%—50%}}小康，30%—40%相对富裕，20%—30%富足，20%以下极其富裕。\n**GDP**：以中国为例，按领土范围计算（中国人在中国＋{{外国人在中国}}）。\n**GNP**：以中国为例，按本国国籍计算（在中国的中国人＋{{在国外的中国人}}）。",
-          "blanks": [
-            {
-              "id": "gj-jj-u05-b91-k01",
-              "answer": "联合国粮农组织",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b91-k02",
-              "answer": "50%—60%",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b91-k03",
-              "answer": "40%—50%",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b91-k04",
-              "answer": "外国人在中国",
-              "alts": []
-            },
-            {
-              "id": "gj-jj-u05-b91-k05",
-              "answer": "在国外的中国人",
-              "alts": []
-            }
-          ]
-        },
-        {
-          "id": "gj-jj-u05-h02",
-          "type": "heading",
-          "level": 3,
-          "text": "（二）常见经济学与管理学效应"
-        },
-        {
-          "id": "gj-jj-u05-b02",
-          "type": "table",
-          "caption": "常见经济学与管理学效应",
-          "columns": [
-            "效应/定律",
-            "核心含义"
-          ],
-          "rows": [
-            {
-              "id": "gj-jj-u05-b02-r01",
+              "id": "gj-jj-u05-b01-r101",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.7:0",
+                "101.7:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "蝴蝶效应 / 棘轮效应",
-                "蝴蝶效应：微小变化引起连锁反应；棘轮效应：由俭入奢易，{{由奢入俭难}}"
+                {
+                  "sourceKey": "101.7:0",
+                  "col": 0,
+                  "text": "效应／定律",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.7:1",
+                  "col": 1,
+                  "text": "含义",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b02-r02",
+              "id": "gj-jj-u05-b01-r102",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.8:0",
+                "101.8:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "鳄鱼效应 / 鲶鱼效应",
-                "鳄鱼效应：{{及时止损}}避免扩大损失；鲶鱼效应：引入竞争者激活活力"
+                {
+                  "sourceKey": "101.8:0",
+                  "col": 0,
+                  "text": "蝴蝶效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.8:1",
+                  "col": 1,
+                  "text": "微小变化引起连锁反应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b02-r03",
+              "id": "gj-jj-u05-b01-r103",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.9:0",
+                "101.9:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "羊群效应 / 马太效应",
-                "羊群效应：从众盲从；马太效应：{{富者愈富}}、穷者愈穷，两极分化"
+                {
+                  "sourceKey": "101.9:0",
+                  "col": 0,
+                  "text": "棘轮效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.9:1",
+                  "col": 1,
+                  "text": "由俭入奢易，由奢入俭难",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b02-r04",
+              "id": "gj-jj-u05-b01-r104",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.10:0",
+                "101.10:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "虹吸效应 / 口红效应",
-                "虹吸效应：中心城市吸纳周边资源；口红效应：经济不景气时{{廉价奢侈品}}热销"
+                {
+                  "sourceKey": "101.10:0",
+                  "col": 0,
+                  "text": "鳄鱼效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.10:1",
+                  "col": 1,
+                  "text": "及时止损，避免损失扩大",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b02-r05",
+              "id": "gj-jj-u05-b01-r105",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.11:0",
+                "101.11:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "登门槛效应 / 拆屋效应",
-                "登门槛效应：先提小要求再提大要求；拆屋效应：先提大要求再提小要求"
+                {
+                  "sourceKey": "101.11:0",
+                  "col": 0,
+                  "text": "鲶鱼效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.11:1",
+                  "col": 1,
+                  "text": "引入竞争者激活整体活力",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
             },
             {
-              "id": "gj-jj-u05-b02-r06",
+              "id": "gj-jj-u05-b01-r106",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.12:0",
+                "101.12:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
               "cells": [
-                "凡勃伦效应",
-                "商品价格越高越受炫耀性消费青睐（如天价名表更畅销）"
+                {
+                  "sourceKey": "101.12:0",
+                  "col": 0,
+                  "text": "羊群效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.12:1",
+                  "col": 1,
+                  "text": "从众、盲从",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
               ]
-            }
-          ],
-          "blanks": [
-            {
-              "id": "gj-jj-u05-b02-k01",
-              "answer": "由奢入俭难",
-              "alts": []
             },
             {
-              "id": "gj-jj-u05-b02-k02",
-              "answer": "及时止损",
-              "alts": []
+              "id": "gj-jj-u05-b01-r107",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.13:0",
+                "101.13:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.13:0",
+                  "col": 0,
+                  "text": "马太效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.13:1",
+                  "col": 1,
+                  "text": "富者愈富，穷者愈穷，两极分化",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             },
             {
-              "id": "gj-jj-u05-b02-k03",
-              "answer": "富者愈富",
-              "alts": []
+              "id": "gj-jj-u05-b01-r108",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.14:0",
+                "101.14:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.14:0",
+                  "col": 0,
+                  "text": "虹吸效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.14:1",
+                  "col": 1,
+                  "text": "中心城市吸纳周边资源",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             },
             {
-              "id": "gj-jj-u05-b02-k04",
-              "answer": "廉价奢侈品",
-              "alts": []
+              "id": "gj-jj-u05-b01-r109",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.15:0",
+                "101.15:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.15:0",
+                  "col": 0,
+                  "text": "口红效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.15:1",
+                  "col": 1,
+                  "text": "经济不景气时廉价奢侈品热销",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-jj-u05-b01-r110",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.16:0",
+                "101.16:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.16:0",
+                  "col": 0,
+                  "text": "登门槛效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.16:1",
+                  "col": 1,
+                  "text": "先提小要求，再提大要求",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-jj-u05-b01-r111",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.17:0",
+                "101.17:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.17:0",
+                  "col": 0,
+                  "text": "拆屋效应",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.17:1",
+                  "col": 1,
+                  "text": "先提大要求，再提小要求",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
+            },
+            {
+              "id": "gj-jj-u05-b01-r112",
+              "unitId": "gj-jj-u05",
+              "sourceKeys": [
+                "101.18:0",
+                "101.18:1"
+              ],
+              "pdfPage": 73,
+              "pdfPages": [
+                73
+              ],
+              "gridAfter": 0,
+              "blanks": [],
+              "cells": [
+                {
+                  "sourceKey": "101.18:0",
+                  "col": 0,
+                  "text": "边际效用递减",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                },
+                {
+                  "sourceKey": "101.18:1",
+                  "col": 1,
+                  "text": "消费越多，单位增量带来的满足越小",
+                  "rowspan": 1,
+                  "colspan": 1,
+                  "vContinue": false,
+                  "isHeader": false
+                }
+              ]
             }
           ]
         }
@@ -1483,143 +4508,609 @@
           "title": "经济指标与效应排坑",
           "items": [
             {
+              "id": "gj-jj-pk53",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "某家庭月消费5000元，其中食品支出1750元，按讲义分档属于小康",
+              "right": "某家庭月消费5000元，其中食品支出1750元，按讲义分档属于相对富裕",
+              "note": "分母用消费总支出。1750÷5000＝35%，在讲义六档中的30%至40%区间，属于相对富裕。小康对应40%至50%区间。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r01:c0",
+                  "sourceKey": "101.1:0",
+                  "quote": "恩格尔系数"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r01:c1",
+                  "sourceKey": "101.1:1",
+                  "quote": "食品支出占消费总支出的比重；越穷系数越高"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r01:c1",
+                  "sourceKey": "101.1:1",
+                  "quote": "40%—50%小康；30%—40%相对富裕"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp01",
+                "gj-jj-u05-kp02"
+              ],
+              "sourceKeys": [
+                "101.1:0",
+                "101.1:1"
+              ],
+              "wrong": "某家庭月消费5000元，其中食品支出1750元，按讲义分档属于小康",
+              "wrongPhrase": "小康",
+              "corrections": [
+                "相对富裕",
+                "相对富裕档"
+              ]
+            },
+            {
               "id": "gj-jj-pk16",
+              "unitId": "gj-jj-u05",
               "isCorrect": false,
               "text": "基尼系数越接近1，收入分配越平等",
+              "right": "基尼系数越接近1，收入分配越不平等",
+              "note": "基尼系数越接近0，收入分配越平等。讲义将0.3至0.4列为相对合理，将0.5以上列为收入悬殊，可用来核对指标方向。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r02:c0",
+                  "sourceKey": "101.2:0",
+                  "quote": "基尼系数"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r02:c1",
+                  "sourceKey": "101.2:1",
+                  "quote": "衡量收入分配差异；越接近0越平等；0.3—0.4为相对合理，0.4—0.5为差距较大，0.5以上为收入悬殊"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp03"
+              ],
+              "sourceKeys": [
+                "101.2:0",
+                "101.2:1"
+              ],
               "wrong": "基尼系数越接近1，收入分配越平等",
               "wrongPhrase": "越平等",
               "corrections": [
                 "越不平等",
                 "越不均等"
-              ],
-              "right": "基尼系数越接近1，收入分配越不平等",
-              "note": "两个系数都是数值越小通常代表生活越富裕或分配越均衡。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b01",
-                  "quote": "食品支出占消费总支出的比重；系数越低越富裕"
-                }
-              ],
-              "sources": [
-                "北宋"
               ]
             },
             {
+              "id": "gj-jj-pk54",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "按讲义举例，“外国人在中国”说明GDP的地域口径，“在国外的中国人”说明GNP的国民口径",
+              "right": "按讲义举例，“外国人在中国”说明GDP的地域口径，“在国外的中国人”说明GNP的国民口径",
+              "note": "讲义用这组例子区分生产地域和国民归属。实际统计核算还需按经济利益中心确定常住单位，不能仅凭个人国籍划分。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r03:c0",
+                  "sourceKey": "101.3:0",
+                  "quote": "GDP与GNP"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r03:c1",
+                  "sourceKey": "101.3:1",
+                  "quote": "GDP是地域概念（领土范围内，中国人在中国＋外国人在中国）；GNP是国民概念（本国国籍，在中国的中国人＋在国外的中国人）"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp04",
+                "gj-jj-u05-kp05"
+              ],
+              "sourceKeys": [
+                "101.3:0",
+                "101.3:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk55",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "生产者价格指数PPI处在消费者价格指数CPI的下游",
+              "right": "生产者价格指数PPI处在消费者价格指数CPI的上游",
+              "note": "PPI观察生产环节，CPI观察消费环节。按讲义的价格传导顺序，生产环节在前，消费环节在后，两个指数不必同时同幅变化。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r04:c0",
+                  "sourceKey": "101.4:0",
+                  "quote": "CPI与PPI"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r04:c1",
+                  "sourceKey": "101.4:1",
+                  "quote": "CPI为消费者价格指数，是滞后性数据；PPI为生产者价格指数，是CPI的上游"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp06"
+              ],
+              "sourceKeys": [
+                "101.4:0",
+                "101.4:1"
+              ],
+              "wrong": "生产者价格指数PPI处在消费者价格指数CPI的下游",
+              "wrongPhrase": "下游",
+              "corrections": [
+                "上游",
+                "上游环节"
+              ]
+            },
+            {
+              "id": "gj-jj-pk56",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "面对影响巨大的风险，极难预测的事件可称黑天鹅，大概率发生的潜在危机可称灰犀牛",
+              "right": "面对影响巨大的风险，极难预测的事件可称黑天鹅，大概率发生的潜在危机可称灰犀牛",
+              "note": "影响巨大是共同点。区分两者要看事前能否预见以及发生概率，已有明显迹象且发生概率很高的危险更符合灰犀牛的特点。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r05:c0",
+                  "sourceKey": "101.5:0",
+                  "quote": "黑天鹅与灰犀牛"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r05:c1",
+                  "sourceKey": "101.5:1",
+                  "quote": "黑天鹅指极难预测、影响巨大的事件；灰犀牛指大概率发生且影响巨大的潜在危机"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp07",
+                "gj-jj-u05-kp08"
+              ],
+              "sourceKeys": [
+                "101.5:0",
+                "101.5:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk31",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "沉没成本是已经付出且不可回收的成本，理性决策时不应受其左右",
+              "right": "沉没成本是已经付出且不可回收的成本，理性决策时不应受其左右",
+              "note": "已经支付且无法退回的电影票款，不会随现在离场或继续观看而改变。继续看电影而放弃的其他活动收益，才与当前选择的机会成本有关。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r06:c0",
+                  "sourceKey": "101.6:0",
+                  "quote": "机会成本与沉没成本"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r06:c1",
+                  "sourceKey": "101.6:1",
+                  "quote": "机会成本指为得到某种东西而放弃的另一项收益；沉没成本指已付出、不可回收且与当前决策无关的成本"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp09",
+                "gj-jj-u05-kp10"
+              ],
+              "sourceKeys": [
+                "101.6:0",
+                "101.6:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk57",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "一处小失误引起连锁反应是蝴蝶效应，习惯高消费后难以节俭则是棘轮效应",
+              "right": "一处小失误引起连锁反应是蝴蝶效应，习惯高消费后难以节俭则是棘轮效应",
+              "note": "先看题目描述的过程。微小扰动沿多个环节传递，强调连锁反应。生活由俭入奢容易、由奢入俭困难，强调消费习惯难以回落。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r102:c0",
+                  "sourceKey": "101.8:0",
+                  "quote": "蝴蝶效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r102:c1",
+                  "sourceKey": "101.8:1",
+                  "quote": "微小变化引起连锁反应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r103:c0",
+                  "sourceKey": "101.9:0",
+                  "quote": "棘轮效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r103:c1",
+                  "sourceKey": "101.9:1",
+                  "quote": "由俭入奢易，由奢入俭难"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp11",
+                "gj-jj-u05-kp12"
+              ],
+              "sourceKeys": [
+                "101.8:0",
+                "101.8:1",
+                "101.9:0",
+                "101.9:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk58",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "企业及时止损体现鳄鱼效应，引入竞争者激发活力也是鳄鱼效应",
+              "right": "企业及时止损体现鳄鱼效应，引入竞争者激发活力则是鲶鱼效应",
+              "note": "鳄鱼效应的判断点是及时停止追加损失。鲶鱼效应的判断点是引入竞争压力，让原本缺少动力的成员活跃起来。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r104:c0",
+                  "sourceKey": "101.10:0",
+                  "quote": "鳄鱼效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r104:c1",
+                  "sourceKey": "101.10:1",
+                  "quote": "及时止损，避免损失扩大"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r105:c0",
+                  "sourceKey": "101.11:0",
+                  "quote": "鲶鱼效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r105:c1",
+                  "sourceKey": "101.11:1",
+                  "quote": "引入竞争者激活整体活力"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp13",
+                "gj-jj-u05-kp14"
+              ],
+              "sourceKeys": [
+                "101.10:0",
+                "101.10:1",
+                "101.11:0",
+                "101.11:1"
+              ],
+              "wrong": "企业及时止损体现鳄鱼效应，引入竞争者激发活力也是鳄鱼效应",
+              "wrongPhrase": "也是鳄鱼效应",
+              "corrections": [
+                "则是鲶鱼效应",
+                "体现鲶鱼效应"
+              ]
+            },
+            {
+              "id": "gj-jj-pk59",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "顾客看见长队就盲目跟排属于羊群效应，富者愈富、穷者愈穷属于马太效应",
+              "right": "顾客看见长队就盲目跟排属于羊群效应，富者愈富、穷者愈穷属于马太效应",
+              "note": "羊群效应看选择是否受他人影响而跟风。马太效应看优势是否不断累积，例如富者愈富、穷者愈穷。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r106:c0",
+                  "sourceKey": "101.12:0",
+                  "quote": "羊群效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r106:c1",
+                  "sourceKey": "101.12:1",
+                  "quote": "从众、盲从"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r107:c0",
+                  "sourceKey": "101.13:0",
+                  "quote": "马太效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r107:c1",
+                  "sourceKey": "101.13:1",
+                  "quote": "富者愈富，穷者愈穷，两极分化"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp15",
+                "gj-jj-u05-kp16"
+              ],
+              "sourceKeys": [
+                "101.12:0",
+                "101.12:1",
+                "101.13:0",
+                "101.13:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk60",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "中心城市不断吸纳周边地区的人才和资金，体现蝴蝶效应",
+              "right": "中心城市不断吸纳周边地区的人才和资金，体现虹吸效应",
+              "note": "资金和人才从周边向中心集聚，关键在资源流动的方向。只有微小变化逐步引起连锁反应，才切合蝴蝶效应。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r108:c0",
+                  "sourceKey": "101.14:0",
+                  "quote": "虹吸效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r108:c1",
+                  "sourceKey": "101.14:1",
+                  "quote": "中心城市吸纳周边资源"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp17"
+              ],
+              "sourceKeys": [
+                "101.14:0",
+                "101.14:1"
+              ],
+              "wrong": "中心城市不断吸纳周边地区的人才和资金，体现蝴蝶效应",
+              "wrongPhrase": "蝴蝶效应",
+              "corrections": [
+                "虹吸效应",
+                "城市虹吸效应"
+              ]
+            },
+            {
+              "id": "gj-jj-pk30",
+              "unitId": "gj-jj-u05",
+              "isCorrect": true,
+              "text": "经济不景气时口红等廉价非必要奢侈品反而热销，称为“口红效应”",
+              "right": "经济不景气时口红等廉价非必要奢侈品反而热销，称为“口红效应”",
+              "note": "经济低迷时，消费者可能暂缓购买昂贵商品，转而购买负担得起的小件奢侈品。判断口红效应要同时看到经济不景气和廉价奢侈品热销。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r109:c0",
+                  "sourceKey": "101.15:0",
+                  "quote": "口红效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r109:c1",
+                  "sourceKey": "101.15:1",
+                  "quote": "经济不景气时廉价奢侈品热销"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp18"
+              ],
+              "sourceKeys": [
+                "101.15:0",
+                "101.15:1"
+              ]
+            },
+            {
+              "id": "gj-jj-pk19",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "先提出一个苛刻的大要求被拒后再提小要求，这叫登门槛效应",
+              "right": "先提出一个苛刻的大要求被拒后再提小要求，这叫拆屋效应",
+              "note": "先提出大要求，遭拒后再退让到小要求，是拆屋效应。登门槛效应先让对方答应小要求，再逐步提高要求。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r110:c0",
+                  "sourceKey": "101.16:0",
+                  "quote": "登门槛效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r110:c1",
+                  "sourceKey": "101.16:1",
+                  "quote": "先提小要求，再提大要求"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r111:c0",
+                  "sourceKey": "101.17:0",
+                  "quote": "拆屋效应"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r111:c1",
+                  "sourceKey": "101.17:1",
+                  "quote": "先提大要求，再提小要求"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp19",
+                "gj-jj-u05-kp20"
+              ],
+              "sourceKeys": [
+                "101.16:0",
+                "101.16:1",
+                "101.17:0",
+                "101.17:1"
+              ],
+              "wrong": "先提出一个苛刻的大要求被拒后再提小要求，这叫登门槛效应",
+              "wrongPhrase": "登门槛效应",
+              "corrections": [
+                "拆屋效应",
+                "留面子效应"
+              ]
+            },
+            {
+              "id": "gj-jj-pk61",
+              "unitId": "gj-jj-u05",
+              "isCorrect": false,
+              "text": "连吃三块点心，累计满足感依次为8、13、15，说明边际效用递增",
+              "right": "连吃三块点心，累计满足感依次为8、13、15，说明边际效用递减",
+              "note": "每块新增的满足感分别为8、13－8＝5、15－13＝2。累计数仍在上升，增量却从8降到5再降到2，体现边际效用递减。",
+              "sources": [
+                "北宋"
+              ],
+              "spans": [
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r112:c0",
+                  "sourceKey": "101.18:0",
+                  "quote": "边际效用递减"
+                },
+                {
+                  "blockId": "gj-jj-u05-b01",
+                  "slotKey": "gj-jj-u05-b01-r112:c1",
+                  "sourceKey": "101.18:1",
+                  "quote": "消费越多，单位增量带来的满足越小"
+                }
+              ],
+              "kpIds": [
+                "gj-jj-u05-kp21"
+              ],
+              "sourceKeys": [
+                "101.18:0",
+                "101.18:1"
+              ],
+              "wrong": "连吃三块点心，累计满足感依次为8、13、15，说明边际效用递增",
+              "wrongPhrase": "递增",
+              "corrections": [
+                "递减",
+                "逐次递减"
+              ]
+            }
+          ]
+        },
+        {
+          "id": "gj-jj-u05-g02",
+          "title": "讲义外拓展",
+          "items": [
+            {
               "id": "gj-jj-pk17",
+              "unitId": "gj-jj-u05",
               "isCorrect": false,
               "text": "面包店当期生产中用掉的面粉作为最终产品计入GDP",
+              "right": "面包店当期生产中用掉的面粉作为中间投入不单独计入GDP",
+              "note": "面粉在制成面包时已经被消耗，其价值包含在面包价格中。核算最终产品时再加一次面粉价值就会重复计算。若居民直接购买面粉自用，用途就不同。",
+              "sources": [
+                "国家统计局《国内（地区）生产总值概述》"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "101.3:0",
+                "101.3:1"
+              ],
               "wrong": "面包店当期生产中用掉的面粉作为最终产品计入GDP",
               "wrongPhrase": "作为最终产品计入GDP",
               "corrections": [
                 "作为中间投入不单独计入GDP",
-                "中间投入",
-                "中间产品",
-                "不计入GDP"
+                "属于中间产品，不能重复计入GDP"
               ],
-              "right": "面包店当期生产中用掉的面粉作为中间投入不单独计入GDP",
-              "note": "居民家里买来自己食用的面粉属于最终产品，应计入GDP。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b01",
-                  "quote": "领土内最终产品价值，不计中间产品"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。国家统计局《国内（地区）生产总值概述》按产品用途区分最终产品和中间产品，说明了避免重复计算的原则。讲义本行只简述地域与国民口径。"
             },
             {
               "id": "gj-jj-pk29",
+              "unitId": "gj-jj-u05",
               "isCorrect": true,
               "text": "GDP按经济领土核算，GNP按常住单位核算",
               "right": "GDP按经济领土核算，GNP按常住单位核算",
-              "note": "GDP加上来自境外的初次收入净额得到国民总收入，常住单位按经济利益中心确定。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b01",
-                  "quote": "GDP是地域概念（领土内最终产品价值，不计中间产品）；GNP是国民概念（常住单位）"
-                }
-              ],
+              "note": "GDP衡量经济领土内常住单位的生产成果。国民总收入等于GDP加来自境外的初次分配收入净额，常住身份按经济利益中心判断。",
               "sources": [
-                "北宋"
-              ]
+                "国家统计局《如何理解GDP、国民总收入（GNI）的区别和联系》"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "101.3:0",
+                "101.3:1"
+              ],
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。国家统计局说明GNP现称GNI，衡量常住单位的初次分配收入。讲义以国籍作简化举例，本题按统计核算中的常住单位口径判定。"
             },
             {
               "id": "gj-jj-pk18",
+              "unitId": "gj-jj-u05",
               "isCorrect": false,
               "text": "商品价格越高反而越畅销（如奢侈品名表）体现了马太效应或棘轮效应",
+              "right": "商品价格越高反而越畅销（如奢侈品名表）体现了凡勃伦效应",
+              "note": "题中名表的高价本身成为显示身份的信号，因而刺激购买。马太效应讲两极分化，棘轮效应讲消费易升难降，均不能解释这种价格偏好。",
+              "sources": [
+                "Bagwell、Bernheim《Veblen Effects in a Theory of Conspicuous Consumption》"
+              ],
+              "spans": [],
+              "kpIds": [],
+              "sourceKeys": [
+                "101.9:0",
+                "101.9:1",
+                "101.13:0",
+                "101.13:1"
+              ],
               "wrong": "商品价格越高反而越畅销（如奢侈品名表）体现了马太效应或棘轮效应",
               "wrongPhrase": "马太效应或棘轮效应",
               "corrections": [
                 "凡勃伦效应",
                 "炫耀性消费效应"
               ],
-              "right": "价格越高越受消费者青睐属于凡勃伦效应（炫耀性消费效应）",
-              "note": "马太效应指两极分化，棘轮效应指消费习惯易升难降，切勿混淆。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b02",
-                  "quote": "商品价格越高越受炫耀性消费青睐"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk30",
-              "isCorrect": true,
-              "text": "经济不景气时口红等廉价非必要奢侈品反而热销，称为“口红效应”",
-              "right": "经济不景气时口红等廉价非必要奢侈品反而热销，称为“口红效应”",
-              "note": "该表述正确。易与凡勃伦效应（越贵越买）混淆；口红效应源于衰退期消费者放弃高价大件后，转而购买低价消费品寻求心理慰藉。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b02",
-                  "quote": "口红效应：经济不景气时廉价奢侈品热销"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk31",
-              "isCorrect": true,
-              "text": "沉没成本是已经付出且不可回收的成本，理性决策时不应受其左右",
-              "right": "沉没成本是已经付出且不可回收的成本，理性决策时不应受其左右",
-              "note": "该表述正确。易与机会成本（为择此而放弃彼的最大收益）混淆；沉没成本与当前决策无关，如电影难看仍硬撑看完即陷入沉没成本谬误。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b01",
-                  "quote": "沉没成本指已付出、不可回收且与当前决策无关的成本"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
-            },
-            {
-              "id": "gj-jj-pk19",
-              "isCorrect": false,
-              "text": "先提出一个苛刻的大要求被拒后再提小要求，这叫登门槛效应",
-              "wrong": "先提出一个苛刻的大要求被拒后再提小要求，这叫登门槛效应",
-              "wrongPhrase": "登门槛效应",
-              "corrections": [
-                "拆屋效应",
-                "留面子效应",
-                "门面效应"
-              ],
-              "right": "先提大要求再提小要求是拆屋效应（留面子效应）；先小后大才是登门槛效应",
-              "note": "“登门槛”由小到大逐步抬高，“拆屋”先拆屋顶再开窗退让。",
-              "spans": [
-                {
-                  "blockId": "gj-jj-u05-b02",
-                  "quote": "登门槛效应：先提小要求再提大要求；拆屋效应：先提大要求再提小要求"
-                }
-              ],
-              "sources": [
-                "北宋"
-              ]
+              "isExtended": true,
+              "extensionNote": "讲义外拓展。依据Bagwell与Bernheim关于炫耀性消费的研究，高价本身可能带来身份展示价值。讲义效应表未列凡勃伦效应，表中两个干扰概念仅供对照。"
             }
           ]
         }
@@ -1631,7 +5122,11 @@
       "mcqIds": [
         "gj-q-bs-330",
         "gj-q-bs-337"
-      ]
+      ],
+      "pdfPages": [
+        73
+      ],
+      "continuousWithPrev": false
     }
   ],
   "mcqs": [

@@ -16,7 +16,7 @@ const executable = [process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Appl
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/google-chrome',
   '/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(n => n && existsSync(n));
 const requests = [], errors = [], pending = new Map();
-const identityChecks = new Set();
+const identityChecks = new Map();
 const restricted = path => /\/xingce(?:[/?]|$)/.test(path);
 const newBookRequest = path => /\/(?:data|modules)\/zhishiku\//.test(path);
 const publicIds = ['zhengzhi','gongji','zhishiku','moni','chongci','cuoti'];
@@ -62,7 +62,7 @@ async function start() {
       const u = new URL(p.request.url);
       if (u.protocol.startsWith('http')) {
         if (u.origin !== base) errors.push('external request');
-        if (u.pathname === '/api/me') identityChecks.add(p.requestId);
+        if (u.pathname === '/api/me') identityChecks.set(p.requestId,p.loaderId);
         requests.push(p.request.method + ' ' + u.pathname);
       }
     }
@@ -211,7 +211,7 @@ async function toolbarGeometry() {
 
 // The top three are shared across books. Exercise old targets by their stable
 // coordinates even when a new, higher priority book fills those three rows.
-const oldRow = 'gj-sq-u01-b01-r01';
+const oldRow = 'gj-sq-u01-b100-r101';
 async function chooseHit(source,key,action = 'view') {
   const selected = await evaluate((source,key,action) => {
     const tab = document.getElementById('ks-tab-1');
@@ -338,11 +338,30 @@ async function referenceTrip(module,sel,term,live = false) {
   console.log('PASS',phase,live ? 'safe reader' : 'page','return drift',drift);
 }
 
+async function singleColumn(module) {
+  await until(() => !!document.querySelector('.qz-opt,.mcq-opt,.gj-mcq-opt'));
+  const result = await evaluate(() => {
+    const groups = [...document.querySelectorAll('.gj-mcq-options,.mcq-options,.qz-opts')]
+      .filter(g => g.getClientRects().length);
+    let delta = 0;
+    for (const g of groups) {
+      const rows = [...g.querySelectorAll('.gj-mcq-opt,.mcq-opt,.qz-opt')].map(n => n.getBoundingClientRect());
+      if (rows.length !== 4 || rows.some((r,i) => !r.height || (i && rows[i-1].bottom > r.top))) return null;
+      for (const row of rows) delta = Math.max(delta,Math.abs(row.left - rows[0].left),Math.abs(row.width - rows[0].width));
+    }
+    return groups.length && { count:groups.length, delta };
+  });
+  assert(result?.count > 0 && result.delta === 0,module + ' options: ' + JSON.stringify(result));
+  console.log('PASS',module,result.count,'four rows, option delta 0px');
+}
+
+
 async function golden(width,height) {
   await size(width,height);
   await go('/gongji?section=shengqing');
   await click('[data-gj-view="quiz"]');
   await has(card);
+  await singleColumn('gongji');
   await center(card);
   if (!await evaluate(s => !!document.querySelector(s+' .gj-mcq-exp'),card)) await click('[data-gj-mcq-opt="gj-q-bs-254|C"]');
   await click(card+' .gj-mcq-stem');
@@ -369,7 +388,7 @@ async function golden(width,height) {
   assert.deepEqual(await position(card),before);
   const result = await evaluate(() => [...document.querySelectorAll('.ks-hit')].map(n => n.innerText));
   assert(result.length>=4 && result[0].includes('公基知识大全 · 常识') &&
-    result.some(s => s.includes('河北历史沿革')) && result.some(s => s.includes('排坑')),result.join(' '));
+    result.some(s => s.includes('省情概述')) && result.some(s => s.includes('排坑')),result.join(' '));
   assert(result.some(s => /T251.*题干/.test(s)) && result.some(s => /T263.*解析/.test(s)));
   assert(!requests.slice(count).some(x => x.includes('knowledge-preview')));
   await click('#ks-tab-1');
@@ -380,12 +399,8 @@ async function golden(width,height) {
   assert.deepEqual(await evaluate(() => {
     const q = s => document.querySelectorAll('.ks-dialog '+s).length;
     return [q('thead th'),q('tbody tr'),q('.ks-answer'),document.querySelector('.ks-paper mark').textContent];
-  }),[2,5,5,'《尔雅》']);
-  await click('.ks-tools button');
-  await has('.ks-blank');
-  assert(await evaluate(() => !document.querySelector('.ks-paper').textContent.includes('尔雅')));
-  await click('.ks-tools button');
-  await has('.ks-answer');
+  }),[2,13,0,'《尔雅》']);
+  assert(await evaluate(() => document.querySelector('.ks-tools').hidden && !document.querySelector('.ks-tools').getClientRects().length));
   await press('Escape');
   await until(() => !document.querySelector('.ks-dialog'));
   assert.deepEqual(await position(card),before);
@@ -405,22 +420,22 @@ async function golden(width,height) {
   assert.equal(await spot(),'《尔雅》');
   assert.equal(await evaluate(() => document.querySelector('.ks-back').textContent),'← 返回 单选 T254');
   const pulse = () => evaluate(() => {
-    const n = document.querySelector('.ks-word'),r = n.getBoundingClientRect();
-    const b = document.querySelector('[data-gj-slot="gj-sq-u01-b01-r01:c1"] input').getBoundingClientRect();
-    return [r.top>0 && r.bottom<innerHeight && r.bottom>b.top && r.top<b.bottom,getComputedStyle(n).backgroundColor];
+    const r = CSS.highlights.get('ks-word').values().next().value.getBoundingClientRect();
+    const b = document.querySelector('[data-gj-slot="gj-sq-u01-b100-r101:c1"]').getBoundingClientRect();
+    return [r.top>0 && r.bottom<innerHeight && r.bottom>b.top && r.top<b.bottom,CSS.highlights.has('ks-glow')];
   });
   const a = await pulse();
-  await delay(380);
+  await until(prior => CSS.highlights.has('ks-glow') !== prior,a[1]);
   const b = await pulse();
   assert(a[0] && b[0]);
   assert.notEqual(a[1],b[1]);
   await delay(2200);
-  assert(await evaluate(() => !document.querySelector('.ks-word')));
+  assert(await evaluate(() => !document.querySelector('.ks-word') && !CSS.highlights.has('ks-word')));
   await click('.ks-back');
   const drift = await compare(card,before);
   assert.equal(drift,0,'T254 lecture trip');
   assert(!requests.slice(count).some(restricted));
-  console.log('PASS T254',width,height,'5 rows, 5 blanks, pulse, return drift',drift);
+  console.log('PASS T254',width,height,'13 rows, no preset blanks, pulse, return drift',drift);
   await referenceTrip('gongji',card,width === 1440 ? '治安计时' : '尔雅');
 }
 const xh = '中央经济工作会议';
@@ -446,6 +461,7 @@ async function cross() {
   await click('#chipWrong');
   const mcq = '[data-mcq-card="mcq-1-1"]';
   await center(mcq);
+  await singleColumn('zhengzhi');
   await click(mcq);
   const p = await position(mcq);
   await search('尔雅');
@@ -486,6 +502,58 @@ async function normal(module,sel,term='尔雅') {
   console.log('PASS',module,'return drift',drift);
   if (module === 'moni') await referenceTrip(module,sel,'尔雅');
 }
+// A blank in the header (outside the matched row) changes the entire table's preview.
+async function previewBlanks() {
+  const key = 'gongji_study_guest_blanks_v2';
+  const previous = await evaluate(k => localStorage.getItem(k),key);
+  await go('/gongji?section=shengqing');
+  await click('[data-gj-view="unit"]');
+  await click('#gjGlobalEditBtn');
+  await createGongjiBlank('gj-sq-u01-b100-r100:c1','要点');
+  await click('#gjGlobalEditBtn');
+  await go('/moni');
+  await has(quiz);
+  await search('尔雅');
+  await chooseHit('gongji',oldRow);
+  await has('.ks-tools:not([hidden]) button');
+  await click('.ks-tools button');
+  await has('.ks-paper thead .ks-blank');
+  console.log('PASS /moni → /gongji 13-row table toolbar on header-only private blank');
+  await press('Escape');
+  await press('Escape');
+  await search('全部理论和实践的鲜明主题');
+  await chooseHit('zhengzhi','u-1-b-0');
+  await has('.ks-tools:not([hidden]) button');
+  await click('.ks-tools button');
+  await has('.ks-blank');
+  console.log('PASS /moni → /zhengzhi original tool and presets');
+  await press('Escape');
+  await evaluate((k,v) => v == null ? localStorage.removeItem(k) : localStorage.setItem(k,v),key,previous);
+}
+
+async function practiceTrips() {
+  for (const [term,id,sel] of [
+    ['天下名丘有五','gj-sq-pk31','[data-gj-pk-card="gj-sq-pk31"]'],
+    ['地域称呼早于唐代','gj-sq-pk31','[data-gj-pk-card="gj-sq-pk31"] .gj-pk-search'],
+    ['贞观时期设置河北道','gj-q-bs-251','[data-gj-mcq-card="gj-q-bs-251"]'],
+  ]) {
+    await go('/moni');
+    await has(quiz);
+    await center(quiz);
+    await click(quiz);
+    const before = await position(quiz);
+    await search(term);
+    await chooseHit('gongji',id,'jump');
+    await has('.ks-back');
+    assert.equal(await spot(),term);
+    assert(await evaluate(s => document.querySelector(s)?.closest('.gj-practice')
+      ?.querySelector('[aria-expanded=true]') != null,sel));
+    await click('.ks-back');
+    assert.equal(await compare(quiz,before),0);
+  }
+  console.log('PASS cross-book practice destinations, expanded panels and exact return');
+}
+
 async function mobile() {
   await size(390,844);
   await go('/gongji?section=shengqing');
@@ -533,6 +601,7 @@ async function liveExams() {
   await go('/chongci');
   await click('.cc-paper-actions button');
   await has(quiz);
+  await singleColumn('chongci');
   await click(quiz+' [data-qz-opt="B"]');
   await click(quiz+' [data-qz-act="flag"]');
   const original = await order(), clock = await elapsed();
@@ -622,6 +691,7 @@ async function wrongAnswers() {
   await click('#single');
   await click('[data-value="gongji"]');
   await click('.qz-opts input');
+  await singleColumn('cuoti');
   await openLayer();
   await click('.ks-back');
   await returned();
@@ -996,6 +1066,28 @@ async function optionalSection() {
   console.log('PASS optional section branch, H5 positions, breadcrumb and preview');
 }
 
+async function createGongjiBlank(slot, quote) {
+  const sel = '[data-gj-be-slot="' + slot + '"]';
+  await has(sel);
+  await evaluate((s,text) => {
+    const node = document.querySelector(s);
+    const w = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
+    for (let t; (t = w.nextNode());) {
+      const i = t.data.indexOf(text);
+      if (i < 0) continue;
+      const range = new Range();
+      range.setStart(t,i);
+      range.setEnd(t,i + text.length);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+      t.parentElement.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+      return;
+    }
+    throw Error('Missing blank selection ' + s);
+  },sel,quote);
+  return until(s => document.querySelector(s + ' [data-gj-be-remove]')?.dataset.gjBeRemove.split('|')[1],sel);
+}
+
 async function selectText(slot,quote) {
   await evaluate((slot,quote) => {
     const el = document.querySelector('[data-gj-slot="'+slot+'"]');
@@ -1077,7 +1169,7 @@ async function studyPositions() {
   const geometry = () => evaluate(() => {
     const slot = key => document.querySelector('[data-gj-slot="'+key+'"]');
     const table = slot('gj-mk-u02-b01-r01:c0').closest('table');
-    return [table, ...table.querySelectorAll('th,td'), ...['gj-mk-u02-b02','gj-mk-u03-b01','gj-mk-u04-b91'].map(slot)]
+    return [table, ...table.querySelectorAll('th,td'), ...['gj-mk-u03-b101','gj-mk-u03-b100','gj-mk-u04-b100:text'].map(slot)]
       .map(n => [n.offsetHeight, n.getBoundingClientRect().width, n.textContent]);
   });
   const beforeNotes = await geometry();
@@ -1090,26 +1182,30 @@ async function studyPositions() {
     assert.deepEqual(await geometry(),beforeNotes);
   }
   assert(!await evaluate(() => !!document.querySelector('.gj-table-block > .ta-note')));
-  const key = 'gj-mk-u02-b02';
-  for (const quote of ['不是“辩证关系问题”','唯一标准是','马克思主义哲学是']) {
+  const key = 'gj-mk-u03-b101';
+  for (const quote of ['具有一维性','白首方悔','具有三维性']) {
     await selectText(key,quote);
-    await saveNote('amber',quote === '马克思主义哲学是' ? '重要途径' : long);
+    await saveNote('amber',quote === '具有三维性' ? '重要途径' : long);
   }
-  await noteAt(key,'唯一标准是',long);
-  await noteAt(key,'马克思主义哲学是','重要途径');
+  await noteAt(key,'白首方悔',long);
+  await noteAt(key,'具有三维性','重要途径');
   assert.deepEqual((await noteBodies()).slice(-3),[long,long,'重要途径']);
   assert.deepEqual(await geometry(),beforeNotes);
-  await selectText('gj-mk-u03-b01','运动');
+  await selectText('gj-mk-u03-b100','运动');
   await saveNote('amber','无条件的 绝对的 永恒的');
-  await noteAt('gj-mk-u03-b01','运动','无条件的 绝对的 永恒的');
+  await noteAt('gj-mk-u03-b100','运动','无条件的 绝对的 永恒的');
   assert.deepEqual(await geometry(),beforeNotes);
 
   // Every in-flow note above this table used to add its height to scrollY.
-  await selectText('gj-mk-u04-b91','联系');
+  await selectText('gj-mk-u04-b100:text','联系');
   await saveNote('amber','事物之间的联系是客观存在的，不能以人的意志为转移。');
-  await noteAt('gj-mk-u04-b91','联系','事物之间的联系是客观存在的，不能以人的意志为转移。');
+  await noteAt('gj-mk-u04-b100:text','联系','事物之间的联系是客观存在的，不能以人的意志为转移。');
   assert.deepEqual(await geometry(),beforeNotes);
-  const blank = 'gj-mk-u04-b03-k02';
+  await click('#gjGlobalEditBtn');
+  const blank = await createGongjiBlank('gj-mk-u04-b03-r02:c1','形式和状态');
+  const nextBlank = await createGongjiBlank('gj-mk-u04-b03-r03:c1','方向和道路');
+  const finalBlank = await createGongjiBlank('gj-mk-u04-b110','内容决定形式');
+  await click('#gjGlobalEditBtn');
   const slot = '[data-gj-slot="gj-mk-u04-b03-r02:c1"]';
   for (const width of [1440,900]) {
     await size(width,900);
@@ -1139,9 +1235,9 @@ async function studyPositions() {
       return [d.gjBlankInput || d.blankId || null,scrollY];
     }),[expectedFocus,y],id);
   }
-  await grade(blank,'形式和状态','gj-mk-u04-b03-k03');
-  await grade('gj-mk-u04-b03-k03','错误答案',null,true);
-  await grade('gj-mk-u04-b06-k03','内容决定形式',null);
+  await grade(blank,'形式和状态',nextBlank);
+  await grade(nextBlank,'错误答案',null,true);
+  await grade(finalBlank,'内容决定形式',null);
 
   const cell = '[data-gj-slot="gj-mk-u04-b03-r03:c0"]';
   await click('.shell-draw-toggle');
@@ -1166,6 +1262,7 @@ async function studyPositions() {
   await clean();
   await evaluate(() => {
     localStorage.removeItem('gongji_study_guest');
+    localStorage.removeItem('gongji_study_guest_blanks_v2');
     localStorage.removeItem('zhengzhi_lilun_study_guest');
   });
   console.log('PASS source row, stationary peek, edit mode and ink, forward-only Enter');
@@ -1175,6 +1272,7 @@ async function answerPositions() {
   await size(1360,850);
   await go('/moni');
   await has(quiz);
+  await singleColumn('moni');
   // Seed earlier answers with visible notes. With no annotations this bug is silent.
   await evaluate(sel => {
     const ans = {}, expMarks = {};
@@ -1352,8 +1450,11 @@ async function studyAccounts(member,admin) {
     // Alt+N can give headless Chrome focus and trigger a session recheck.
     // Finish that request before replacing its cookie and simulating the next tab switch.
     const deadline = Date.now() + 12000;
-    while (identityChecks.size && Date.now() < deadline) await delay(20);
-    assert.equal(identityChecks.size,0,'pending identity check');
+    // Aborted navigations can omit loadingFailed. Only the live document can still apply an identity response.
+    const {frameTree} = await send('Page.getFrameTree');
+    const pendingIdentity = () => [...identityChecks.values()].filter(id => !id || id === frameTree.frame.loaderId).length;
+    while (pendingIdentity() && Date.now() < deadline) await delay(20);
+    assert.equal(pendingIdentity(),0,'pending identity check');
     await auth(session?.cookie);
     await evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await until(name => document.querySelector('#authArea').innerText.includes(name) &&
@@ -1384,8 +1485,13 @@ async function privacy() {
   const grant = modules => api('/api/admin/users/'+member.data.user.id+'/grants',{modules},admin.cookie,'PUT');
   const statePath = '/api/modules/gongji/state';
   const privateWord = '松泉私改甲';
-  const slot = 'gj-sq-u01-b01-r01:c1';
-  await api(statePath,{state:{textEdits:{[slot]:{text:'《**'+privateWord+'**》<img onerror=alert()>',updatedAt:99}}}},member.cookie,'PUT');
+  const slot = 'gj-sq-u01-b100-r101:c1';
+  const privateState = async state => {
+    const {data:{ownerId,revision}} = await api(statePath,undefined,member.cookie,'GET');
+    return api(statePath,{ownerId,revision,state:{contentVersion:2,...state}},member.cookie,'PUT');
+  };
+  const personalEdits = {[slot]:{text:'《**'+privateWord+'**》<img onerror=alert()>',updatedAt:99}};
+  await privateState({lectureView:'personal',personalEdits,textEdits:personalEdits});
   await auth(member.cookie);
   await send('Page.navigate',{url:base+'/'});
   await until(() => location.pathname === '/' && document.querySelectorAll('#hubGrid .hub-card').length === 6);
@@ -1411,7 +1517,7 @@ async function privacy() {
   await search(privateWord);
   assert(!await evaluate(() => !!document.querySelector('.ks-view')));
   await auth(member.cookie);
-  await api(statePath,{state:{}},member.cookie,'PUT');
+  await privateState({lectureView:'official'});
   await go('/cuoti?q=xc-w-110&src=xingce');
   await search(privateWord);
   assert(!await evaluate(() => !!document.querySelector('.ks-view')));
@@ -1435,6 +1541,7 @@ async function privacy() {
   await go('/xingce');
   await click('#modes button:last-child');
   await has('.xc-chapters');
+  await singleColumn('xingce');
   const chapter = await evaluate(() => document.querySelector('.xc-chapters [aria-pressed=true]').textContent);
   const prior = await order();
   await referenceTrip('xingce',quiz,'尔雅',true);
@@ -1582,7 +1689,10 @@ async function performanceChecks() {
 async function detailed() {
   await go('/gongji?section=shengqing');
   await click('[data-gj-view="unit"]');
-  const blank = '[data-gj-blank-input="gj-sq-u01-b01-k01"]';
+  await click('#gjGlobalEditBtn');
+  const blankId = await createGongjiBlank(oldRow + ':c1','《尔雅》');
+  await click('#gjGlobalEditBtn');
+  const blank = '[data-gj-blank-input="'+blankId+'"]';
   await has(blank);
   await evaluate(s => {
     const input = document.querySelector(s);
@@ -1591,6 +1701,14 @@ async function detailed() {
   },blank);
   const prior = await evaluate(() => JSON.parse(localStorage.getItem('gongji_study_guest')).blanks);
   await search('尔雅');
+  await chooseHit('gongji',oldRow);
+  await has('.ks-tools:not([hidden]) button');
+  await click('.ks-tools button');
+  await has('.ks-blank');
+  assert(await evaluate(() => !document.querySelector('.ks-paper').textContent.includes('尔雅')));
+  await click('.ks-tools button');
+  await has('.ks-answer');
+  await click('.ks-exit');
   await chooseHit('gongji',oldRow,'focus');
   await press('Enter');
   await has('.ks-dialog');
@@ -1604,25 +1722,25 @@ async function detailed() {
   await returned();
   await delay(550);
   await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
-  for (const [term,row] of [['泥河湾','02'],['1968年','05']]) {
+  for (const [term,row] of [['泥河湾','102'],['1968年','106']]) {
     await search(term);
-    await chooseHit('gongji','gj-sq-u01-b01-r'+row,'jump');
+    await chooseHit('gongji','gj-sq-u01-b100-r'+row,'jump');
     assert.equal(await spot(),term);
     assert(await evaluate(s => {
-      const b = document.querySelector(s).getBoundingClientRect(), word = document.querySelector('.ks-word');
+      const b = document.querySelector(s).getBoundingClientRect(), word = CSS.highlights.get('ks-word').values().next().value;
       const r = word.getBoundingClientRect();
-      return getComputedStyle(word).animationName === 'none' && b.top<r.bottom && b.bottom>r.top;
-    },'[data-gj-row="gj-sq-u01-b01-r'+row+'"]'));
+      return !CSS.highlights.has('ks-glow') && b.top<r.bottom && b.bottom>r.top;
+    },'[data-gj-row="gj-sq-u01-b100-r'+row+'"]'));
   }
   assert.equal(await evaluate(() => JSON.parse(sessionStorage.getItem('zz.ks.return.v1')).length),1);
   await click('.ks-dismiss');
   assert(await evaluate(() => !document.querySelector('.ks-return') && !sessionStorage.getItem('zz.ks.return.v1')));
   await send('Emulation.setEmulatedMedia',{features:[]});
-  await search('这里的河北指黄河以北');
+  await search('天下名丘有五');
   await chooseHit('gongji','gj-sq-pk31');
   await has('.ks-note');
   await click('.ks-primary');
-  assert.equal(await spot(),'这里的河北指黄河以北');
+  assert.equal(await spot(),'天下名丘有五');
   await click('.ks-back');
   await returned();
   await delay(550);
@@ -1645,7 +1763,7 @@ async function detailed() {
   await openLayer();
   await click('.ks-back');
   await returned();
-  console.log('PASS wrong blank, outside click, rows 2/5, reduced motion, multi-hop/dismiss, pit note, reload/history, bad URL and storage fallback');
+  console.log('PASS wrong blank, outside click, rows 2/6, reduced motion, multi-hop/dismiss, pit note, reload/history, bad URL and storage fallback');
 }
 async function offline() {
   await go(pathToFileURL(join(root,'public/modules/zhengzhi/index.html')).href);
@@ -1729,7 +1847,7 @@ async function readerFailure() {
   await search('尔雅');
   await chooseHit('gongji',oldRow,'jump');
   await has('.ks-layer .ks-paper');
-  assert.equal(await evaluate(() => document.querySelectorAll('.ks-layer tbody tr').length),5);
+  assert.equal(await evaluate(() => document.querySelectorAll('.ks-layer tbody tr').length),13);
   await click('.ks-layer .ks-exit');
   await returned();
   assert.deepEqual(await order(),prior);
@@ -1748,7 +1866,7 @@ async function readerFailure() {
 async function localEdit() {
   await go('/gongji?section=shengqing');
   await click('[data-gj-view="unit"]');
-  const key = 'gj-sq-u01-b01-r01:c1';
+  const key = 'gj-sq-u01-b100-r101:c1';
   await has('[data-gj-slot="'+key+'"]');
   await click('#gjGlobalEditBtn');
   await click('[data-gj-text-edit="'+key+'"]');
@@ -1802,6 +1920,8 @@ try {
   await cross();
   await mobile();
   await normal('moni',quiz);
+  await previewBlanks();
+  await practiceTrips();
   await normal('chongci','.cc-paper-card',xh);
   await liveExams();
   await coldReference();

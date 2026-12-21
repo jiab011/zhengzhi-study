@@ -69,16 +69,27 @@
     return { ok: true, status: res.status, data: list, error: null };
   }
 
+  // The wrong-book client mutates the returned object in place. Keep the guard
+  // attached to that exact read, never to a global "last account" or the JSON.
+  const lectureGuards = new WeakMap();
   async function getModuleState(moduleId) {
-    return requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/state');
+    const res = await requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/state');
+    if (moduleId === 'gongji' && res.data?.state?.contentVersion === 2) {
+      const { state, ownerId, revision } = res.data;
+      lectureGuards.set(state, { ownerId, revision });
+    }
+    return res;
   }
 
   async function putModuleState(moduleId, state, keepalive) {
-    return requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/state', {
+    const guard = moduleId === 'gongji' && lectureGuards.get(state);
+    const res = await requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/state', {
       method: 'PUT',
       keepalive: !!keepalive,
-      body: { state: state },
+      body: { ...guard, state },
     });
+    if (guard && res.ok) guard.revision = res.data.revision;
+    return res;
   }
 
   async function getModuleBlankOverrides(moduleId) {

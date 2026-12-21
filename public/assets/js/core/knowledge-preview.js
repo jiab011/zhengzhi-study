@@ -70,6 +70,32 @@
       if (b.rows) {
         const box = reference ? scrollBox(container,'div','表格 · 可横向滚动') : container;
         const table = el(box,'table','','ks-table');
+        if (b.colWidths) {
+          table.classList.add('ks-lecture');
+          if (b.caption.plain) write(el(table,'caption'),b.caption);
+          const cols = el(table,'colgroup');
+          for (const w of b.colWidths) el(cols,'col').style.width = w + '%';
+          const rows = (name, list) => {
+            if (!list.length) return;
+            const group = el(table,name);
+            for (const row of list) {
+              const tr = el(group,'tr');
+              tr.dataset.ksRow = row.id;
+              for (const f of row.cells) {
+                const cell = el(tr,name === 'thead' ? 'th' : 'td');
+                if (name === 'thead') cell.scope = 'col';
+                cell.colSpan = f.colspan;
+                cell.rowSpan = f.rowspan;
+                write(cell,f);
+                if (f.note) el(cell,'small',f.note,'ks-original-note');
+              }
+              if (row.gridAfter) el(tr,'td').colSpan = row.gridAfter;
+            }
+          };
+          rows('thead',b.headRows);
+          rows('tbody',b.rows);
+          return;
+        }
         table.style.minWidth = Math.min(b.headers.length * (reference ? 108 : 135), 1300) + 'px';
         if (b.caption) write(el(table,'caption'),b.caption);
         const head = el(el(table,'thead'),'tr');
@@ -159,6 +185,8 @@
     const status = reference && el(head,'small','','ks-status');
     if (status) status.setAttribute('role','status');
     const tools = !reference && el(modal,'div','','ks-tools');
+    const lecture = hit.source.id === 'gongji';
+    if (lecture) tools.hidden = true;
     const label = tools && el(tools,'span','原文 · 挖空已展开');
     const paper = el(modal,'div','','ks-paper');
     paper.tabIndex = 0;
@@ -214,7 +242,7 @@
           paper.querySelector('[data-ks-slot="' + CSS.escape(hit.field.slot) + '"]'));
         if (!mark) return;
         const r = mark.getBoundingClientRect(), box = paper.getBoundingClientRect();
-        const top = mark.closest('table')?.tHead.offsetHeight || 0;
+        const top = mark.closest('table')?.tHead?.offsetHeight || 0;
         paper.scrollTop += r.top - box.top - (paper.clientHeight + top - r.height) / 2;
         const scroll = mark.closest('.ks-scroll') || paper;
         scroll.scrollLeft += r.left - scroll.getBoundingClientRect().left - (scroll.clientWidth - r.width) / 2;
@@ -234,9 +262,21 @@
       const r = modal.getBoundingClientRect();
       if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) close();
     };
+    const shown = [];
+    if (lecture) active = f => { shown.push(f); return []; };
     paint();
     document.documentElement.classList.add('ks-lock');
     modal.showModal();
+    if (lecture) {
+      const token = version;
+      index.blanks('gongji').then(resolve => {
+        if (!modal.open || token !== version) return;
+        active = resolve;
+        if (!shown.some(f => resolve(f)?.length)) return;
+        tools.hidden = false;
+        paint();
+      }).catch(() => { /* Keep the original text visible if private data cannot be verified. */ });
+    }
   }
 
   // Project visible nodes onto the effective UTF-16 text. A blank wrapper is

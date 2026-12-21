@@ -245,7 +245,7 @@ async function point(selector, click = false) {
 }
 const key = async key => {
   for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {
-    type, key, code: key, windowsVirtualKeyCode: { Escape: 27, Tab: 9, Enter: 13 }[key],
+    type, key, code: key, text: key === 'Enter' && type === 'keyDown' ? '\r' : '', windowsVirtualKeyCode: { Escape: 27, Tab: 9, Enter: 13 }[key],
   });
 };
 
@@ -777,8 +777,8 @@ async function signIn() {
 
 const gjPath = '/gongji?section=makesi';
 const gjBlock = '[data-gj-block="gj-mk-u02-b01"]';
-const gjTable = gjBlock + ' table', gjPara = '[data-gj-slot="gj-mk-u02-b02"]';
-const motion = '[data-gj-slot="gj-mk-u03-b01"]';
+const gjTable = gjBlock + ' table', gjPara = '[data-gj-slot="gj-mk-u03-b101"]';
+const motion = '[data-gj-slot="gj-mk-u03-b100"]';
 const zzPara = '[data-xh-content="u-1-b-0"]';
 const answer = '.qz-q .qz-opt';
 const longText = '第一性指决定关系，区分先后和本原。'.repeat(7);
@@ -888,6 +888,7 @@ async function openGongji() {
     for (const uid of ['gj-mk-u01', 'gj-mk-u02', 'gj-mk-u03', 'gj-mk-u04']) {
       $('[data-gj-unit-toggle="' + uid + '"][aria-expanded=false]')?.click();
     }
+    for (const type of ['pk', 'mcq']) click('[data-gj-practice-toggle="gj-mk-u01:' + type + '"]');
     if (!$('#gjSidebar').hidden) click('#gjToggleToc');
   });
   await settle();
@@ -989,7 +990,7 @@ async function gongjiNumbers() {
   const second = '[data-gj-mcq-mark="gj-q-bs-059:stem"]';
   const before = await geometry(first, next, heading, tip, second);
   await annotate(heading, '总览', '公基小标题');
-  await annotate(tip, '未经科学实证', '公基提示卡');
+  await annotate(tip, '未经实证', '公基提示卡');
   await pitNote(first, '形成的标志', '排坑后半');
   await pitNote(first, '共产党宣言', '排坑前半');
   await pitNote(next, '反杜林论', '另一条排坑');
@@ -1039,7 +1040,7 @@ async function guestBooks() {
   const before = await geometry(gjTable, gjPara, motion);
   await annotate('[data-gj-slot="gj-mk-u02-b01-r01:c1"]', '何者是本原', '本原长注' + longText);
   await annotate('[data-gj-slot="gj-mk-u02-b01-r02:c1"]', '有无同一性', '同一长注' + longText, 'clay');
-  for (const [q, note] of [['不是“辩证关系问题”', longText], ['唯一标准是', '标准' + longText], ['马克思主义哲学是', '重要途径']]) {
+  for (const [q, note] of [['时间', '不是“辩证关系问题”' + longText], ['不可逆', '标准' + longText], ['具有三维性', '重要途径']]) {
     await annotate(gjPara, q, note);
   }
   await annotate(motion, '运动', '运动长注' + longText);
@@ -1071,7 +1072,7 @@ async function guestBooks() {
   await click('[data-gj-unit-toggle="gj-mk-u01"]');
   await openNotes();
   assert.deepEqual(await run(() => [$$('.mn-row').length, $$('.mn-row[data-state=collapsed]').length,
-    $('.mn-rows').textContent.includes('公基解析')]), [count, 3, false]);
+    $('.mn-rows').textContent.includes('公基解析')]), [count - 3, 0, false]);
   await click('.mn-drawer .mn-icon');
   await click('[data-gj-unit-toggle="gj-mk-u01"]');
   await gongjiNumbers();
@@ -1270,7 +1271,7 @@ async function cloudNotes(bank, guest) {
   Object.assign(oldMark, { t: marks(updated)[0].t, note: text + '改后题注' });
   assert.deepEqual(updated.mcqMarks || updated.expMarks, prior.mcqMarks || prior.expMarks);
   await load();
-  await center(para);
+  await center(gj ? '[data-gj-row="gj-mk-u02-b01-r02"]' : para);
   assert(await run(() => !!visible('.mn-bookmark').length));
   await deleteEntry(text + '改后书签');
   const tombstone = (await cloud(bank)).marginNotes[0];
@@ -1333,11 +1334,18 @@ async function drawSix(cell) {
 async function stableBlanks() {
   await openGongji();
   const cell = '[data-gj-slot="gj-mk-u04-b03-r02:c1"]';
+  await click('#gjGlobalEditBtn');
+  await selectWords(cell + ' .gj-be-slot', '形式和状态');
+  await until(() => !!$('.gj-be-chip'));
+  const third = '[data-gj-slot="gj-mk-u04-b03-r03:c1"]';
+  await selectWords(third + ' .gj-be-slot', '方向和道路');
+  await until(() => $$('.gj-be-chip').length === 2);
+  await click('#gjGlobalEditBtn');
   for (const w of [1440, 900]) {
     await size(w, 940);
     await center(cell);
     const pos = await position(cell);
-    for (const btn of ['[data-gj-blank-peek="gj-mk-u04-b03-k02"]', '[data-gj-blank-reedit="gj-mk-u04-b03-k02"]',
+    for (const btn of [cell + ' [data-gj-blank-peek]', cell + ' [data-gj-blank-reedit]',
       '#gjGlobalEditBtn', '#gjGlobalEditBtn']) {
       await click(btn);
       await delay(120);
@@ -1345,7 +1353,7 @@ async function stableBlanks() {
     }
     await drawSix('[data-gj-slot="gj-mk-u04-b03-r03:c0"]');
   }
-  await gradeBlank('[data-gj-blank-input="gj-mk-u04-b03-k02"]', '形式和状态', '[data-gj-blank-input="gj-mk-u04-b03-k03"]');
+  await gradeBlank(cell + ' [data-gj-blank-input]', '形式和状态', third + ' [data-gj-blank-input]');
   await go('/zhengzhi', '.mn-layer[data-layout]');
   await gradeBlank('input[data-blank-id="b-3"]', '十九大', 'input[data-blank-id="b-4"]');
   await size(1440, 940);
@@ -1512,6 +1520,346 @@ async function referenceAccount(guest) {
   console.log('Chrome reference cloud: guest bookmarks, private quote isolation, edit/delete, reload, quota and HTTP retry.');
 }
 
+
+// Independent browser accounts. All requests below go to the process with the disposable DATA_DIR.
+async function lectureV2() {
+  const page = '/gongji?section=zhengzhi', ready = '.mn-layer[data-layout]';
+  const member = async username => {
+    await send('Network.clearBrowserCookies');
+    const status = await run(async username => {
+      const password = 'isolated-test-account';
+      const res = await fetch('/api/register', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({username, password, confirmPassword:password, adminUsername:'jiabao', adminPassword:password}) });
+      return res.status;
+    }, username);
+    assert.equal(status,201);
+  };
+  const uri = '/api/modules/gongji/';
+  const readApi = path => run(async url => (await fetch(url)).json(), uri + path);
+  const put = (path, data) => run(async (url, data) => {
+    const res = await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
+    if (!res.ok) throw Error(url + ' ' + res.status);
+    return res.json();
+  },uri+path,data);
+  await size(1440,940);
+  await go(page,ready);
+  // Seed a real legacy shared override directly in the disposable pre-v2 table.
+  const oldPoemKey = 'gj-zz-u01-b05-r01:c0', word = '独坐池塘如虎踞';
+  const legacyText = JSON.parse(read('public/data/gongji/migration-v1-v2.json')).sections.zhengzhi.slots[oldPoemKey][0];
+  const from = legacyText.indexOf(word), to = from + word.length;
+  const legacy = { disabled:{}, added:{ [oldPoemKey]:[{
+    id:'gj-cb-' + oldPoemKey + '-' + from + '-' + to,start:from,end:to,answer:word,
+  }] } };
+  const {DatabaseSync} = await import('node:sqlite');
+  const db = new DatabaseSync(join(temp,'db','study.db'));
+  try {
+    db.prepare('INSERT INTO module_blank_overrides(module_id,overrides_json,updated_at) VALUES(?,?,?)')
+      .run('gongji',JSON.stringify(legacy),Date.now());
+  } finally { db.close(); }
+  const previous = await readApi('user-blanks');
+  await click('[data-gj-version]');
+  await click('[data-gj-legacy]');
+  await until(() => $('.gj-version-dialog article button')?.textContent === '导入到我的自建空');
+  assert.deepEqual(await readApi('user-blanks'), previous);
+  await click('.gj-version-dialog article button');
+  await until(async n => (await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length === n + 1,previous.activeIds.length);
+  assert.deepEqual((await readApi('blank-overrides')).overrides,legacy);
+  await click('.gj-version-dialog form button');
+  console.log('Chrome owner-only legacy blanks, explicit private import, shared snapshot unchanged.');
+  await run(() => { localStorage.removeItem('gongji_study_guest'); localStorage.removeItem('gongji_study_guest_blanks_v2'); });
+  await member('原书验收甲');
+  await go(page,ready);
+  assert.deepEqual((await readApi('blank-overrides')).overrides.added,{});
+  await click('[data-gj-version]');
+  assert(!await run(() => !!$('[data-gj-legacy]')));
+  await click('.gj-version-dialog form button');
+  const mk = 'gj-zz-u01-b02-r03:c2';
+  const mkEl = '[data-gj-slot="' + mk + '"]';
+  const poem = 'gj-zz-u01-b05';
+  const geometry = await run((mkEl,poem) => {
+    const poetry = $('[data-gj-block="'+poem+'"] table');
+    const lines = s => $$(s+' .gj-para-line').length;
+    const parts = $(mkEl).querySelectorAll('.gj-para-line');
+    const gap = rect(parts[1]).top - rect(parts[0]).bottom;
+    const selector = '[data-gj-practice="gj-zz-u01:mcq"]';
+    return { lines: [lines(mkEl),lines(mkEl.replace('r03','r04'))], gap,
+      poems: poetry.tBodies[0].rows.length, ratio:rect(poetry.rows[0].cells[0]).width / rect(poetry).width,
+      noPreset: !visible('.gj-stat-pill').some(el => el.textContent.includes('挖空')) &&
+        !/0\s*\/\s*0\b|NaN/.test(document.body.innerText) && !$('[data-gj-unit-grade-blanks],[data-gj-blank-input]'),
+      folded: !$('.gj-pk-card,.gj-mcq-card') && $$('.gj-practice [aria-expanded=false]').length === 2 &&
+        $(selector+' .gj-redo').disabled && $(selector+' .gj-sub-title').disabled,
+    };
+  },mkEl,poem);
+  assert.deepEqual(geometry.lines,[8,6]);
+  assert(geometry.gap >= 5 && geometry.gap <= 7 && geometry.noPreset && geometry.folded,JSON.stringify(geometry));
+  assert.equal(geometry.poems,22);
+  assert(Math.abs(geometry.ratio-.617767)<.002);
+  await click('[data-gj-unit-toggle="gj-zz-u03"]');
+  assert(await run(() => {
+    const ten = $('[data-gj-block="gj-zz-u03-b100"]');
+    const flow = ten.closest('.gj-blocks').nextElementSibling;
+    const row = flow.querySelector('tbody tr:last-child');
+    return flow.querySelector('.gj-heading').textContent === '（二）关键表述' &&
+      flow.querySelectorAll('tbody tr').length === 10 && row.querySelectorAll('.gj-para-line').length === 4 &&
+      row.textContent.includes('全球治理倡议:2025年9月1日') && !$('[data-gj-block$="-b91"]');
+  }));
+  console.log('Chrome PDF rows: P27–28 8 + 6, gap',geometry.gap,'P28–29 22 rows, left',geometry.ratio,'P31 10 rows and four initiatives.');
+
+  // The same 14 records as the pure migration proof, written through the v1 HTTP contract.
+  const raw = JSON.parse(read('public/data/gongji/zhengzhi.json'));
+  const original = raw.units[0].blocks.find(b => b.id === 'gj-zz-u01-b02').rows[2].cells[2].text;
+  const edited = original.replace('人民战争思想','人民战争思想（📌课堂补记）');
+  const oldPoem = poem + '-r01:c0';
+  const oldText = JSON.parse(read('public/data/gongji/migration-v1-v2.json')).sections.zhengzhi.slots[oldPoem][0];
+  const pick = (s,q) => ({ q, start:s.indexOf(q), end:s.indexOf(q)+q.length });
+  const note = (slotKey,id,s,q) => ({id,slotKey,text:id+' 手账',quote:q,anchorText:q,anchorScope:'cell',...pick(s,q)});
+  const preset = 'gj-zz-u01-b02-k01';
+  const frog = '独坐池塘如虎踞', {start,end} = pick(oldText,frog);
+  const id = 'gj-cb-' + oldPoem + '-' + start + '-' + end;
+  const prior = { textEdits:{[mk]:{text:edited, updatedAt:59}},
+    hl:{[mk]:['科学解释实事求是','论持久战','三大法宝','新民主主义论'].map((q,c)=>({...pick(edited,q),c,t:90+c}))},
+    notes:{'gj-zz-u01-b02':[note(mk,'n6',edited,'科学解释实事求是')],[poem]:[note(oldPoem,'n12',oldText,'埋骨何须桑梓地')]},
+    marginNotes:[{v:1,id:'m12',body:'原行旁批',createdAt:61,updatedAt:62,
+      target:{kind:'margin',blockId:poem,rowId:poem+'-r01',part:'row',fraction:.6}}],
+    drawings:{'b:gj-zz-u01-b02':[{points:[[1,2],[4,8]],color:'#f80'}]},
+    blanks:{[preset]:{graded:true,ok:true},[id]:{graded:true,ok:true,value:frog}},
+    pk:{'gj-zz-pk01':{mode:'graded',status:'ok'}},
+    userBlanks:{disabled:{[preset]:true},added:{[oldPoem]:[{id,answer:frog,start,end}]}},
+  };
+  await put('state',{state:prior});
+  await go(page,ready);
+  const ensureOpen = async () => {
+    await run(() => $('[data-gj-unit-toggle="gj-zz-u01"][aria-expanded=false]')?.click());
+    await settle();
+  };
+  await ensureOpen();
+  assert(await run(s => !$(s).textContent.includes('课堂补记') && $('[data-gj-version]').innerText.includes('跟课正本'),mkEl));
+  await click('[data-gj-history]');
+  assert(await run(() => {
+    const d = $('.gj-version-dialog');
+    return d.querySelectorAll('details details').length === 14 && ['n6','n12','画笔快照','旧空作答'].every(s=>d.textContent.includes(s));
+  }));
+  await click('.gj-version-dialog form button');
+  await click('[data-gj-version]');
+  assert(await run(() => $('.gj-version-dialog').textContent.includes('课堂补记')));
+  await click('[data-gj-view=personal]');
+  assert(await run(s => $(s).textContent.includes('课堂补记'),mkEl));
+  await click('[data-gj-version]');
+  await click('.gj-version-dialog details summary');
+  await click('[data-gj-adopt]:not([data-old])');
+  assert(!await run(s => $(s).textContent.includes('课堂补记'),mkEl));
+  await click('[data-gj-version-undo]');
+  assert(await run(s => $(s).textContent.includes('课堂补记'),mkEl));
+  await click('[data-gj-view=official]');
+  await until(async () => (await state('gongji')).lectureView === 'official' &&
+    (await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length === 1);
+  const migrated = await cloud('gongji');
+  assert.deepEqual((await readApi('state?version=1')).state,prior);
+  assert.equal(migrated.hl[mk].length,4);
+  assert.equal(migrated.notes[poem][0].id,'n12');
+  assert.equal(migrated.notes['gj-zz-u01-b02'][0].id,'n6');
+  assert.equal(migrated.personalEdits[mk].text,edited);
+  assert(!migrated.blanks[preset]);
+  console.log('Chrome v1 archive identical, 14/14 accounted for, four highlights, two quotes, official/personal/adopt/undo passed.');
+
+  await click('#gjGlobalEditBtn');
+  const make = async (slot,text) => {
+    const s = '[data-gj-be-slot="' + slot + '"]';
+    await selectWords(s,text);
+    await until(s => !!$(s+' .gj-be-chip'),s);
+  };
+  // Advance each independent revision from a competing client before the next browser write.
+  const config = await readApi('user-blanks');
+  const foreign = 'gj-zz-u01-b101';
+  const extra = {id:'gj-cb-07337493-c168-44eb-9294-7c857a260fea',start:0,end:4,answer:'群众路线'};
+  await put('user-blanks',{ownerId:config.ownerId,revision:config.revision,contentVersion:2,added:{...config.added,[foreign]:[extra]}});
+  await make('gj-zz-u01-b100','实事求是');
+  await until(async () => (await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length === 3);
+  await make('gj-zz-u01-b02-r100:c0','阶段');
+  await make('gj-zz-u01-h02:heading','形成阶段');
+  await make('gj-zz-u01-b103:kind','口诀');
+  await make('gj-zz-u01-b103:title','口诀');
+  await make('gj-zz-u01-b103:text','三大法宝');
+  await make('gj-zz-u01:title','毛泽东');
+  await make('gj-zz-u01:partTitle','政治理论');
+  const cross = () => run(s => {
+    const lines = $$(s+' .gj-para-line');
+    const a = lines[0].firstChild, b = lines[1].firstChild, r = new Range();
+    r.setStart(a,a.length-6); r.setEnd(b,6);
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    a.parentElement.dispatchEvent(new MouseEvent('mouseup',{bubbles:true}));
+  },mkEl);
+  await cross();
+  await until(s => $$(s+' .gj-be-chip').length === 2,mkEl);
+  await click('[data-gj-undo-blanks]');
+  assert.equal(await run(s => $$(s+' .gj-be-chip').length,mkEl),0);
+  await cross();
+  await until(s => $$(s+' .gj-be-chip').length === 2,mkEl);
+  const chip = '[data-gj-slot="gj-zz-u01-b103:kind"] .gj-be-chip';
+  await run(s => $(s).focus(),chip);
+  await key('Enter');
+  await until(s => !$(s),chip);
+  await click('[data-gj-undo-blanks]');
+  await click('#gjGlobalEditBtn');
+  assert(await run(() => !$('button input') && !!$('[data-gj-unit-grade-blanks]')));
+  await until(async () => (await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length === 12);
+  const stored = await readApi('user-blanks');
+  assert.equal(stored.added[mk].length,2);
+  assert.deepEqual(stored.added[foreign],[extra]);
+  assert.equal(new Set(stored.activeIds).size,12);
+  await go(page,ready);
+  await ensureOpen();
+  assert.equal(await run(() => $$('[data-gj-blank-wrap]').length),12);
+  await click('#gjGlobalEditBtn');
+  await run(() => {
+    const before = window.confirm;
+    try {
+      window.confirm = message => message.includes('12 个自建空');
+      click('[data-gj-unit-reset-overrides="gj-zz-u01"]');
+    } finally { window.confirm = before; }
+  });
+  await until(async () => !(await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length);
+  assert(await run(() => !$('.gj-be-chip,[data-gj-unit-grade-blanks],[data-gj-unit-reset-overrides]')));
+  const afterClear = await cloud('gongji');
+  await click('[data-gj-undo-blanks]');
+  assert(await run(() => !!$('[data-gj-unit-grade-blanks]') && $$('.gj-be-chip').length === 12));
+  await click('#gjGlobalEditBtn');
+  await until(async () => (await (await fetch('/api/modules/gongji/user-blanks')).json()).activeIds.length === 12);
+  assert.deepEqual(await cloud('gongji'),afterClear);
+  assert.deepEqual((await readApi('user-blanks')).added,stored.added);
+  const base = await readApi('state');
+  await put('state',{ownerId:base.ownerId,revision:base.revision,state:{...base.state,pk:{...base.state.pk,
+    'gj-fl-pk101':{mode:'graded',status:'ok'}}}});
+  await click(mkEl+' [data-gj-blank-peek]');
+  await until(async id => (await state('gongji')).blanks[id]?.revealed,stored.added[mk][0].id);
+  assert.equal((await cloud('gongji')).pk['gj-fl-pk101'].status,'ok');
+  assert.deepEqual((await readApi('user-blanks')).added,stored.added);
+  await lecturePractice();
+  await member('原书验收乙');
+  await go(page,ready);
+  assert.deepEqual((await readApi('user-blanks')).added,{});
+  assert(await run(() => !$('[data-gj-blank-wrap],[data-gj-history],[data-gj-unit-grade-blanks]') && !document.body.innerText.includes('0/0')));
+  await lectureCounts();
+  console.log('Chrome 12 private blanks, LF atomic split/undo, title/header/tip/paragraph, reload, two real 409 retries and two accounts passed.');
+}
+
+async function lecturePractice() {
+  const pk = 'gj-mk-pk01', q = 'gj-q-bs-056';
+  const toggle = (kind, action = 'toggle', unit = 'gj-mk-u01') =>
+    '[data-gj-practice-' + action + '="' + unit + ':' + kind + '"]';
+  const user = '/api/modules/gongji/user-blanks';
+  const beforeBlanks = await run(async u => (await fetch(u)).json(), user);
+  const count = () => writes.filter(url => url === '/api/modules/gongji/state').length;
+  await go(gjPath, toggle('pk'));
+  await click(toggle('pk'));
+  await click('[data-gj-pk-judge-ok="' + pk + '"]');
+  await click(toggle('pk'));
+  await click(toggle('mcq'));
+  await click('[data-gj-mcq-opt="' + q + '|C"]');
+  await until(async (pk,q) => {
+    const a = await state('gongji');
+    return a.pk[pk]?.mode === 'graded' && a.mcqs[q]?.picked === 'C';
+  },pk,q);
+  await run(async q => {
+    const url = '/api/modules/gongji/state';
+    const {ownerId,revision,state:s} = await (await fetch(url)).json();
+    s.mcqEdits[q] = { answer:'C', explanation:'我的解析', updatedAt:77 };
+    s.mcqMarks[q + ':stem'] = [{start:0,end:2,color:'red'}];
+    s.stmtFlags = {[q]:{a:true}};
+    s.marginNotes.push({v:1,id:'redo-1',body:'保留我的批注',createdAt:90,updatedAt:91,
+      target:{kind:'margin',blockId:q,part:'card',fraction:.5}});
+    s.drawings['b:gj-zz-u01-b02'] = [{points:[[1,2],[4,8]],color:'#f80'}];
+    s.mcqs['gj-q-bs-079'] = {picked:'A',ok:false};
+    const res = await fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({ownerId,revision,state:s})});
+    if (!res.ok) throw Error(res.status);
+  },q);
+  await go(gjPath,toggle('pk'));
+  const prior = await cloud('gongji');
+  for (const field of ['blanks','pk','mcqs','mcqEdits','mcqMarks','stmtFlags','notes','hl','marginNotes','drawings','personalEdits']) {
+    assert(Object.keys(prior[field]).length,field);
+  }
+  const peek = '[data-gj-mcq-peek="gj-q-bs-059"]';
+  assert(await run((reset,pk) => {
+    const save = Storage.prototype.setItem;
+    const key = Object.keys(localStorage).find(k => /^gongji_study_user_\d+$/.test(k) && JSON.parse(localStorage[k]).pk?.[pk]);
+    const before = localStorage[key];
+    try {
+      Storage.prototype.setItem = function (name,value) {
+        if (name === key + '_pending') throw new DOMException('quota','QuotaExceededError');
+        save.call(this,name,value);
+      };
+      click(reset);
+      return !!before && before === localStorage[key] && !$(reset).disabled && !$('.gj-practice [aria-expanded=true]');
+    } finally { Storage.prototype.setItem = save; }
+  },toggle('pk','reset'),pk));
+  assert.deepEqual(await cloud('gongji'),prior);
+  for (const [kind,field,id] of [['pk','pk',pk],['mcq','mcqs',q]]) {
+    if (kind === 'mcq') {
+      await click(toggle(kind));
+      await click(peek);
+      await click(toggle(kind));
+    }
+    await center(toggle(kind));
+    const [y] = await position(toggle(kind)), n = count();
+    await click(toggle(kind,'reset'));
+    await until(async (field,id) => !(await state('gongji'))[field][id],field,id);
+    const expected = structuredClone(prior);
+    delete expected[field][id];
+    assert.deepEqual(await cloud('gongji'),expected);
+    assert.equal(count()-n,1);
+    assert.equal((await position(toggle(kind)))[0],y);
+    assert(await run(s => $(s).ariaExpanded === 'true',toggle(kind)));
+    assert(await run(s => $(s).disabled,toggle(kind,'reset')));
+    if (kind === 'mcq') {
+      assert.equal(await run(s => $(s).textContent,peek),'看解析');
+      await click('[data-gj-view="quiz"]');
+      assert(await run(q => !$('[data-gj-mcq-opt="' + q + '|C"].is-locked'),q));
+      await click('[data-gj-view="unit"]');
+    }
+    await click(toggle(kind,'undo'));
+    await until(async (field,id) => !!(await state('gongji'))[field][id],field,id);
+    assert.deepEqual(await cloud('gongji'),prior);
+    if (kind === 'mcq') assert.equal(await run(s => $(s).textContent,peek),'收起解析');
+    await click(toggle(kind));
+  }
+  assert.deepEqual(await run(async u => (await fetch(u)).json(),user),beforeBlanks);
+  await click('[data-gj-section="jingji"]');
+  const jj = action => toggle('mcq',action,'gj-jj-u01');
+  await click(jj());
+  const draft = '[data-gj-mcq-opt="gj-q-bs-312|A"]';
+  await click(draft);
+  await click(jj('reset'));
+  assert.equal(await run(s => $(s).ariaChecked,draft),'false');
+  await click(jj('undo'));
+  assert.equal(await run(s => $(s).ariaChecked,draft),'true');
+  console.log('Chrome folded redo, one PUT per score reset, exact protected state and user-blanks preserved, 0px drift, peek, quiz view, draft and undo passed.');
+}
+
+async function lectureCounts() {
+  const totals = [0,0,0,0,0,0,0,0,0];
+  for (const sec of JSON.parse(read('public/data/gongji/manifest.json')).sections) {
+    await click('[data-gj-section="' + sec.id + '"]');
+    await click('#gjExpandAllUnits');
+    const counts = await run(() => {
+      const locked = $$('.gj-sub-mcq .gj-sub-title:disabled');
+      if (locked.some(el=>!el.closest('.gj-sub-head').querySelector('.gj-redo').disabled) ||
+          $('.gj-practice [aria-expanded=true],.gj-practice-content:not([hidden]),.gj-original-note a,button input')) {
+        throw Error('practice panels or notes');
+      }
+      const n = s => $$(s).length;
+      const snapshot = [n('.gj-practice'),locked.length,n('table.gj-table'),n('.gj-table thead'),
+        n('.gj-table tr'),n('.gj-table [data-gj-nl-before]'),n('.gj-original-note')];
+      for (const btn of $$('.gj-sub-pk [data-gj-practice-toggle]')) btn.click();
+      return [...snapshot,n('[data-gj-pk-card]'),n('.gj-extension')];
+    });
+    counts.forEach((v,i) => totals[i] += v);
+  }
+  assert.deepEqual(totals,[114,6,104,75,952,237,2,829,34]);
+  console.log('Chrome 57 units, 114 folded panels, six empty sets, 104 tables (29 headerless), 952 rows, 237 LF, two marginalia and 829 pits (34 extended).');
+}
+
 try {
   await start();
   await widths();
@@ -1534,6 +1882,7 @@ try {
   await simulateAnswers();
   await stableBlanks();
   await headerAlignment();
+  await lectureV2();
   await offlinePolitics();
   assert.deepEqual(errors, []);
   console.log('Chrome hosts: 0 console errors, 0 page exceptions.');

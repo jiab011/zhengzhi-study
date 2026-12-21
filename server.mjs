@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
+import gongjiV2 from './public/assets/js/core/gongji-v2-migrate.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3004', 10);
@@ -14,7 +15,7 @@ const PUBLIC_ROOT = fs.realpathSync.native(path.join(__dirname, 'public'));
 const COOKIE_NAME = 'zz_sid';
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 days
 const MAX_STATE_BYTES = 2 * 1024 * 1024; // 2 MB per user state
-const MAX_OVERRIDES_BYTES = 512 * 1024; // 512 KB shared blank overrides
+const MAX_OVERRIDES_BYTES = 512 * 1024; // 512 KB per blank configuration
 const SUPER_ADMIN_LOWER = 'jiabao';
 const INVITED_USERNAMES = ['hansongyao', 'donghanxi'];
 const INVITED_LOWER_SET = new Set(INVITED_USERNAMES);
@@ -85,6 +86,22 @@ db.exec(`
     updated_at INTEGER NOT NULL,
     updated_by TEXT
   );
+
+  CREATE TABLE IF NOT EXISTS module_user_blanks (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    module_id TEXT NOT NULL CHECK (module_id = 'gongji'),
+    content_version INTEGER NOT NULL CHECK (content_version = 2),
+    revision INTEGER NOT NULL CHECK (revision > 0),
+    added_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, module_id)
+  );
+
+  CREATE TABLE IF NOT EXISTS gongji_v1_archive (
+    user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+    state_json TEXT NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
 `);
 
 // Smooth backward-compatible migration for existing production study.db
@@ -143,12 +160,35 @@ const stmtSaveBlankOverrides = db.prepare(
   'ON CONFLICT(module_id) DO UPDATE SET overrides_json = excluded.overrides_json, updated_at = excluded.updated_at, updated_by = excluded.updated_by'
 );
 
-function saveState(userId, id, json, now) {
+const getPrivateBlanks = db.prepare("SELECT revision, added_json, updated_at FROM module_user_blanks WHERE user_id = ? AND module_id = 'gongji'");
+const setPrivateBlanks = db.prepare(`
+  INSERT INTO module_user_blanks(user_id, module_id, content_version, revision, added_json, updated_at)
+  VALUES (?, 'gongji', 2, 1, ?, ?)
+  ON CONFLICT(user_id, module_id) DO UPDATE SET
+    revision = module_user_blanks.revision + 1, added_json = excluded.added_json, updated_at = excluded.updated_at
+`);
+const getGongjiArchive = db.prepare('SELECT state_json, updated_at FROM gongji_v1_archive WHERE user_id = ?');
+const archiveGongji = db.prepare(`
+  INSERT OR IGNORE INTO gongji_v1_archive(user_id, state_json, updated_at)
+  SELECT user_id, state_json, updated_at FROM module_states WHERE user_id = ? AND module_id = 'gongji'
+`);
+
+function saveState(userId, id, json, now, guard) {
   db.exec('BEGIN IMMEDIATE');
   try {
+    if (guard) {
+      const current = stmtModule.get(userId, id);
+      if ((current?.updated_at ?? 0) !== guard.revision) {
+        db.exec('ROLLBACK');
+        return false;
+      }
+      // Preserve the actual v1 database bytes, before any normalization or eviction.
+      if (guard.archive) archiveGongji.run(userId);
+    }
     stmtSaveModule.run(userId, id, json, now);
     if (id === 'zhengzhi') stmtUpsertState.run(userId, json, now);
     db.exec('COMMIT');
+    return true;
   } catch (error) {
     db.exec('ROLLBACK');
     throw error;
@@ -487,6 +527,16 @@ function cleanMarginNotes(raw, moduleId) {
     if (prior && (prior.updatedAt > updatedAt || (prior.updatedAt === updatedAt && prior.deleted))) continue;
     const place = { kind: 'margin', blockId: target.blockId, part: target.part, fraction: target.fraction };
     if (target.rowId !== undefined) place.rowId = target.rowId;
+    // Keep a proven text anchor when a v1 row was split. Free margins still use
+    // the existing fraction-only format. Nothing from this account enters a shared row.
+    if (moduleId === 'gongji' && safeId(target.slotKey) && typeof target.quote === 'string' &&
+        target.quote.trim() && target.quote.length <= 4000 && Number.isSafeInteger(target.start) &&
+        target.start >= 0 && target.end === target.start + target.quote.length && target.end <= 16000) {
+      const slot = installedGongjiSlots().get(target.slotKey);
+      if (slot && slot.blockId === place.blockId && slot.rowId === (place.rowId ?? null) && slot.part === place.part) {
+        Object.assign(place, { slotKey: slot.key, start: target.start, end: target.end, quote: target.quote });
+      }
+    }
     const record = { v: 1, id, target: place, body, createdAt, updatedAt };
     if (color !== undefined) record.color = color;
     if (deleted !== undefined) record.deleted = deleted;
@@ -575,6 +625,116 @@ function loadBlankOverrides(id) {
     } catch { /* fallback to empty */ }
   }
   return { overrides: emptyBlankOverrides(), updatedAt: 0, updatedBy: null };
+}
+
+// Gongji v2 private blanks. The only source of authority is the signed-in user.
+// PUT replaces one account's list atomically. An empty list is still a new revision.
+let gongjiSlots;
+function installedGongjiSlots() {
+  if (!gongjiSlots) {
+    const root = path.join(PUBLIC_ROOT, 'data/gongji');
+    const read = name => JSON.parse(fs.readFileSync(path.join(root, name), 'utf8'));
+    gongjiSlots = gongjiV2.collectSlots(read('manifest.json').sections.map(s => read(s.file)));
+  }
+  return gongjiSlots;
+}
+
+const record = v => v && typeof v === 'object' && !Array.isArray(v);
+function onlyFields(obj, allowed) {
+  return record(obj) && Object.keys(obj).every(key => allowed.includes(key));
+}
+
+function checkedGongjiBlanks(raw, state, previous) {
+  const fail = () => { throw Object.assign(new Error('Invalid blank'), { status: 400 }); };
+  if (!record(raw)) fail();
+  const slots = installedGongjiSlots();
+  const added = Object.create(null);
+  const occupied = new Map(), used = new Set();
+  const old = new Map(Object.entries(previous).flatMap(([key, list]) =>
+    list.map(item => [item.id, { key, ...item }])));
+  for (const [key, entries] of Object.entries(raw)) {
+    const slot = slots.get(key);
+    if (!slot || !Array.isArray(entries) || !entries.length) fail();
+    const text = gongjiV2.visibleText(slot, state);
+    const list = added[key] = [];
+    if (!occupied.has(slot.canonical)) occupied.set(slot.canonical, []);
+    for (const entry of entries) {
+      if (!onlyFields(entry, ['id', 'start', 'end', 'answer'])) fail();
+      const { start, end, answer } = entry;
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 ||
+          end <= start || end > 16000 || end - start > 80 || typeof answer !== 'string' ||
+          !answer.trim() || answer.length !== end - start ||
+          /[\u0000-\u001f\u007f-\u009f\ud800-\udfff]/u.test(answer)) fail();
+      // A stable ID follows its answer through edits. A changed answer is a new
+      // exercise: reusing the old ID would also revive its old grade.
+      const id = entry.id === undefined ? 'gj-cb-' + crypto.randomUUID() : entry.id;
+      const prior = old.get(id);
+      if (used.has(id) || (prior && (prior.key !== key || prior.answer !== answer)) ||
+          (!prior && !gongjiV2.isPrivateId(id) && id !== gongjiV2.blankId(key, start, end))) fail();
+      used.add(id);
+      // Carry an inactive anchor through an unrelated save only at its original offsets.
+      if (text.slice(start, end) !== answer && !(prior?.start === start && prior.end === end)) fail();
+      const item = { id, start, end, answer };
+      occupied.get(slot.canonical).push(item);
+      list.push(item);
+    }
+    list.sort((a, b) => a.start - b.start);
+  }
+  for (const list of occupied.values()) {
+    list.sort((a, b) => a.start - b.start);
+    if (list.some((x, i) => i && x.start < list[i - 1].end)) fail();
+  }
+  return added;
+}
+
+function privateBlankResult(ownerId, state, progressOnly) {
+  const saved = getPrivateBlanks.get(ownerId);
+  const added = saved ? JSON.parse(saved.added_json) : {};
+  const activeIds = gongjiV2.activeIds(installedGongjiSlots(), state, added);
+  const result = { ownerId, contentVersion: 2, revision: saved?.revision ?? 0, updatedAt: saved?.updated_at ?? 0, activeIds };
+  if (!progressOnly) result.added = added;
+  return result;
+}
+
+async function privateBlankRequest(req, res) {
+  const user = getAuthUser(req);
+  if (!user) return sendJson(res, 401, { error: '请先登录' });
+  if (!canAccessModule(user, 'gongji')) return sendJson(res, 404, { error: 'Not found' });
+  if (req.method === 'GET') {
+    const progress = new URLSearchParams(req.url.split('?')[1]).get('progress') === '1';
+    return sendJson(res, 200, privateBlankResult(user.id, loadUserStudyState(user.id, 'gongji').state, progress));
+  }
+  const body = await readJsonBody(req, MAX_OVERRIDES_BYTES);
+  const live = getAuthUser(req);
+  if (!live || live.id !== user.id) return sendJson(res, 401, { error: '请重新登录' });
+  if (!canAccessModule(live, 'gongji')) return sendJson(res, 404, { error: 'Not found' });
+  if (!onlyFields(body, ['ownerId', 'contentVersion', 'revision', 'added']) ||
+      !Number.isSafeInteger(body.revision) || body.revision < 0 || !record(body.added)) {
+    return sendJson(res, 400, { error: '请求格式错误' });
+  }
+  if (body.ownerId !== user.id || body.contentVersion !== 2) {
+    return sendJson(res, 409, { error: '账号或讲义版本已变化，请重新加载' });
+  }
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const previous = getPrivateBlanks.get(user.id);
+    const revision = previous?.revision ?? 0;
+    if (body.revision !== revision) {
+      db.exec('ROLLBACK');
+      return sendJson(res, 409, { error: '自建空版本已更新，请重新加载并核对差异', revision });
+    }
+    const state = loadUserStudyState(user.id, 'gongji').state;
+    const added = checkedGongjiBlanks(body.added, state, previous ? JSON.parse(previous.added_json) : {});
+    const json = JSON.stringify(added);
+    if (Buffer.byteLength(json) > MAX_OVERRIDES_BYTES) throw Object.assign(new Error('Too large'), { status: 413 });
+    setPrivateBlanks.run(user.id, json, Date.now());
+    const result = privateBlankResult(user.id, state, false);
+    db.exec('COMMIT');
+    return sendJson(res, 200, { ok: true, ...result });
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
 
 function loadUserStudyState(userId, id) {
@@ -898,6 +1058,9 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (pathname === '/api/modules/gongji/user-blanks' && ['GET', 'PUT'].includes(req.method)) {
+      return await privateBlankRequest(req, res);
+    }
     const match = /^\/api\/modules\/([^/]+)\/state$/.exec(pathname);
     const legacy = pathname === '/api/state' && req.method === 'PUT';
     if (legacy || (match && ['GET', 'PUT'].includes(req.method))) {
@@ -908,6 +1071,15 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: '请先登录' });
       if (req.method === 'GET') {
         const data = loadUserStudyState(user.id, id);
+        if (id === 'gongji') {
+          if (new URLSearchParams(req.url.split('?')[1]).get('version') === '1') {
+            const row = getGongjiArchive.get(user.id);
+            return sendJson(res, 200, { ownerId: user.id, readOnly: true, archived: !!row,
+              state: row ? JSON.parse(row.state_json) : null, revision: row?.updated_at ?? 0 });
+          }
+          data.ownerId = user.id;
+          data.revision = data.updatedAt;
+        }
         if (mixedBanks.has(id) && !canAccessModule(user, 'xingce')) protectMixedRecords(data.state);
         return sendJson(res, 200, data);
       }
@@ -917,31 +1089,59 @@ const server = http.createServer(async (req, res) => {
       const wrapped = legacy ? body?.state && typeof body.state === 'object' : Object.hasOwn(body ?? {}, 'state');
       const st = wrapped ? body.state : body;
       // JSON arrays discard named properties when serialized, including restored private records.
-      if (!legacy && (!st || typeof st !== 'object' || (mixedBanks.has(id) && Array.isArray(st)))) {
+      if (!legacy && (!st || typeof st !== 'object' || ((mixedBanks.has(id) || id === 'gongji') && Array.isArray(st)))) {
         return sendJson(res, 400, { error: '请求格式错误' });
       }
       const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
       const supportsMargins = ['gongji', 'zhengzhi', 'zhishiku', 'moni'].includes(id);
       const filterMixed = mixedBanks.has(id) && !canAccessModule(user, 'xingce');
-      const prior = supportsMargins || filterMixed ? loadUserStudyState(user.id, id).state : null;
+      const saved = supportsMargins || filterMixed ? loadUserStudyState(user.id, id) : null;
+      const prior = saved?.state;
+      let guard;
+      if (id === 'gongji') {
+        if (getAuthUser(req)?.id !== user.id) return sendJson(res, 401, { error: '请重新登录' });
+        const v2 = st.contentVersion === 2;
+        // Legacy clients can still edit a legacy account, but never replace a v2 state.
+        if ((v2 && (!wrapped || body.ownerId !== user.id || body.revision !== saved.updatedAt)) ||
+            (!v2 && (prior.contentVersion === 2 || (st.contentVersion != null && st.contentVersion !== 1)))) {
+          return sendJson(res, 409, { error: '账号、讲义或学习进度版本已变化', revision: saved.updatedAt });
+        }
+        if (v2 && (st.userBlanks !== undefined || st.blankOverrides !== undefined ||
+            (st.lectureView != null && !['official', 'personal'].includes(st.lectureView)))) {
+          return sendJson(res, 400, { error: '自建空请通过个人接口保存' });
+        }
+        guard = { revision: saved.updatedAt, archive: v2 && prior.contentVersion !== 2 };
+      }
       if (supportsMargins && !Array.isArray(clean)) protectMargins(clean, st, prior, id);
       if (filterMixed) protectMixedRecords(clean, prior);
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
         return sendJson(res, 413, { error: '学习数据超出容量限制' });
       }
-      const now = Date.now();
-      saveState(user.id, id, serialized, now);
-      return sendJson(res, 200, { ok: true, updatedAt: now });
+      const now = guard ? Math.max(Date.now(), guard.revision + 1) : Date.now();
+      if (!saveState(user.id, id, serialized, now, guard)) {
+        return sendJson(res, 409, { error: '学习进度已更新，请重新加载' });
+      }
+      return sendJson(res, 200, { ok: true, updatedAt: now, ...(guard && { revision: now }) });
     }
 
-    const blankMatch = /^\/api\/modules\/([^/]+)\/blank-overrides$/.exec(pathname);
+    const blankMatch = /^\/api\/modules\/([^/]+)\/blank-overrides$/.exec(pathname) ||
+      (pathname === '/api/modules/zhengzhi/blanks' && [pathname, 'zhengzhi']);
     if (blankMatch && ['GET', 'PUT'].includes(req.method)) {
       const id = blankMatch[1];
       if (!moduleIds.has(id)) return sendJson(res, 404, { error: 'Not found' });
       const user = getAuthUser(req);
       if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
+      if (id === 'gongji') {
+        if (req.method === 'GET') {
+          // Only the owner can inspect the old shared row for attribution. Guests and
+          // other accounts get an empty legacy-compatible response, never its answers.
+          const legacy = user?.isAdmin ? loadBlankOverrides(id) : { overrides: emptyBlankOverrides(), updatedAt: 0, updatedBy: null };
+          return sendJson(res, 200, { ...legacy, readOnly: true });
+        }
+        return sendJson(res, user ? 409 : 401, { readOnly: true, error: '公基共享挖空已封存，请使用个人自建空接口' });
+      }
       if (req.method === 'GET') return sendJson(res, 200, loadBlankOverrides(id));
       if (!user) return sendJson(res, 401, { error: '请先登录后再修改全局挖空' });
       const body = await readJsonBody(req, MAX_OVERRIDES_BYTES);

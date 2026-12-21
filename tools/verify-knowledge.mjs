@@ -25,6 +25,15 @@ for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts],['zhishiku
   assert.equal(new Set(all.map(e => e.key)).size,all.length);
   assert.ok(all.every(e => !e.target.mcq && !e.block.mcqs && !e.fields.some(f => f.role === '题干')));
   counts[name] = [units.length,count('block'),count('row'),blanks.length,count('pk')];
+  if (name === 'gongji') {
+    const tables = all.filter(e => e.target.kind === 'block' && e.block.rows).map(e => e.block);
+    assert.equal(tables.length,104);
+    assert.equal(tables.reduce((n,t) => n + t.rows.length + t.headRows.length,0),952);
+    for (const b of tables) {
+      assert.ok(Math.abs(b.colWidths.reduce((a,v) => a+v,0)-100)<0.1);
+      assert.ok([...b.headRows,...b.rows].every(r => r.cells.every(c => c.rowspan>=1 && c.colspan>=1)));
+    }
+  }
   if (name === 'zhishiku') {
     assert.equal(all.length,6673);
     const fields = all.flatMap(e => e.fields);
@@ -36,7 +45,7 @@ for (const [name,sections] of [['gongji',shards],['zhengzhi',z.parts],['zhishiku
     assert.equal(K.find(all,'https://www.gov.cn/').length,0);
   }
 }
-assert.deepEqual(counts,{ gongji:[57,462,709,1060,372], zhengzhi:[60,729,0,836,519], zhishiku:[844,4087,1742,0,0] });
+assert.deepEqual(counts,{ gongji:[57,425,877,0,829], zhengzhi:[60,729,0,836,519], zhishiku:[844,4087,1742,0,0] });
 assert.equal(K.source('xingce'),undefined);
 for (const file of ['../falv.json','%2ffalv.json','falv.json?','/data/xingce/a.json','__proto__']) {
   assert.ok(!K.validSection({id:'falv',file}));
@@ -81,21 +90,22 @@ assert.deepEqual(erya.slice(0,2).map(h => h.target.slot),['k-4-1-06-02-b02:i7','
 assert(!erya.some(h => h.field.plain.includes('拉斐尔')));
 assert.equal(K.direct(erya)[0].target.block,'k-4-1-06-02-b02');
 const [table,pit] = erya.filter(h => h.source.id === 'gongji');
-assert.equal(table.target.slot,'gj-sq-u01-b01-r01:c1');
-assert.equal(table.block.rows.length,5);
-assert.equal(table.block.rows.flatMap(r => r.cells.flatMap(c => c.blanks)).length,5);
+assert.equal(table.target.slot,'gj-sq-u01-b100-r101:c1');
+assert.equal(table.block.rows.length,13);
+assert.equal(table.block.rows.flatMap(r => r.cells.flatMap(c => c.blanks)).length,0);
 assert.deepEqual(table.range,{start:0,end:4});
 assert.equal(pit.target.pk,'gj-sq-pk31');
 assert.equal((await idx.resolve(table.target,table.match)).field.plain,table.field.plain);
 assert.equal((await idx.resolve({...table.target,row:'missing'},table.match)).target.kind,'block');
-for (const [term,row] of [['泥河湾','02'],['１９６８ 年','05']]) {
-  assert.ok((await query(term)).some(h => h.target.row === 'gj-sq-u01-b01-r' + row));
+for (const [term,row] of [['泥河湾','102'],['１９６８ 年','106']]) {
+  assert.ok((await query(term)).some(h => h.target.row === 'gj-sq-u01-b100-r' + row));
 }
 const politics = await query('中央经济工作会议');
 for (const i of [0,1]) assert.ok(politics.some(h => h.target.block === 'u-23-b-' + i));
 const p = politics.find(h => h.target.block === 'u-23-b-0');
 assert.equal((await idx.resolve({...p.target,block:'u-23-b-9'},p.match)).target.block,p.target.block);
-assert.ok((await query('民事权利能力')).some(h => h.tier === 100));
+assert.ok((await query('民事权利能力')).some(h => h.tier === 90 && h.target.block === 'gj-fl-u01-h01'));
+assert.ok((await query('民事行为能力类型')).some(h => h.tier === 100));
 for (const [q,slot] of [['年内施行日','k-2-6-02-01'],['知识点１　年内施行日','k-2-6-02-01'],
   ['民主集中制的含义与运用','k-1-1-03-p01'],['形势判断与执政考验','k-2-1-01-02'],
   ['十五则','k-2-3-02-01-b01'],['图5-16','k-5-2-03-03-b03:title'],['治安计时','k-a-1-04-05-b01-r07:c0']]) {

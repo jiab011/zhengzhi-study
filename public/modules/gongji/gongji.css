@@ -921,26 +921,15 @@
   color: var(--ink-pure);
   background: rgba(244, 239, 230, 0.35);
 }
-.gj-table[data-cols="2"] th:first-child,
-.gj-table[data-cols="2"] td:first-child {
-  width: 195px;
-  min-width: 175px;
-  max-width: 240px;
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-.gj-table[data-cols="3"] th:first-child,
-.gj-table[data-cols="3"] td:first-child {
-  width: 155px;
-  min-width: 135px;
-  word-break: keep-all;
-  overflow-wrap: break-word;
-}
-.gj-table:not([data-cols="2"]):not([data-cols="3"]) th:first-child,
-.gj-table:not([data-cols="2"]):not([data-cols="3"]) td:first-child {
-  min-width: 120px;
-  word-break: keep-all;
-  overflow-wrap: break-word;
+.gj-table { table-layout: fixed; }
+.gj-table :is(td, th) { overflow-wrap: anywhere; }
+.gj-original-note {
+  display: block;
+  margin-top: 6px;
+  color: #806d56;
+  font-size: 12px;
+  line-height: 1.6;
+  user-select: none;
 }
 
 /* Tip Cards (口诀 / 易错点 / 做题方法 / 公式) */
@@ -1404,6 +1393,7 @@ tr.gj-jump-flash > td {
   color: #78350F;
   line-height: 1.55;
 }
+.gj-sub-head:has([data-gj-unit-grade-blanks]) .gj-be-ribbon > span:first-child { display: none; }
 .gj-be-ribbon-actions {
   display: inline-flex;
   align-items: center;
@@ -1437,22 +1427,10 @@ tr.gj-jump-flash > td {
   font-weight: 600;
   transition: background 0.12s, border-color 0.12s;
 }
-.gj-be-chip.is-orig {
-  background: #ECFDF5;
-  box-shadow: inset 0 0 0 1px #86EFAC;
-  color: #166534;
-}
 .gj-be-chip.is-custom {
   background: #FFF7ED;
   box-shadow: inset 0 0 0 1px #FDBA74;
   color: #9A3412;
-}
-.gj-be-chip.is-disabled {
-  padding: 0 4px 0 6px;
-  background: #F5F5F4;
-  border: 1px dashed #A8A29E;
-  color: #78716C;
-  font-weight: 400;
 }
 .gj-be-text {
   user-select: text;
@@ -1460,49 +1438,15 @@ tr.gj-jump-flash > td {
 .gj-be-chip:not(.is-disabled) .gj-be-text {
   border-bottom: 1.8px solid transparent;
 }
-.gj-be-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  align-self: center;
-  height: 17px;
-  padding: 0;
-  border: none;
-  border-radius: 999px;
+.gj-be-chip.is-custom {
+  max-width: 100%;
+  padding: 0 6px 0 0;
+  font-family: inherit;
+  border: 0;
   cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  transition: background 0.12s, color 0.12s, transform 0.1s;
 }
-.gj-be-btn:active { transform: scale(0.92); }
-.gj-be-btn.is-del {
-  background: rgba(185, 28, 28, 0.11);
-  color: #B91C1C;
-}
-.gj-be-btn.is-del:hover {
-  background: #DC2626;
-  color: #fff;
-}
-.gj-be-btn.is-del::after {
-  content: '×';
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
-}
-.gj-be-btn.is-add {
-  background: rgba(21, 128, 61, 0.12);
-  color: #15803D;
-}
-.gj-be-btn.is-add:hover {
-  background: #16A34A;
-  color: #fff;
-}
-.gj-be-btn.is-add::after {
-  content: '+';
-  font-size: 13px;
-  font-weight: 700;
-  line-height: 1;
-}
+.gj-be-chip.is-custom::after { content: "×"; }
+.gj-be-chip.is-custom:hover { background: #ffedd5; }
 
 /* Inline Text Editing Controls (active during Global Blank/Text Edit Mode) */
 .gj-slot-edit-btn {
@@ -2229,3 +2173,78 @@ tr.gj-jump-flash > td {
   .gj-pk-top { flex-direction: column; gap: 8px; }
   .gj-pk-actions { align-self: flex-end; }
 }
+
+#gjSidebar .gj-topbar-stats:has(.gj-stat-pill[hidden]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gj-pk-search { line-height: 1.75; color: var(--ink-muted); }
+#gjSidebar .gj-stat-pill[hidden], .gj-practice-content[hidden], .gj-pill:empty { display: none !important; }
+.gj-unit-title, .gj-part-title { user-select: text; cursor: text; }
+button.gj-unit-head-right { background: none; border: 0; padding: 6px; cursor: pointer; }
+.gj-blocks + .gj-blocks:not(:empty) { margin-top: 12px; }
+.gj-unit-practice + .gj-unit-practice > .gj-sub-head { padding: 12px 22px 0; }
+.gj-practice {
+  border-top: 1px dashed var(--border-strong);
+  padding-block: 11px;
+  overflow-anchor: none;
+}
+.gj-practice .gj-sub-head { flex-wrap: nowrap; gap: 8px; margin-bottom: 0; }
+.gj-practice button.gj-sub-title {
+  flex: 1;
+  flex-wrap: wrap;
+  padding: 6px 0;
+  background: transparent;
+  text-align: left;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.gj-practice button.gj-sub-title::after { content: '▸'; font-size: 12px; color: var(--ink-muted); }
+.gj-practice button.gj-sub-title[aria-expanded=true]::after { transform: rotate(90deg); }
+.gj-practice button:disabled { opacity: .55; cursor: default; }
+.gj-practice .gj-redo { flex: none; color: #70512d; border-color: #dbc9af; }
+.gj-practice .gj-pill, .gj-extension {
+  color: #746047;
+  background: #f5efe4;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 12px;
+  font-weight: 500;
+}
+.gj-extension { white-space: nowrap; }
+.gj-sub-mcq .gj-pill { background: #edf3fc; color: #415f87; }
+.gj-practice-content { margin-top: 12px; }
+.gj-practice:has([aria-expanded=true]) .gj-sub-head { margin-bottom: 10px; }
+@media (prefers-reduced-motion: no-preference) {
+  .gj-practice-content { animation: gj-panel-in .16s ease-out; }
+  @keyframes gj-panel-in { from { opacity: .2; transform: translateY(-3px); } }
+}
+.gj-version-dialog {
+  max-width: min(94vw, 660px);
+  width: 100%;
+  max-height: 80vh;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  color: var(--ink);
+  background: #fffdf8;
+  font-size: 14px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.gj-version-dialog::backdrop { background: #33281050; }
+.gj-version-dialog header, .gj-version-dialog article { padding: 16px 22px; }
+.gj-version-dialog header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  position: sticky;
+  top: 0;
+  background: #fbf8f2;
+  font-size: 17px;
+  border-bottom: 1px solid var(--border);
+}
+.gj-version-dialog article > p { margin: 0 0 12px; }
+.gj-version-dialog article button { margin: 4px 6px 6px 0; }
+.gj-version-dialog button[aria-pressed=true] { color: #fff; background: #875031; }
+.gj-version-dialog details { padding: 10px 0; border-top: 1px solid var(--border); }
+.gj-version-dialog summary { cursor: pointer; margin-bottom: 6px; }
+.gj-version-dialog pre { font: inherit; white-space: pre-wrap; margin: 6px 0 12px; padding: 10px; background: #f8f4ee; }

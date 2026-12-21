@@ -1,5 +1,5 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
   "moduleId": "gongji",
   "placeholder": false,
   "sections": [
@@ -10,9 +10,10 @@
       "bookRef": "讲义 P1-19",
       "stats": {
         "units": 14,
-        "blocks": 136,
-        "blanks": 226,
-        "paikeng": 83,
+        "blocks": 172,
+        "blanks": 0,
+        "paikeng": 175,
+        "primaryPaikeng": 171,
         "mcqs": 52
       }
     },
@@ -23,9 +24,10 @@
       "bookRef": "讲义 P20-26",
       "stats": {
         "units": 6,
-        "blocks": 46,
-        "blanks": 113,
-        "paikeng": 51,
+        "blocks": 65,
+        "blanks": 0,
+        "paikeng": 78,
+        "primaryPaikeng": 78,
         "mcqs": 50
       }
     },
@@ -36,9 +38,10 @@
       "bookRef": "讲义 P27-35",
       "stats": {
         "units": 7,
-        "blocks": 51,
-        "blanks": 151,
-        "paikeng": 40,
+        "blocks": 30,
+        "blanks": 0,
+        "paikeng": 116,
+        "primaryPaikeng": 115,
         "mcqs": 52
       }
     },
@@ -49,9 +52,10 @@
       "bookRef": "讲义 P36-61",
       "stats": {
         "units": 14,
-        "blocks": 129,
-        "blanks": 373,
-        "paikeng": 95,
+        "blocks": 77,
+        "blanks": 0,
+        "paikeng": 247,
+        "primaryPaikeng": 240,
         "mcqs": 97
       }
     },
@@ -62,9 +66,10 @@
       "bookRef": "讲义 P62-69",
       "stats": {
         "units": 8,
-        "blocks": 51,
-        "blanks": 108,
-        "paikeng": 49,
+        "blocks": 37,
+        "blanks": 0,
+        "paikeng": 114,
+        "primaryPaikeng": 104,
         "mcqs": 67
       }
     },
@@ -72,12 +77,13 @@
       "id": "jingji",
       "title": "经济",
       "file": "jingji.json",
-      "bookRef": "讲义 P70-74",
+      "bookRef": "讲义 P70-73",
       "stats": {
         "units": 5,
-        "blocks": 34,
-        "blanks": 58,
-        "paikeng": 31,
+        "blocks": 39,
+        "blanks": 0,
+        "paikeng": 61,
+        "primaryPaikeng": 55,
         "mcqs": 28
       }
     },
@@ -88,18 +94,20 @@
       "bookRef": "讲义 P74-76",
       "stats": {
         "units": 3,
-        "blocks": 15,
-        "blanks": 31,
-        "paikeng": 23,
+        "blocks": 5,
+        "blanks": 0,
+        "paikeng": 38,
+        "primaryPaikeng": 32,
         "mcqs": 24
       }
     }
   ],
   "totals": {
     "units": 57,
-    "blocks": 462,
-    "blanks": 1060,
-    "paikeng": 372,
+    "blocks": 425,
+    "blanks": 0,
+    "paikeng": 829,
+    "primaryPaikeng": 795,
     "mcqs": 370
   }
 }

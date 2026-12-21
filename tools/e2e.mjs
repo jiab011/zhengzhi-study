@@ -88,6 +88,8 @@ let savedGongji;
 const gjOverrides = '/api/modules/gongji/blank-overrides';
 const zzOverrides = '/api/modules/zhengzhi/blank-overrides';
 let savedOverrides, savedPoliticalOverrides;
+const gjPrivate = '/api/modules/gongji/user-blanks';
+let otherCookie, savedPrivate;
 
 async function gongjiRoutes() {
   const { modules } = await api('/api/modules');
@@ -100,6 +102,9 @@ async function gongjiRoutes() {
   assert.match((await request('/gongji')).bytes.toString(), /gjSectionTabs/);
   await request('/modules/gongji/module.json', 404);
   const manifest = await api('/data/gongji/manifest.json');
+  assert.equal(manifest.schemaVersion, 2);
+  assert.deepEqual(manifest.totals, { units:57, blocks:425, blanks:0, paikeng:829, primaryPaikeng:795, mcqs:370 });
+  for (const method of ['GET','PUT']) await api(gjPrivate,method,{},401);
   assert.deepEqual(manifest.sections.map(s => s.id),
     ['falv', 'makesi', 'zhengzhi', 'wenshi', 'shengqing', 'jingji', 'gongwen']);
   for (const { id, file, stats } of manifest.sections) {
@@ -116,14 +121,11 @@ async function gongjiRoutes() {
 async function gongjiState(db) {
   savedPoliticalOverrides = await api(zzOverrides);
   assert.equal((await api(gjOverrides)).updatedAt, 0);
-  await api(gjOverrides, 'PUT', { overrides: [] }, 400);
-  await api(gjOverrides, 'PUT', { overrides: { data: '界'.repeat(175000) } }, 413);
-  const overrides = { v: 1, disabled: { 'gj-fl-u01-b01-k01': true },
-    added: { 'gj-fl-u01-b01': [{ id: 'gj-cb-gj-fl-u01-b01-0-3', start: 0, end: 3, answer: '自然人' }] } };
-  const result = await api(gjOverrides, 'PUT', { overrides });
-  assert(result.ok && result.updatedAt > 0 && result.updatedBy);
+  const legacyOverride = { disabled: { 'gj-fl-u01-b01-k01': true }, added: {} };
+  await api(gjOverrides, 'PUT', { overrides: legacyOverride }, 409);
   savedOverrides = await api(gjOverrides);
-  assert.deepEqual(savedOverrides, { overrides, updatedAt: result.updatedAt, updatedBy: result.updatedBy });
+  assert.equal(savedOverrides.readOnly,true);
+  assert.deepEqual(savedOverrides.overrides, { disabled: {}, added: {} });
   assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);
   const before = await api(statePath);
   // Legacy /api/state accepts only PUT. Inspect its backing row and /api/me.
@@ -131,7 +133,8 @@ async function gongjiState(db) {
   const legacy = readLegacy.all();
   const me = await api('/api/me');
   assert.deepEqual(me.state, before.state);
-  assert.deepEqual(await api(gongjiPath), { state: {}, updatedAt: 0 });
+  const ownerId = me.user.id;
+  assert.deepEqual(await api(gongjiPath), { ownerId, state: {}, updatedAt: 0, revision: 0 });
   const state = {
     v: 1,
     blanks: { 'gj-fl-u01-b01-k01': { graded: true, ok: true, val: '出生时' },
@@ -144,7 +147,7 @@ async function gongjiState(db) {
   const { ok, updatedAt } = await api(gongjiPath, 'PUT', { state });
   assert(ok && updatedAt > 0);
   savedGongji = await api(gongjiPath);
-  assert.deepEqual(savedGongji, { state, updatedAt });
+  assert.deepEqual(savedGongji, { ownerId, state, updatedAt, revision: updatedAt });
   assert.deepEqual(await api(statePath), before);
   assert.deepEqual(await api('/api/me'), me);
   assert.deepEqual(readLegacy.all(), legacy);
@@ -155,17 +158,57 @@ async function gongjiState(db) {
   for (const metadata of [undefined, meta]) {
     const corrected = structuredClone(savedGongji.state);
     corrected.mcqs['gj-q-bs-004'].fixed = true;
-    assert.equal(window.ZZModuleProgress.gongji(corrected, metadata).done, 4);
+    assert.equal(window.ZZModuleProgress.gongji(corrected, metadata).done, 3);
     assert.deepEqual(structuredClone(window.ZZModuleProgress.gongji(savedGongji.state, metadata)), {
-      done: 3, total: blanks + paikeng + mcqs,
+      done: 2, total: blanks + paikeng + mcqs,
       parts: [
-        { key: 'blanks', label: '挖空', done: 1, total: blanks },
+        { key: 'blanks', label: '挖空', done: 0, total: blanks },
         { key: 'pk', label: '排坑', done: 1, total: paikeng },
         { key: 'mcqs', label: '选择题', done: 1, total: mcqs },
       ],
     });
   }
-  console.log('[PASS] Gongji state isolation and three progress dimensions');
+  const initial = await api(gjPrivate);
+  assert.equal(initial.ownerId, ownerId);
+  assert.equal(initial.revision,0);
+  const v2 = { ...state, contentVersion: 2, lectureView: 'official' };
+  const progress = { ownerId, revision: updatedAt, state: v2 };
+  await api(gongjiPath,'PUT',{...progress, ownerId:0},409);
+  const saved = await api(gongjiPath,'PUT',progress);
+  await api(gongjiPath,'PUT',progress,409);
+  await api(gongjiPath,'PUT',{state},409);
+  const archived = await api(gongjiPath+'?version=1');
+  assert(archived.archived && archived.readOnly);
+  assert.deepEqual(archived.state,state);
+  const id = 'gj-cb-896e3af8-569a-4cbf-99cb-4dd84a16306a';
+  const item = { id,start:0,end:6,answer:'民事权利能力' };
+  const body = { ownerId, revision:0, contentVersion:2, added:{'gj-fl-u01-b01':[item]} };
+  for (const added of [{bad:[item]}, {'gj-fl-u01-b01':[item,item]}, {'gj-fl-u01-b01':[{...item,answer:'六个无效的字'}]}]) {
+    await api(gjPrivate,'PUT',{...body,added},400);
+  }
+  await api(gjPrivate,'PUT',{...body,added:{'gj-zz-u01-b02-r03:c2':[
+    {id,start:27,end:32,answer:'）；\n《论'}
+  ]}},400);
+  await api(gjPrivate,'PUT',{...body, ownerId:0},409);
+  savedPrivate = await api(gjPrivate,'PUT',body);
+  delete savedPrivate.ok;
+  assert.deepEqual(savedPrivate.activeIds,[id]);
+  assert.deepEqual(savedPrivate.added,body.added);
+  await api(gjPrivate,'PUT',body,409);
+  savedGongji = await api(gongjiPath);
+  assert.equal(savedGongji.revision,saved.revision);
+  assert.deepEqual(savedGongji.state, v2);
+  const progressOnly = await api(gjPrivate+'?progress=1');
+  assert(!('added' in progressOnly));
+  assert.equal(window.ZZModuleProgress.gongji({...v2, blanks:{[id]:{graded:true,ok:true}}},meta,progressOnly).done,3);
+  const active = cookie;
+  cookie = otherCookie;
+  assert.deepEqual((await api(gjPrivate)).added,{});
+  assert.equal((await api(gongjiPath+'?version=1')).state,null);
+  await api(gjPrivate,'PUT',{...body,revision:savedPrivate.revision},409);
+  cookie = active;
+  assert.deepEqual(await api(gjPrivate),savedPrivate);
+  console.log('[PASS] Gongji v2, private blank isolation, stale revisions, immutable v1 archive, progress');
 }
 
 async function routes() {
@@ -854,6 +897,7 @@ async function accounts(db) {
   assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
   assert.deepEqual(await api('/api/prefs'), { prefs: {}, updatedAt: 0 });
   await marginStates();
+  otherCookie = cookie;
   cookie = savedCookie;
   console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
 }
@@ -924,6 +968,9 @@ async function controlledAccess(member) {
 
 async function fixtures(tmp) {
   fs.copyFileSync(path.join(root, 'server.mjs'), path.join(tmp, 'server.mjs'));
+  const migration = 'public/assets/js/core/gongji-v2-migrate.js';
+  fs.mkdirSync(path.dirname(path.join(tmp,migration)),{recursive:true});
+  fs.copyFileSync(path.join(root,migration),path.join(tmp,migration));
   const dir = path.join(tmp, 'public/modules');
   for (const [id, order] of [['alpha', 20], ['beta', 5], ['disabled', 1]]) {
     const folder = path.join(dir, id);
@@ -986,6 +1033,7 @@ try {
     assert.deepEqual((await api(referenceState)).state, savedReference);
     assert.deepEqual(await api(gongjiPath), savedGongji);
     assert.deepEqual(await api(gjOverrides), savedOverrides);
+    assert.deepEqual(await api(gjPrivate),savedPrivate);
     assert.deepEqual(await api(zzOverrides), savedPoliticalOverrides);
     console.log('[PASS] Isolated Gongji and Zhengzhi blank overrides survive restart');
     console.log('[PASS] Gongji state survives server restart');

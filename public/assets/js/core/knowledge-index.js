@@ -50,6 +50,10 @@
   }
   function activeBlanks(plain, candidates, overrides, slot) {
     const out = [];
+    if (overrides?.contentVersion === 2) {
+      return (overrides.added?.[slot] || []).filter(b => b?.answer && !b.answer.includes('\n') &&
+        b.start >= 0 && b.end === b.start + b.answer.length && plain.slice(b.start, b.end) === b.answer);
+    }
     for (const b of [...candidates, ...(overrides?.added?.[slot] || [])]) {
       if (!b || overrides?.disabled?.[b.id]) continue;
       const answer = b.answer || plain.slice(b.start,b.end);
@@ -149,9 +153,13 @@
       for (const entry of result) entry.article = article;
       return result;
     }
-    const unitFields = [field('标题',unit.id,unit.title || '')];
+    const unitFields = [black ? field('标题',unit.id,unit.title || '') : markup('标题',unit.id + ':title',unit.title,overlay)];
     for (const name of [section.title, unit.partTitle, unit.chapterTitle]) {
-      if (name && !seen.has(name)) { seen.add(name); unitFields.push(field('标题',unit.id + ':' + unitFields.length,name)); }
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        unitFields.push(!black && name === unit.partTitle ? markup('标题',unit.id + ':partTitle',name,overlay) :
+          field('标题',unit.id + ':' + unitFields.length,name));
+      }
     }
     add({kind:'unit'}, { type:'单元', title:unit.title, children:blocks }, unitFields);
     let heading = '';
@@ -192,7 +200,7 @@
           if (/^h[345]$/.test(b.kind)) block.level = Number(b.kind[1]);
           fields.push(field(block.level ? '标题' : '正文', id, plain, [], blanks));
         }
-      } else if (b.type === 'table') {
+      } else if (b.type === 'table' && source.id !== 'gongji') {
         block.type = '表格';
         block.caption = slot('标题', id + ':title', b.caption || b.title);
         block.headers = b.columns.map((v,j) => slot('列名',id + ':h:' + j,v));
@@ -201,10 +209,28 @@
           requireData(safe(r.id) && r.cells.length === block.headers.length);
           return { id:r.id, cells:r.cells.map((v,j) => slot(j ? '表格' : '首列',r.id + ':c' + j,v,true)) };
         });
+      } else if (b.type === 'table') {
+        block.type = '表格';
+        block.colWidths = b.colWidths;
+        requireData(Array.isArray(b.colWidths) && b.colWidths.length && b.colWidths.every(w => w > 0 && w <= 100));
+        block.caption = slot('标题', id + ':title', b.caption || '');
+        const row = (r, head) => {
+          requireData(safe(r.id) && Array.isArray(r.cells));
+          const cells = r.cells.flatMap((c,j) => {
+            if (c.vContinue) return [];
+            const f = slot(head ? '列名' : c.col ? '表格' : '首列',r.id + ':c' + j,c.text,true);
+            return [{ ...f, col:c.col, colspan:c.colspan, rowspan:c.rowspan, note:c.originalMarginNote }];
+          });
+          return { id:r.id, unit:r.unitId || unit.id, cells, gridAfter:r.gridAfter };
+        };
+        block.headRows = b.hasHeader ? b.headers.map(r => row(r,true)) : [];
+        block.headers = block.headRows.flatMap(r => r.cells);
+        fields.push(block.caption,...block.headers);
+        block.rows = b.rows.map(r => row(r,false));
       } else if (b.type === 'tip') {
         const edit = overlay.tipEdits?.[id];
         block.type = '提示';
-        fields.push(slot('类别',id + ':kind',b.tipKind || '易错点'),
+        fields.push(slot('类别',id + ':kind',b.kind),
           slot('标题',id + ':title',edit?.title ?? b.title), slot('正文',id + ':text',edit?.text ?? b.text));
       } else if (b.type === 'heading') {
         block.level = b.level || 3;
@@ -224,7 +250,7 @@
         for (const text of b[name] || []) extra.push(field(role,id + ':meta:' + extra.length,text));
       }
       add({kind:'block',block:id}, block, fields.concat(extra));
-      for (const row of block.rows || []) add({kind:'row',block:id,row:row.id},block,row.cells);
+      for (const row of block.rows || []) add({kind:'row',unit:row.unit || unit.id,block:id,row:row.id},block,row.cells);
     }
     for (const [i, block] of blocks.entries()) if (block.level) {
       let end = i + 1;
@@ -233,6 +259,12 @@
     }
     for (const [g, group] of (unit.paikengGroups || []).entries()) {
       group.items.forEach((item,i) => pit(item, black ? unit.id + '-pk-' + g + '-' + i : item.id, group.title));
+    }
+    // Only public question stems are cross-searchable. No keys, answers, choices or private corrections enter this index.
+    for (const { id, stem } of unit.practiceStems || []) {
+      requireData(/^gj-q-bs-\d{3}$/.test(id));
+      const fields = [field('题干',id + ':stem',stem)];
+      add({ kind:'block', block:id }, {type:'选择题',title:'T' + id.slice(-3),fields},fields);
     }
     return result;
   }
@@ -287,7 +319,7 @@
       for (const f of e.fields) {
         const ranges = match(f,term,reference && query);
         if (!ranges.length) continue;
-        let tier = e.target.pk ? 40 : rank(f,term,ranges[0]);
+        let tier = e.block.type === '选择题' ? 30 : e.target.pk ? 40 : rank(f,term,ranges[0]);
         if (reference && f.role === '标题' && titleText(f.plain) === query.text) tier = 110;
         // A complete work title 《尔雅》 beats a mention inside 《尔雅·释地》.
         if (reference && f.plain[ranges[0].start] === '《') tier = Math.max(tier,85);
@@ -356,10 +388,15 @@
       pending = localStorage.getItem(key + '_pending');
     } catch {}
     if (!guest) {
-      try { cloud = (await json('/api/modules/gongji/state',signal)).state || null; } catch {}
+      try {
+        const result = await json('/api/modules/gongji/state',signal);
+        if (String(result.ownerId) !== host.owner) return {};
+        cloud = result.state || null;
+      } catch {}
       if (!await host.verify()) return {};
     }
-    return mergeEdits(local,cloud,pending);
+    const visible = st => st?.contentVersion === 2 && st.lectureView === 'personal' ? st : {};
+    return mergeEdits(visible(local),cloud === undefined ? undefined : visible(cloud),pending);
   }
 
   const sections = new Set(['falv','makesi','zhengzhi','wenshi','shengqing','jingji','gongwen']);
@@ -531,8 +568,9 @@
         }
         if (path.startsWith('/data/gongji/') && !path.endsWith('/manifest.json')) {
           const {schemaVersion,sectionId,units} = value;
-          requireData(path === '/data/gongji/' + sectionId + '.json' && schemaVersion === 1 && Array.isArray(units));
-          return {schemaVersion,sectionId,units};
+          requireData(path === '/data/gongji/' + sectionId + '.json' && schemaVersion === 2 && Array.isArray(units));
+        return {schemaVersion,sectionId,units,stems:(value.mcqs || []).filter(q => !q.deprecated)
+          .map(({id,stem,unitId}) => ({id,stem,unitId}))};
         }
         return value;
       },path.startsWith('/data/zhishiku/'));
@@ -577,14 +615,25 @@
       }
       if (source.id === 'gongji') {
         const manifest = host.manifest || await data('/data/gongji/manifest.json');
-        requireData(manifest.schemaVersion === 1 && Array.isArray(manifest.sections));
+        requireData(manifest.schemaVersion === 2 && Array.isArray(manifest.sections));
         return manifest.sections.filter(s => !target || target.section === s.id).map(s => ({
           section:s, load:async () => {
             requireData(validSection(s));
             const local = host.gongji && await transfer(() => host.gongji(s.id));
             const shard = local || await data('/data/gongji/' + s.file);
-            requireData(shard.sectionId === s.id && shard.schemaVersion === 1);
-            return shard.units;
+              requireData(shard.sectionId === s.id && shard.schemaVersion === 2);
+              if ((!host.moduleId || host.moduleId === 'gongji') && !target?.block?.startsWith('gj-q-bs-')) return shard.units;
+              const stems = shard.stems || shard.mcqs || [];
+              const grouped = new Map();
+              for (const { id, stem, unitId } of stems) {
+                const uid = unitId || '__orphan__';
+                if (!grouped.has(uid)) grouped.set(uid, []);
+                grouped.get(uid).push({ id, stem });
+              }
+              const units = shard.units.map(u => ({...u, practiceStems:grouped.get(u.id)}));
+              if (grouped.has('__orphan__')) units.push({id:'gj-extra-' + s.id, title:'本板块拓展', blocks:[],
+                practiceStems:grouped.get('__orphan__')});
+              return units;
           }
         }));
       }
@@ -719,6 +768,23 @@
     async function blanks(id) {
       if (host.moduleId === id && host.blanks) return host.blanks;
       if (id !== 'gongji' && id !== 'zhengzhi') return f => f.blanks;
+      if (id === 'gongji') {
+        if (host.owner == null) return () => [];
+        const guest = host.owner === 'guest';
+        const key = guest ? 'gongji_study_guest' : 'gongji_study_user_' + host.owner;
+        let saved;
+        if (!guest) {
+          saved = await transfer(signal => json('/api/modules/gongji/user-blanks',signal));
+          if (!await host.verify()) return () => [];
+        }
+        try {
+          if (guest || JSON.parse(localStorage.getItem(key + '_pending'))?.overridesDirty) {
+            saved = JSON.parse(localStorage.getItem(key + '_blanks_v2'));
+          }
+        } catch {}
+        if (String(saved?.ownerId) !== host.owner || saved?.contentVersion !== 2) return () => [];
+        return f => activeBlanks(f.plain,[],saved,f.slot);
+      }
       const {overrides} = await data('/api/modules/' + id + '/blank-overrides');
       return f => activeBlanks(f.plain,f.blanks,overrides,f.slot);
     }
