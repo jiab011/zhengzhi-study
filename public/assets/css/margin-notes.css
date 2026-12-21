@@ -16,6 +16,7 @@
   text-indent: 0;
 }
 .mn-layer [hidden] { display: none !important; }
+.mn-pk-note.mini-btn { flex: none; margin-left: auto; color: #305d50; }
 .mn-layer *, .mn-layer *::before, .mn-layer *::after { box-sizing: border-box; }
 .mn-layer button {
   appearance: none;
@@ -39,7 +40,7 @@
   pointer-events: auto;
   transition: color .14s, background .14s, box-shadow .14s, opacity .14s;
 }
-.mn-layer button:focus-visible, .mn-layer textarea:focus-visible {
+.mn-layer button:focus-visible, .mn-layer textarea:focus-visible, .mn-display:focus-visible {
   outline: 2px solid #4b816e;
   outline-offset: 2px;
 }
@@ -221,9 +222,9 @@
   scrollbar-width: thin;
   animation: mn-reveal .16s ease-out;
 }
-.mn-layer .mn-all {
+.mn-layer .mn-recovery {
   position: absolute;
-  width: 124px;
+  width: 144px;
   height: 34px;
   gap: 7px;
   border-radius: 10px;
@@ -233,9 +234,9 @@
   font-size: 13px;
   font-weight: 550;
 }
-.mn-layer .mn-all.mn-compact { width: 36px; }
+.mn-layer .mn-recovery.mn-compact { width: 36px; }
 .mn-compact .mn-count { display: none; }
-.mn-all.mn-compact::after {
+.mn-recovery.mn-compact::after {
   content: attr(data-count);
   position: absolute;
   top: -4px;
@@ -246,7 +247,7 @@
   background: #e1eee2;
   font: 600 11px/1.3 Georgia, serif;
 }
-.mn-layer :is(.mn-all,.mn-icon,.mn-cancel,.mn-back):hover { background: #e5eee7; color: #28574b; }
+.mn-layer :is(.mn-recovery,.mn-icon,.mn-cancel,.mn-back):hover { background: #e5eee7; color: #28574b; }
 .mn-layer .mn-drawer, .mn-layer .mn-pop {
   position: absolute;
   padding: 14px;
@@ -263,6 +264,17 @@
 .mn-head, .mn-foot { display: flex; gap: 7px; align-items: center; }
 .mn-title, .mn-head .mn-heading { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .mn-title { font-size: 15px; font-weight: 650; }
+.mn-head .mn-display {
+  flex: none;
+  padding: 3px 4px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  border: 1px solid #865f3926;
+  border-radius: 6px;
+  background: #fff7;
+  cursor: pointer;
+}
 .mn-layer .mn-icon { width: 28px; height: 28px; flex: none; color: var(--mn-muted); }
 .mn-layer .mn-delete:hover { background: #fce9e5; color: #a13629; }
 .mn-layer .mn-delete[data-confirm] { background: #fce9e5; color: #a13629; width: auto; padding: 0 6px; font-size: 12px; }

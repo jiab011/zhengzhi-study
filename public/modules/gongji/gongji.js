@@ -1700,16 +1700,23 @@
 
   // 手账沿原存储键回写，定位只在原槽内进行。无槽的旧表格注必须在整个块内唯一。
   let margins;
+  function scopeKey(id) {
+    if (unitMap.has(id)) return 'unit:' + id;
+    if (pkMap.has(id)) return 'paikeng:' + id;
+    if (mcqMap.has(id)) return 'mcq:' + id;
+    return 'block:' + id;
+  }
   function projectLecture(key, note, blocks, headers) {
     const unit = unitMap.has(key);
     const blockId = slotMap.get(key)?.blockId || key;
-    const uid = unit ? key : blockMap.get(blockId)?.unitId;
+    const pk = pkMap.get(blockId);
+    const uid = unit ? key : pk?.unitId || blockMap.get(blockId)?.unitId;
     if (!uid || !headers.has(uid) || note.deleted) return;
     const body = typeof note.text === 'string' && note.text.trim() ? note.text : note.content;
     if (typeof body !== 'string' || !body.trim()) return;
     const quote = String(note.anchorText || note.quote || '').trim();
     const item = {
-      body, quote, color: note.color, editableQuote: unit,
+      scopeKey: scopeKey(blockId), body, quote, color: note.color, editableQuote: unit,
       change: ZZMarginNotes.journalChange(() => state, saveProjected, key, note, unit),
     };
     if (unit) {
@@ -1721,6 +1728,8 @@
       return { ...item, collapsed: true, headerEl: headers.get(uid) };
     }
     if (!quote) return item;
+    if (pk) return { ...item, slotEl: block.querySelector('[data-gj-pk-text]'),
+      start: note.start ?? note.anchorStart, end: note.end };
     let explicit = note.slotKey || (slotMap.has(key) ? key : '');
     if (/^h:\d+$/.test(explicit)) explicit = blockId + ':' + explicit;
     const slots = [...block.querySelectorAll('[data-gj-slot]')].filter(el => {
@@ -1753,7 +1762,7 @@
     const quoteNotes = [], marginSlots = [], headers = new Map(), blocks = new Map(), questions = new Map();
     const questionHeaders = new Map();
     function slot(el, blockId, part, label, rowId) {
-      if (el && !globalEditMode) marginSlots.push({ el, blockId, rowId, part, label });
+      if (el && !globalEditMode) marginSlots.push({ el, blockId, rowId, part, label, scopeKey: scopeKey(blockId) });
     }
     for (const el of contentRoot.querySelectorAll('[data-gj-unit-toggle]')) {
       const uid = el.dataset.gjUnitToggle;
@@ -1772,6 +1781,11 @@
         }
       } else slot(el, id, 'paragraph', '段落');
     }
+    for (const el of contentRoot.querySelectorAll('[data-gj-pk-card]')) {
+      const id = el.dataset.gjPkCard;
+      blocks.set(id, el);
+      slot(el, id, 'paikeng', '排坑条目');
+    }
     for (const [key, notes] of Object.entries(state.notes)) {
       for (const n of notes) {
         const item = projectLecture(key, n, blocks, headers);
@@ -1784,7 +1798,9 @@
       slot(el.querySelector('.gj-mcq-stem'), mid, 'stem', '题干');
       slot(el.querySelector('.gj-mcq-exp'), mid, 'exp', '解析');
       for (const target of el.querySelectorAll('[data-gj-mcq-mark]')) {
-        if (state.mcqMarks[target.dataset.gjMcqMark]?.length) quoteNotes.push(...ZZMarginNotes.markNotes(target, mcqData));
+        if (state.mcqMarks[target.dataset.gjMcqMark]?.length) {
+          quoteNotes.push(...ZZMarginNotes.markNotes(target, mcqData, 'mcq', scopeKey(mid)));
+        }
       }
     }
     // 收起单元时题卡会从 DOM 移除，仍计入抽屉，只显示所属标题，不带出答案。
@@ -1794,13 +1810,13 @@
       const headerEl = card?.querySelector('.gj-mcq-stem') || questionHeaders.get(mid);
       if (!headerEl || (card && (part !== 'exp' || card.querySelector('.gj-mcq-exp')))) continue;
       for (const m of list) {
-        if (m.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ collapsed: true, headerEl });
+        if (m.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ scopeKey: scopeKey(mid), collapsed: true, headerEl });
       }
     }
     const marginNotes = [];
     for (const n of state.marginNotes) {
       const t = n.target, block = t.blockId, mcq = questions.get(block);
-      const headerEl = headers.get(blockMap.get(block)?.unitId || block) || questionHeaders.get(block);
+      const headerEl = headers.get(blockMap.get(block)?.unitId || pkMap.get(block)?.unitId || block) || questionHeaders.get(block);
       if (!mcq && !headerEl) continue;
       const folded = globalEditMode || (mcq ? t.part === 'exp' && !mcq.querySelector('.gj-mcq-exp') :
         !headers.has(block) && !blocks.has(block));
@@ -2527,7 +2543,7 @@
         return (
           esc(text.slice(0, wrongSpan.start)) +
           '<span class="gj-pk-wrong-strike">' + esc(text.slice(wrongSpan.start, wrongSpan.end)) + '</span>' +
-          (corr0 ? '<span class="gj-pk-trap-fix">' + esc(corr0) + '</span>' : '') +
+          (corr0 ? '<span class="gj-pk-trap-fix" data-mn-skip>' + esc(corr0) + '</span>' : '') +
           esc(text.slice(wrongSpan.end))
         );
       }
@@ -2541,7 +2557,7 @@
       return (
         esc(text.slice(0, s)) +
         '<span class="gj-pk-edit-del">' + esc(text.slice(s, e)) + '</span>' +
-        '<span class="' + insCls + '">' + esc(st.edit.replace || '') + '</span>' +
+        '<span class="' + insCls + '" data-mn-skip>' + esc(st.edit.replace || '') + '</span>' +
         esc(text.slice(e))
       );
     }
@@ -4920,6 +4936,13 @@
   ta.bind(contentRoot, '[data-gj-mcq-mark]', mcqData);
 
 
+  function openPkNote(pkId, selection) {
+    if (!selection || reading || globalEditMode) return;
+    markJustFinishedDragSelect();
+    const quote = selection.quote.slice(0, 160);
+    openNotePopover({ targetKey: pkId, blockId: pkId, slotKey: pkId, quote,
+      anchorStart: selection.start, anchorEnd: selection.start + quote.length, rect: selection.rect });
+  }
   function handlePkDragSelection(pkTextEl, range) {
     var pkId = pkTextEl.dataset.gjPkText;
     var meta = pkMap.get(pkId);
@@ -4927,7 +4950,7 @@
     var st = state.pk[pkId];
     // Allow drag-select on ungraded items OR after clicking "✓ 正确" on a false sentence (unrevealed)
     var canSelect = !st || (st.mode === 'graded' && st.status !== 'ok' && st.userJudge === 'ok' && !st.revealed);
-    if (!canSelect) return;
+    if (!canSelect) return openPkNote(pkId, ZZMarginNotes.originalSelection(pkTextEl, range));
     if (!pkTextEl.contains(range.startContainer) || !pkTextEl.contains(range.endContainer)) return;
 
     var text = getPkText(meta.item);
@@ -4943,11 +4966,12 @@
     if (!orig.trim()) return;
 
     closeAllPopovers();
-    activePkSel = { pkId: pkId, start: start, end: end, orig: orig };
+    activePkSel = { pkId, start, end, orig, rect: range.getBoundingClientRect() };
     if (pkPopTarget) pkPopTarget.textContent = orig;
     if (pkPopInput) pkPopInput.value = '';
-    if (pkPopover) window.ZZPositionPopover(pkPopover, range.getBoundingClientRect());
-    if (pkPopInput) setTimeout(function () { pkPopInput.focus(); }, 15);
+    if (pkNoteChoice) pkNoteChoice.hidden = globalEditMode;
+    if (pkPopover) window.ZZPositionPopover(pkPopover, activePkSel.rect);
+    if (pkPopInput) setTimeout(function () { if (activePkSel) pkPopInput.focus({ preventScroll: true }); }, 15);
   }
 
   function applyPkPopoverEdit() {
@@ -5065,7 +5089,7 @@
     var guardSel = 'input, textarea, button, .ta-pop, .gj-pk-popover, .gj-be-btn, .gj-nt, .gj-text-editor, .gj-slot-edit-btn';
     if (anchorEl.closest(guardSel) || startEl.closest(guardSel)) return;
 
-    // 1. 排坑手册 drag-select replacement (strictly isolated from notes & MCQ popovers!)
+    // 1. 排坑原句默认纠错，只有显式点“写笔记”或纠错结束后才打开批注。
     var pkTextEl = anchorEl.closest('.gj-pk-text[data-gj-pk-text]') || startEl.closest('.gj-pk-text[data-gj-pk-text]');
     if (pkTextEl) {
       handlePkDragSelection(pkTextEl, range);
@@ -5376,6 +5400,9 @@
   }
 
   // Paikeng replacement popover events
+  const pkNoteChoice = !reading && pkPopClose && ZZMarginNotes.addNoteChoice(pkPopClose, () => {
+    if (activePkSel) openPkNote(activePkSel.pkId, { ...activePkSel, quote: activePkSel.orig });
+  });
   if (pkPopSubmit) pkPopSubmit.addEventListener('click', applyPkPopoverEdit);
   if (pkPopClose) pkPopClose.addEventListener('click', closePkPopover);
   if (pkPopInput) {

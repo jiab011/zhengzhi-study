@@ -131,6 +131,7 @@ function fixture() {
     { id: 'hidden', quote: '秘密引文', body: '不能泄露答案', collapsed: true, el: $('#exp'), headerEl: $('#quiz') },
     { id: 'dead', quote: '有无同一性', body: '已删除', el: $('#same'), deleted: true },
   ];
+  for (const [i, n] of quotes.entries()) n.scopeKey = i < 2 ? 'table' : 'para';
   const target = { kind: 'margin', blockId: 'table', rowId: 'r1', part: 'row', fraction: .65 };
   const free = [{ v: 1, id: 'm0', body: '表格口诀', target, createdAt: 1, updatedAt: 1 }];
   const slots = [
@@ -307,7 +308,7 @@ async function widths() {
   await settle();
   const prefs = await run(async () => {
     const base = dim(), out = [];
-    click('.mn-all');
+    api.openDrawer();
     for (const mode of ['badge', 'margin', 'auto']) {
       click('.mn-mode[data-mode="' + mode + '"]');
       await frames();
@@ -322,6 +323,8 @@ async function widths() {
 }
 
 async function cards() {
+  assert.deepEqual(await run(() => shown('.mn-badge').map(b => [b.textContent,
+    card(b.dataset.mn).querySelector('.mn-number').textContent])), [['1','1'], ['2','2'], ['1','1'], ['2','2'], ['3','3']]);
   const check = async () => {
     const result = await run(() => {
       const cards = shown('.mn-card').sort((a, b) => rect(a).top - rect(b).top);
@@ -367,6 +370,7 @@ async function preview() {
   assert.equal(await run(() => popup()), false, 'preview opened early');
   await delay(110);
   assert.equal(await run(() => popup()), true, 'preview did not open after 120ms');
+  assert.equal(await run(() => $('.mn-pop .mn-number').textContent), '1');
   const clear = await run(() => {
     const p = rect('.mn-pop'), a = rect('#p1');
     return p.top >= 50 && p.right <= innerWidth && p.left >= 0 && p.bottom <= innerHeight &&
@@ -395,7 +399,7 @@ async function preview() {
   await key('Escape');
   await delay(150);
   assert(await run(() => !popup() && document.activeElement === $('.mn-badge')), 'Esc must restore focus without reopening');
-  await run(() => { $('.mn-all').focus(); $('.mn-badge').focus(); });
+  await run(() => { $('.mn-badge').blur(); $('.mn-badge').focus(); });
   await settle();
   assert(await run(() => popup()), 'keyboard preview');
   await key('Tab');
@@ -416,6 +420,10 @@ async function preview() {
 }
 
 async function drawer() {
+  await run(() => click('.mn-recovery'));
+  assert.deepEqual(await run(() => [$('.mn-recovery').title, $$('.mn-row').map(n => n.dataset.state)]),
+    ['待定位旧笔记 (2)', ['unresolved', 'unresolved']]);
+  await key('Escape');
   const info = await run(() => {
     api.openDrawer();
     return {
@@ -516,6 +524,21 @@ async function createNote() {
   await run(() => click('.mn-back'));
   assert(await run(() => $$('.mn-row[data-state=unresolved]').some(row => row.textContent.includes('已移走的行'))));
   await key('Escape');
+  // Coincident anchors in different units must not become one combined counter.
+  const separate = await run(async () => {
+    slots.push({ el: $('#b'), blockId: 'other', part: 'stem', scopeKey: 'mcq:other' });
+    free.push({ ...free[1], id: 'other', target: { kind: 'margin', blockId: 'other', part: 'stem', fraction: .51 } });
+    api.refresh();
+    await frames();
+    const pins = shown('.mn-bookmark').sort((a, b) => rect(a).top - rect(b).top);
+    const result = [pins.map(n => n.dataset.count), pins.every((n, i) => !i || rect(n).top >= rect(pins[i-1]).bottom)];
+    slots.pop();
+    free.pop();
+    api.refresh();
+    await frames();
+    return result;
+  });
+  assert.deepEqual(separate, [['', '2', ''], true]);
   console.log('Chrome: drawing pause, semantic row creation, IME, failed-save draft, bookmarks, grouping and missing row passed.');
 }
 
@@ -676,6 +699,69 @@ async function go(path, ready) {
   assert.deepEqual(errors, []);
 }
 const click = async s => { await run(s => click(s), s); await settle(); };
+async function openNotes() {
+  for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', {
+    type, key: 'n', code: 'KeyN', windowsVirtualKeyCode: 78, modifiers: 1,
+  });
+  await until(() => !!$('.mn-drawer:not([hidden])'));
+}
+async function checkEntries(expected) {
+  await openNotes();
+  const actual = await run(names => names.map(name => {
+    const entry = row(name)?.querySelector('.mn-entry');
+    return entry?.dataset.tone === 'free' ? 'book' : entry?.querySelector('.mn-number')?.textContent;
+  }), Object.keys(expected));
+  assert.deepEqual(actual, Object.values(expected).map(String), JSON.stringify(expected));
+  await click('.mn-drawer .mn-icon');
+}
+
+// Assert against the rendered badges, cards and preview, not just the adapter's keys.
+async function checkNumber(selector, text, number) {
+  await center(selector);
+  await mouse(2, 1);
+  const y = await run(() => scrollY);
+  const badge = await run((text, value) => {
+    const card = visible('.mn-card').find(el => el.querySelector('.mn-body').textContent.startsWith(text));
+    if (!card) throw Error('No visible card for ' + text);
+    const selector = '.mn-badge[data-mn="' + card.dataset.mn + '"]';
+    if (card.querySelector('.mn-number').textContent !== value || visible(selector)[0]?.textContent !== value) {
+      throw Error('Card/badge mismatch for ' + text + ' expected ' + value + ' got ' + card.innerText.slice(0, 70));
+    }
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    if ($('.mn-drawer').hidden) throw Error('Card context menu');
+    click('.mn-mode[data-mode=badge]');
+    click('.mn-drawer .mn-icon');
+    return selector;
+  }, text, String(number));
+  await settle();
+  await run(s => { $(s).blur(); $(s).focus({ preventScroll: true }); }, badge);
+  await until(() => !!$('.mn-pop:not([hidden]) .mn-number'));
+  assert.deepEqual(await run(t => [$('.mn-preview').textContent.startsWith(t),
+    $('.mn-pop .mn-number').textContent, $('.mn-display').value], text), [true, String(number), 'badge'], text);
+  await run(() => {
+    const menu = $('.mn-display');
+    menu.value = 'auto';
+    menu.dispatchEvent(new Event('change'));
+  });
+  await key('Escape');
+  await settle();
+  assert.deepEqual(await run(() => [$('.mn-layer').dataset.layout, scrollY]), ['margin', y]);
+}
+
+async function cleanMargin(bank) {
+  const before = await localState(bank);
+  for (const width of [1440, 1280, 900, 390, 320, 1440]) {
+    await size(width, 940);
+    await settle();
+    assert(await run(() => !!$('.mn-layer') && !$('.mn-all,.mn-recovery') &&
+      !visible('.mn-layer button').some(b => /全部笔记/.test(b.textContent + b.title + b.ariaLabel)) &&
+      !visible('.mn-layer > button').length), bank + ' unexpected notes launcher @' + width);
+  }
+  const data = await localState(bank);
+  for (const field of ['notes', 'mcqMarks', 'expMarks', 'marks', 'marginNotes']) assert.deepEqual(data[field], before[field]);
+  assert(!JSON.stringify(data).includes('"scopeKey"'), 'display keys persisted in ' + bank);
+  console.log('Chrome ' + bank + ': no floating notes launcher at 1440/1280/900/390/320, stored notes unchanged.');
+}
 const center = async s => { await run(s => center(s), s); await settle(); };
 async function signIn() {
   const ok = await run(async () => {
@@ -702,13 +788,13 @@ const cloud = bank => run(b => state(b), bank);
 const noInline = () => run(() => !document.querySelector('main :is(.ta-note,.gj-nt,.gj-nm,.ta-line)'));
 const geometry = (...selectors) => run(ss => ss.map(geometry), selectors);
 const position = s => run(s => [scrollY, rect(s).top], s);
-async function selectWords(selector, quote = '') {
+async function selectWords(selector, quote = '', last = false) {
   await center(selector);
-  return run((selector, q) => {
+  return run((selector, q, last) => {
     const el = $(selector), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     for (let node; (node = walk.nextNode());) {
       const word = q || node.data.trim().slice(0, 4);
-      const i = node.data.indexOf(word);
+      const i = last ? node.data.lastIndexOf(word) : node.data.indexOf(word);
       if (i < 0 || !word || node.parentElement.closest('button:not(.qz-opt),[data-gj-ignore-offset]')) continue;
       const range = document.createRange();
       range.setStart(node, i);
@@ -719,7 +805,7 @@ async function selectWords(selector, quote = '') {
       return word;
     }
     throw Error('selection missing: ' + q + ' in ' + el.innerText.slice(0, 100));
-  }, selector, quote);
+  }, selector, quote, last);
 }
 async function saveText(text, color) {
   await until(() => !!document.querySelector('.ta-pop.show'));
@@ -753,6 +839,7 @@ async function freeNote(s, text, retryBank) {
   await until(() => !!document.querySelector('.mn-plus.mn-ready'));
   await point('.mn-plus.mn-ready', true);
   await until(() => !!document.querySelector('.mn-input'));
+  assert.deepEqual(await run(() => $$('.mn-form .mn-display option').map(n => n.value)), ['auto', 'margin', 'badge']);
   if (retryBank) await run(() => {
     const put = Storage.prototype.setItem;
     Storage.prototype.setItem = function (key, value) {
@@ -796,7 +883,7 @@ async function freeNote(s, text, retryBank) {
   assert(await run(() => !!visible('.mn-bookmark').length));
 }
 async function openGongji() {
-  await go(gjPath, '.mn-all');
+  await go(gjPath, '.mn-layer[data-layout]');
   await run(() => {
     for (const uid of ['gj-mk-u01', 'gj-mk-u02', 'gj-mk-u03', 'gj-mk-u04']) {
       $('[data-gj-unit-toggle="' + uid + '"][aria-expanded=false]')?.click();
@@ -815,9 +902,9 @@ async function modesOnPage(bank, s, toc) {
   await center(s);
   await delay(1050);
   const prior = writes.length;
+  await openNotes();
   const result = await run(async () => {
     const y = scrollY, modes = [];
-    click('.mn-all');
     for (const mode of ['badge', 'margin', 'auto']) {
       click('[data-mode="' + mode + '"].mn-mode');
       await frames();
@@ -888,6 +975,65 @@ async function modesOnPage(bank, s, toc) {
   assert.equal(writes.length - prior, 0, bank + ' unexpected PUT');
   console.log('Chrome host ' + bank + ': 1440/1280/900, directory (where present), drawing, pin, Esc and 0 mode PUTs.');
 }
+async function pitNote(s, word, note) {
+  await selectWords(s, word);
+  await until(() => !!$('.show .mn-pk-note'));
+  await click('.show .mn-pk-note');
+  await saveText(note);
+}
+
+async function gongjiNumbers() {
+  const first = '[data-gj-pk-text="gj-mk-pk01"]', next = '[data-gj-pk-text="gj-mk-pk37"]';
+  const heading = '[data-gj-block="gj-mk-u01-h01"] .gj-heading';
+  const tip = '[data-gj-block="gj-mk-u02-b04"] .gj-tip-text';
+  const second = '[data-gj-mcq-mark="gj-q-bs-059:stem"]';
+  const before = await geometry(first, next, heading, tip, second);
+  await annotate(heading, '总览', '公基小标题');
+  await annotate(tip, '未经科学实证', '公基提示卡');
+  await pitNote(first, '形成的标志', '排坑后半');
+  await pitNote(first, '共产党宣言', '排坑前半');
+  await pitNote(next, '反杜林论', '另一条排坑');
+  await annotate(second, '', '单元第二题');
+  assert.deepEqual(await geometry(first, next, heading, tip, second), before);
+  await checkEntries({
+    '本原长注': 1, '同一长注': 2, '公基页边口诀': 'book', '不是“辩证关系问题”': 1, '标准第一性': 2, '重要途径': 3,
+    '运动长注': 1, '公基小标题': 1, '公基提示卡': 1, '单元手账测试': 1,
+    '公基题干': 1, '公基选项': 2, '公基解析': 3, '单元第二题': 1,
+    '排坑前半': 1, '排坑后半': 2, '另一条排坑': 1,
+  });
+  await checkNumber(next, '另一条排坑', 1);
+  await freeNote('[data-gj-pk-card="gj-mk-pk37"]', '排坑随记');
+  await click('[data-gj-pk-reveal="gj-mk-pk01"]');
+  await checkNumber(first, '排坑后半', 2);
+  await selectWords(first, '标志');
+  await saveText('纠错后原文');
+  await click('[data-gj-pk-reset="gj-mk-pk01"]');
+  await checkEntries({ '排坑前半': 1, '排坑后半': 2, '纠错后原文': 3, '另一条排坑': 1 });
+
+  await click('[data-gj-view="quiz"]');
+  const a = '[data-gj-mcq-mark="gj-q-bs-091:stem"]', b = '[data-gj-mcq-mark="gj-q-bs-092:stem"]';
+  await until(s => !!$(s), b);
+  if (await run(() => rect('#gjSidebar').width > 0)) await click('#gjToggleToc');
+  const dims = await geometry(a, b);
+  // Reproduce the report with two earlier annotations, inserted in reverse order.
+  await annotate(a, '生产资料归谁所有', 'T091末');
+  await annotate(a, '斯大林', 'T091首');
+  await freeNote(a, 'T091随记');
+  await selectWords(b, '杀鸡取卵、竭泽而渔', true);
+  await saveText('T092唯一');
+  await checkEntries({ 'T091首': 1, 'T091末': 2, 'T091随记': 'book', 'T092唯一': 1 });
+  const st = await localState('gongji');
+  assert.deepEqual(st.marginNotes.slice(-2).map(n => n.target.blockId), ['gj-mk-pk37', 'gj-q-bs-091']);
+  assert.equal(st.mcqMarks['gj-q-bs-092:stem'][0].start,
+    await run(s => $(s).textContent.lastIndexOf('杀鸡取卵、竭泽而渔'), b));
+  await checkNumber(a, 'T091末', 2);
+  await checkNumber(b, 'T092唯一', 1);
+  assert.deepEqual(await geometry(a, b), dims);
+  await cleanMargin('gongji');
+  await click('[data-gj-view="unit"]');
+  console.log('Chrome gongji: independent block, table, tip, heading, pit and quiz numbers, T091 1/2 → T092 1.');
+}
+
 async function guestBooks() {
   await openGongji();
   const before = await geometry(gjTable, gjPara, motion);
@@ -916,17 +1062,20 @@ async function guestBooks() {
   await center('[data-gj-unit-add-note="gj-mk-u02"]');
   await click('[data-gj-unit-add-note="gj-mk-u02"]');
   await saveText('单元手账测试');
-  await click('.mn-all');
+  await openNotes();
   for (const word of ['公基题干', '公基选项', '公基解析', '单元手账测试']) {
     assert.equal(await run(word => row(word)?.dataset.state, word), 'located', word);
   }
   const count = await run(() => $$('.mn-row').length);
   await click('.mn-drawer .mn-icon');
   await click('[data-gj-unit-toggle="gj-mk-u01"]');
-  await click('.mn-all');
+  await openNotes();
   assert.deepEqual(await run(() => [$$('.mn-row').length, $$('.mn-row[data-state=collapsed]').length,
     $('.mn-rows').textContent.includes('公基解析')]), [count, 3, false]);
-  await go('/zhengzhi', '.mn-all');
+  await click('.mn-drawer .mn-icon');
+  await click('[data-gj-unit-toggle="gj-mk-u01"]');
+  await gongjiNumbers();
+  await go('/zhengzhi', '.mn-layer[data-layout]');
   await click('#btnToggleToc');
   const zzBase = await geometry(zzPara, '[data-xh-block="u-1-b-0"]');
   for (const word of ['改革开放', '鲜明主题', '核心要义']) await annotate(zzPara, word, '政治' + word + longText);
@@ -940,10 +1089,22 @@ async function guestBooks() {
   await annotate('[data-mcq-mark-target="mcq-1-1|oA"]', '', '政治选项');
   await click('[data-mcq-toggle-exp="mcq-1-1"]');
   await annotate('[data-mcq-mark-target="mcq-1-1|exp"]', '', '政治解析');
-  await click('.mn-all');
+  await openNotes();
   for (const word of ['政治题干', '政治题肢', '政治选项', '政治解析']) {
     assert.equal(await run(word => row(word)?.dataset.state, word), 'located', word);
   }
+  await click('.mn-drawer .mn-icon');
+  const second = await run(() => '[data-mcq-mark-target="' + $$('[data-mcq-mark-target$="|stem"]')[1].dataset.mcqMarkTarget + '"]');
+  await annotate(second, '', '政治第二题');
+  await annotate('[data-xh-content="u-1-b-1"]', '', '政治第二块');
+  await pitNote('[data-pk-text="u-1-pk-0-0"]', '', '政治排坑一');
+  await pitNote('[data-pk-text="u-1-pk-0-1"]', '', '政治排坑二');
+  await checkEntries({
+    '政治改革开放': 1, '政治鲜明主题': 2, '政治核心要义': 3, '政治页边口诀': 'book', '政治第二块': 1,
+    '政治题干': 1, '政治题肢': 2, '政治选项': 3, '政治解析': 4, '政治第二题': 1, '政治排坑一': 1, '政治排坑二': 1,
+  });
+  await checkNumber(second, '政治第二题', 1);
+  await cleanMargin('zhengzhi');
   console.log('Chrome lectures: 4-column table, paragraphs, 运动, MCQ notes and two guest bookmarks, height and column deltas 0px.');
 }
 
@@ -968,7 +1129,7 @@ async function guestSimulation() {
   // The option guard ignores clicks immediately following a selection.
   await delay(400);
   await click(answer);
-  await until(() => !!$('.qz-exp [data-ta-exp]') && !!$('.mn-all'));
+  await until(() => !!$('.qz-exp [data-ta-exp]') && !!$('.mn-layer[data-layout]'));
   const before = await geometry('.qz-q', '.qz-exp', '.qz-q-stem', '.qz-opt');
   await annotate(exp, '依据', '模拟解析' + longText);
   await freeNote('.qz-exp', '模拟页边口诀');
@@ -977,6 +1138,13 @@ async function guestSimulation() {
   const guest = await localState('moni');
   assert.equal(guest.marginNotes[0].target.part, 'exp');
   assert.equal(guest.marginNotes[0].target.blockId, Object.keys(guest.expMarks)[0]);
+  await run(() => $$('.qz-q')[1].querySelector('.qz-opt').click());
+  await until(() => $$('.qz-exp [data-ta-exp]').length === 2);
+  const second = await run(() => '[data-ta-exp="' + $$('.qz-exp [data-ta-exp]')[1].dataset.taExp + '"]');
+  await annotate(second, '', '模拟第二题解析');
+  await checkEntries({ '模拟解析': 1, '模拟页边口诀': 'book', '模拟第二题解析': 1 });
+  await checkNumber(second, '模拟第二题解析', 1);
+  await cleanMargin('moni');
   console.log('Chrome moni: stem, material and option yellow marks, only revealed explanations annotated, geometry delta 0px.');
 }
 
@@ -1033,7 +1201,7 @@ async function seedLegacy(bank) {
 }
 async function editEntry(needle, next) {
   const y = await run(() => scrollY);
-  await click('.mn-all');
+  await openNotes();
   const state = await run(needle => {
     const item = row(needle);
     if (!item) throw Error('missing entry ' + needle + ' in ' + $('.mn-rows').innerText.slice(0, 380));
@@ -1046,7 +1214,7 @@ async function editEntry(needle, next) {
 }
 async function deleteEntry(needle) {
   const start = writes.length;
-  await click('.mn-all');
+  await openNotes();
   const del = () => run(s => click(row(s).querySelector('.mn-delete')), needle);
   await del();
   await settle();
@@ -1060,22 +1228,22 @@ async function cloudNotes(bank, guest) {
   const gj = bank === 'gongji', zz = bank === 'zhengzhi';
   const para = gj ? gjPara : zz ? zzPara : exp;
   const text = gj ? '公基' : zz ? '政治' : '模拟';
-  const load = () => gj ? openGongji() : zz ? go('/zhengzhi', '.mn-all') : go('/moni', '.mn-all');
+  const load = () => gj ? openGongji() : go(zz ? '/zhengzhi' : '/moni', '.mn-layer[data-layout]');
   await load();
-  await until(async bank => (await state(bank)).marginNotes?.length === 2, bank);
+  await until(async (bank, length) => (await state(bank)).marginNotes?.length === length, bank, guest.marginNotes.length - 1);
   const prior = await cloud(bank);
   const free = prior.marginNotes[0];
   assert.deepEqual(free, guest.marginNotes[0]);
-  assert.equal(prior.marginNotes[1].deleted, true, 'older guest copy resurrected');
+  assert.deepEqual(prior.marginNotes, guest.marginNotes.slice(0, -1), 'guest lost or older copy resurrected');
   const key = gj ? 'gj-mk-u02-b01' : 'u-1-b-0';
-  const marks = st => gj ? st.mcqMarks['gj-q-bs-056:stem'] : zz ? st.mcqMarks['mcq-1-1'].spans.stem : Object.values(st.expMarks)[0];
+  const marks = st => gj ? st.mcqMarks['gj-q-bs-056:stem'] : zz ? st.mcqMarks['mcq-1-1'].spans.stem : st.expMarks[free.target.blockId];
   if (gj || zz) {
     assert.deepEqual(prior.notes[key], guest.notes[key]);
     assert.deepEqual(prior.mcqMarks, guest.mcqMarks);
   } else assert.deepEqual(prior.expMarks, guest.expMarks);
   if (gj) {
-    await click('.mn-all');
-    assert(await run(() => row('公基原文已改')?.textContent.includes('待重新定位')));
+    await click('.mn-recovery');
+    assert(await run(() => $$('.mn-row').length === 1 && row('公基原文已改')?.textContent.includes('待重新定位')));
     await click('.mn-drawer .mn-icon');
   }
   await modesOnPage(bank, para, gj ? '#gjToggleToc' : zz ? '#btnToggleToc' : null);
@@ -1106,6 +1274,21 @@ async function cloudNotes(bank, guest) {
     const mk = after.mcqMarks['mcq-1-1'];
     assert.deepEqual(mk.flags, { 0: 'ok' });
     assert(mk.showExp && mk.unknown === '保留');
+  }
+  if (gj) {
+    await size(390, 840);
+    await settle();
+    await click('.mn-recovery');
+    assert.equal(await run(() => $('.mn-recovery').dataset.count), '1');
+    await click('.mn-row[data-state=unresolved] .mn-delete');
+    assert(await run(() => !!$('.mn-delete[data-confirm]')));
+    await click('.mn-delete[data-confirm]');
+    await until(() => !$('.mn-recovery') && $('.mn-drawer').hidden);
+    await until(async () => !(await state('gongji')).notes['gj-mk-u02-b01'].some(n => n.id === 'orphan'));
+    assert.deepEqual((await cloud(bank)).notes[key], after.notes[key].filter(n => n.id !== 'orphan'));
+    await size(1440, 940);
+    await settle();
+    console.log('Chrome recovery: only unresolved notes listed, confirmed delete removed last launcher and preserved siblings.');
   }
   assert.deepEqual(errors, []);
   await freeNote(zz ? zzPara : gj ? gjPara : '.qz-exp', text + '重试草稿', bank);
@@ -1154,17 +1337,42 @@ async function stableBlanks() {
     await drawSix('[data-gj-slot="gj-mk-u04-b03-r03:c0"]');
   }
   await gradeBlank('[data-gj-blank-input="gj-mk-u04-b03-k02"]', '形式和状态', '[data-gj-blank-input="gj-mk-u04-b03-k03"]');
-  await go('/zhengzhi', '.mn-all');
+  await go('/zhengzhi', '.mn-layer[data-layout]');
   await gradeBlank('input[data-blank-id="b-3"]', '十九大', 'input[data-blank-id="b-4"]');
   await size(1440, 940);
   console.log('Chrome blanks: 看, re-edit, edit mode, 6 strokes at each width, two Enter advances, scroll deltas 0px.');
+}
+
+async function headerAlignment() {
+  const baseline = new Map();
+  for (const id of ['gongji', 'zhengzhi', 'zhishiku', 'moni', 'chongci', 'cuoti', 'xingce']) {
+    await size(1440, 900);
+    await send('Page.navigate', { url: base + '/' + id });
+    await until(id => location.pathname === '/' + id && document.readyState === 'complete' &&
+      !!document.querySelector('.auth-area .user-pill') && !!document.querySelector('.shell-draw-toggle'), id);
+    for (const width of [1440, 1280, 1024, 860, 768, 390, 320]) {
+      await size(width, 840);
+      const [height, overflow, x] = await run(async () => {
+        await document.fonts.ready;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const header = document.querySelector('header.module-bar');
+        const tools = ['.shell-clock', '.shell-draw-toggle', '.auth-area', innerWidth < 768 ? '.bar-more' : '[role=combobox]'];
+        return [header.getBoundingClientRect().height, document.documentElement.scrollWidth > innerWidth ||
+          header.scrollWidth > header.clientWidth, tools.map(s => header.querySelector(s).getBoundingClientRect().x)];
+      });
+      if (!baseline.has(width)) baseline.set(width, x);
+      assert.deepEqual([height, overflow, x], [56, false, baseline.get(width)], id + ' @' + width);
+    }
+  }
+  await size(1440, 940);
+  console.log('Chrome headers: 7 modules × 7 widths, 56px high, 0px tool alignment delta, no overflow.');
 }
 
 async function offlinePolitics() {
   const url = pathToFileURL(join(root, 'public/modules/zhengzhi/index.html')).href;
   await send('Page.navigate', { url });
   await until(url => location.href === url && document.readyState === 'complete' &&
-    !!document.querySelector('.mn-all'), url);
+    !!document.querySelector('.mn-layer[data-layout]'), url);
   await run(studyPage);
   await settle();
   assert(await run(() => !!window.ZZMarginNotes &&
@@ -1185,7 +1393,7 @@ const bookTable = '[data-zsk-block="k-4-1-06-04-b02"] table';
 const bookItem = '[data-ks-slot="k-4-1-06-02-b02:i7"]';
 const figure = '#fig-5-01';
 async function openBook(path = bookPage) {
-  await go(path, '.mn-all');
+  await go(path, '.mn-layer[data-layout]');
   if (await run(() => !$('#zskSidebar').hidden)) await click('#zskToggleToc');
 }
 async function guestReference() {
@@ -1198,6 +1406,10 @@ async function guestReference() {
   await freeNote(bookItem, '知识分项旁');
   await freeNote(bookPara, '知识段落旁');
   assert.deepEqual(await geometry(bookPara, bookTable, bookItem), base);
+  await checkEntries({ '游客专属词句': 1, '分项长注': 2, '表内长注': 1, '知识段落旁': 'book' });
+  await checkNumber(bookItem, '分项长注', 2);
+  await checkNumber(bookCell, '表内长注', 1);
+  await cleanMargin('zhishiku');
   await openBook('/zhishiku?figure#fig-5-01');
   await center(figure);
   const before = await geometry(figure, figure + ' pre', figure + ' .zsk-chart');
@@ -1246,7 +1458,7 @@ async function referenceAccount(guest) {
   const local = await localState(bank);
   assert.deepEqual(local.marks, guest.marks);
   assert.deepEqual(local.marginNotes, []);
-  await click('.mn-all');
+  await openNotes();
   assert(await run(() => !!row('待核对记录')?.textContent.includes('待重新定位') && !row('游客专属词句')));
   await run(() => click(row('知识表格旁').querySelector('.mn-locate')));
   await settle();
@@ -1307,6 +1519,7 @@ try {
   for (const bank of Object.keys(guests)) await cloudNotes(bank, guests[bank]);
   await simulateAnswers();
   await stableBlanks();
+  await headerAlignment();
   await offlinePolitics();
   assert.deepEqual(errors, []);
   console.log('Chrome hosts: 0 console errors, 0 page exceptions.');

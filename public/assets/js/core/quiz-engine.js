@@ -895,8 +895,9 @@
         const blockId = slot.dataset.taExp;
         if (ids.has(blockId)) continue;
         ids.add(blockId);
-        marginSlots.push({ el: slot.closest('.qz-exp'), blockId, part: 'exp', label: '解析' });
-        quoteNotes.push(...global.ZZMarginNotes.markNotes(slot, data, 'lecture'));
+        const scopeKey = env.cfg.marginScopeKey?.(blockId) ?? blockId;
+        marginSlots.push({ el: slot.closest('.qz-exp'), blockId, part: 'exp', label: '解析', scopeKey });
+        quoteNotes.push(...global.ZZMarginNotes.markNotes(slot, data, 'lecture', scopeKey));
       }
       const marginNotes = (stateOf(env.cfg).marginNotes || []).filter(n =>
         n.target.part === 'exp' && ids.has(n.target.blockId));

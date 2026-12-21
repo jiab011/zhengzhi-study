@@ -5,11 +5,12 @@
 // getObstructions() 返回 {directory, pen, topbar, drawing, allowShift}。前三项为元素、
 // 视口矩形或从边缘量起的像素数。仅整体纸张与笔迹可以一起移动时开启 allowShift。
 // getAnchors() 返回当前阅读单元内的三个集合，宿主改数据或更换非 DOM 锚点后调用 refresh()。
-//   quoteNotes: [{body, quote, color?, range|ranges|el|els, order?, ...原记录或来源信息}]
+//   quoteNotes: [{scopeKey, body, quote, color?, range|ranges|el|els, order?, ...原记录或来源信息}]
 //     也接受纯文本 slotEl + start/end。挖空、跨槽、粗体等由宿主按逻辑偏移校验后传入
 //     精确片段及 verified:true。不能验证时传 unresolved:true，折叠时传 collapsed:true
 //     和可选的 headerEl，闭卷时不得投影答案。回调始终收到原输入对象，ID 允许重复或缺失。
-//   marginSlots: [{el, blockId, rowId?, part, label?, collapsed?, headerEl?}]
+//   marginSlots: [{scopeKey, el, blockId, rowId?, part, label?, collapsed?, headerEl?}]
+//     scopeKey 标识一道题、一条排坑、一块讲义或一条知识点。仅供显示，不进入保存的 target。
 //   marginNotes: v1 数组或 ID 映射，target 精确匹配槽，fraction 只相对于该槽。
 // onCreateMargin 负责分配 ID、时间戳及保存。返回 false 或 Promise 拒绝时保留草稿。
 ((global) => {
@@ -79,31 +80,45 @@
     };
   }
 
+  // 排坑判题后会在原句中穿插改正词。只对原句计偏移，重做后仍能定位同一段。
+  function originalText(fragment) {
+    for (const el of fragment.querySelectorAll('[data-mn-skip]')) el.remove();
+    return fragment.textContent;
+  }
+  function originalSelection(el, range) {
+    if (![range.startContainer, range.endContainer].every(node =>
+      el.contains(node) && !(node.nodeType === 1 ? node : node.parentElement).closest('[data-mn-skip]'))) return;
+    const text = originalText(range.cloneContents());
+    const quote = text.trim();
+    if (!quote) return;
+    const prefix = range.cloneRange();
+    prefix.selectNodeContents(el);
+    prefix.setEnd(range.startContainer, range.startOffset);
+    const start = originalText(prefix.cloneContents()).length + text.indexOf(quote);
+    return { quote, start, end: start + quote.length, rect: range.getBoundingClientRect() };
+  }
+  function addNoteChoice(cancel, open) {
+    const choice = button(cancel.parentElement, 'pk-note mini-btn', '为原句写笔记', open, '写笔记');
+    cancel.before(choice);
+    return choice;
+  }
+
   // 纯文本回退仅在宿主明确指定的原槽内使用。混合控件、重复引文或跨片段歧义交给宿主。
-  function textRange(el, note, quote) {
-    if (!quote || el.querySelector(controls + ',[hidden],[aria-hidden=true],canvas,[data-qz-hl-skip],[data-gj-ignore-offset]')) return;
-    const text = el.textContent;
+  function textRanges(el, note, quote) {
+    if (!quote || el.querySelector(controls + ',[hidden],[aria-hidden=true],canvas,[data-qz-hl-skip],[data-gj-ignore-offset]')) return [];
+    const text = el.querySelector('[data-mn-skip]') ? originalText(el.cloneNode(true)) : el.textContent;
     let start = [note.start, note.anchorStart].find((at, i) => Number.isInteger(at) && at >= 0 &&
       text.slice(at, !i && note.end != null ? note.end : at + quote.length) === quote);
     if (start == null) {
       start = text.indexOf(quote);
-      if (start < 0 || start !== text.lastIndexOf(quote)) return;
+      if (start < 0 || start !== text.lastIndexOf(quote)) return [];
     }
-    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
-    const range = document.createRange();
-    let offset = 0;
-    for (let node; (node = walker.nextNode()); offset += node.length) {
-      if (start >= offset && start < offset + node.length) range.setStart(node, start - offset);
-      if (start + quote.length <= offset + node.length) {
-        range.setEnd(node, start + quote.length - offset);
-        return range;
-      }
-    }
+    return fragments(el, start, start + quote.length).ranges;
   }
   function quoteSources(note, quote, paper) {
-    if (note.unresolved || note.resolved === false) return [];
+    if (note.unresolved || note.unlocated || note.resolved === false) return [];
     let sources = note.ranges ?? note.els ?? [note.range ?? note.el ?? note.anchorEl];
-    if (note.slotEl && !sources[0]) sources = [textRange(note.slotEl, note, quote)];
+    if (note.slotEl && !sources[0]) sources = textRanges(note.slotEl, note, quote);
     if (!sources.length || !sources.every(s => element(s) && paper.contains(element(s)) &&
       (!s.endContainer || (paper.contains(s.endContainer) && !s.collapsed)))) return [];
     if (!note.verified && quote) {
@@ -138,7 +153,8 @@
       const state = collapsed ? 'collapsed' : first ? 'located' : 'unresolved';
       const el = collapsed ? note.headerEl || slot?.headerEl : first;
       const label = free ? slot?.label || '页边随记' : quote || note.label || '词句批注';
-      items.push({ note, free, sources, state, el, label,
+      const scopeKey = slot?.scopeKey ?? note.scopeKey ?? note.blockId ?? t?.blockId ?? note.slotEl ?? first;
+      items.push({ note, free, sources, state, el, label, scopeKey,
         body: String(note.body ?? note.text ?? note.content ?? note.note ?? '') });
     }
     for (const note of list(data.quoteNotes)) collect(note, false);
@@ -147,15 +163,21 @@
     items.sort((a, b) => {
       if (Number.isFinite(a.note.order) && Number.isFinite(b.note.order)) return a.note.order - b.note.order;
       if (!a.el || !b.el) return Number(!a.el) - Number(!b.el);
-      if (a.el !== b.el) return a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
-      if (a.free && b.free) return a.note.target.fraction - b.note.target.fraction;
-      const ra = a.sources[0], rb = b.sources[0];
-      return ra?.compareBoundaryPoints && rb?.compareBoundaryPoints ? ra.compareBoundaryPoints(Range.START_TO_START, rb) : 0;
+      // 粗体或荧光可能把同一段切成嵌套节点，按选区起点比较，不能只比较父元素。
+      const ra = a.state === 'located' ? a.sources[0] : a.el;
+      const rb = b.state === 'located' ? b.sources[0] : b.el;
+      const left = ra.startContainer || ra, right = rb.startContainer || rb;
+      if (left !== right) return left.compareDocumentPosition(right) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1;
+      if (ra.compareBoundaryPoints && rb.compareBoundaryPoints) return ra.compareBoundaryPoints(Range.START_TO_START, rb);
+      return a.free && b.free ? a.note.target.fraction - b.note.target.fraction : 0;
     });
-    let number = 0;
+    // index 负责事件路由。局部序号在整份文档投影上计算，滚出视口不会重新编号。
+    const counters = new Map();
     items.forEach((n, i) => {
       n.index = i;
-      if (!n.free) n.number = ++number;
+      if (n.free || n.state !== 'located') return;
+      n.number = (counters.get(n.scopeKey) || 0) + 1;
+      counters.set(n.scopeKey, n.number);
     });
     return { items, slots: [...slots.values()].filter(s => s?.el && paper.contains(s.el) && !s.collapsed) };
   }
@@ -250,7 +272,7 @@
       if (above > below) y = a.top - height - 9;
       if (editing && height < 100) height = h;
     }
-    // 引文占满整个视口时宁可暂隐，也不盖住引文。列表入口始终可用。
+    // 引文占满整个视口时宁可暂隐，也不盖住引文。
     pop.style.visibility = height < 34 || w < 80 ? 'hidden' : '';
     pop.style.maxHeight = px(Math.max(0, height));
     position(pop, x, clamp(y, t, b - height));
@@ -271,6 +293,7 @@
     } catch { /* 本地存储不可用时使用本次偏好。 */ }
     const layer = add(document.body, 'div', 'layer');
     layer.dataset.module = host.moduleId;
+    layer.tabIndex = -1;
     const stage = add(layer, 'div', 'stage');
     const ink = add(stage, 'div', 'ink');
     ink.setAttribute('aria-hidden', 'true');
@@ -283,13 +306,11 @@
     const marks = add(stage, 'div', 'marks');
     const rail = add(stage, 'aside', 'rail');
     rail.setAttribute('aria-label', '页边批注');
-    const all = button(layer, 'all', '全部笔记', () => drawer.hidden ? openDrawer() : closeDrawer(true));
-    icon(all, 'list');
-    const count = add(all, 'span', 'count');
-    all.setAttribute('aria-expanded', 'false');
+    let recovery;
     const drawer = add(layer, 'aside', 'drawer');
     drawer.hidden = true;
-    drawer.setAttribute('aria-label', '全部笔记');
+    drawer.setAttribute('aria-label', '笔记与显示');
+    drawer.setAttribute('aria-keyshortcuts', 'Alt+N');
     const top = add(drawer, 'div', 'head');
     const title = add(top, 'strong', 'title');
     const exit = button(top, 'icon', '关闭笔记列表', () => closeDrawer(true));
@@ -310,7 +331,7 @@
     let items = [], slots = [], visible = [], slotRects = [], source, group, hot, preview, draft;
     let view, sheet, margin = false, candidate, shift = 0, frame = 0, dirty = true, disposed = false;
     let showTimer, hideTimer, noticeTimer, pinned = false, restoring = false, dragging = false;
-    let over = null, plus, pendingFocus, drawerSource;
+    let over = null, plus, pendingFocus, drawerSource, recovering = false;
     const hadStyle = paper.hasAttribute('style');
     const originalTranslate = paper.style.translate;
     let printing = false;
@@ -351,8 +372,19 @@
     function setMode(next) {
       if (!Object.hasOwn(modes, next) || disposed || mode === next) return;
       mode = next;
+      const select = pop.querySelector('.mn-display');
+      if (select) select.value = mode;
       try { localStorage.setItem(pref, mode); } catch { /* 私密窗口 */ }
       schedule();
+    }
+    // 触屏也可在预览或“+”编辑器里直接切换，不另设常驻工具按钮。
+    function displayMenu(head) {
+      const select = add(head, 'select', 'display');
+      select.title = '笔记显示方式 · Alt+N 打开笔记列表';
+      select.setAttribute('aria-label', '笔记显示方式');
+      for (const [key, label] of Object.entries(modes)) select.add(new Option(label, key));
+      select.value = mode;
+      select.onchange = () => setMode(select.value);
     }
     function tell(text) {
       clearTimeout(noticeTimer);
@@ -361,7 +393,7 @@
     }
     function restore(el) {
       restoring = true;
-      (el?.isConnected && !el.hidden ? el : all).focus({ preventScroll: true });
+      (el?.isConnected && el.getClientRects().length ? el : recovery || layer).focus({ preventScroll: true });
       restoring = false;
     }
     function clearTimers() {
@@ -389,10 +421,23 @@
       rail.replaceChildren();
       visible = [];
       plus = over = null;
-      count.textContent = '全部笔记 (' + items.length + ')';
-      all.title = count.textContent;
-      all.dataset.count = items.length;
-      all.setAttribute('aria-label', count.textContent);
+      const missing = items.filter(n => n.state === 'unresolved').length;
+      if (missing) {
+        if (!recovery) {
+          recovery = button(layer, 'recovery', '', () => openDrawer(null, recovery, true));
+          icon(recovery, 'list');
+          add(recovery, 'span', 'count');
+          recovery.setAttribute('aria-expanded', 'false');
+        }
+        recovery.title = '待定位旧笔记 (' + missing + ')';
+        recovery.lastElementChild.textContent = recovery.title;
+        recovery.dataset.count = missing;
+        recovery.setAttribute('aria-label', recovery.title);
+      } else if (recovery) {
+        if (recovering) closeDrawer();
+        recovery.remove();
+        recovery = null;
+      }
       if (!drawer.hidden) renderList();
     }
 
@@ -427,20 +472,16 @@
       layer.classList.toggle('mn-drawing', view.drawing);
       const width = Math.max(0, view.right - view.left - 16);
       const height = Math.max(0, view.bottom - view.top - 16);
-      const compact = view.right - sheet.right < 130;
-      all.classList.toggle('mn-compact', compact);
-      const allX = view.right - (compact ? 36 : 124) - 8;
-      let allY = view.top + 8;
-      if (compact) {
-        for (const y of [allY, allY + 40, view.bottom - 46]) {
-          if (y < view.top || y + 34 > view.bottom) continue;
-          if (![4, 18, 32].some(x => [3, 17, 31].some(d => takesHit(allX + x, y + d)))) {
-            allY = y;
-            break;
-          }
-        }
+      if (recovery) {
+        const compact = view.right - sheet.right < 156;
+        recovery.classList.toggle('mn-compact', compact);
+        const x = view.right - (compact ? 36 : 144) - 8;
+        const y = view.top + 8;
+        const clear = compact && [y, y + 40, view.bottom - 46].find(t =>
+          t >= view.top && t + 34 <= view.bottom && ![4, 18, 32].some(dx =>
+            [3, 17, 31].some(dy => takesHit(x + dx, t + dy))));
+        position(recovery, x, clear || y);
       }
-      position(all, allX, allY);
       const dw = Math.min(width, 376);
       position(drawer, view.right - dw - 8, view.top + 8);
       drawer.style.width = px(dw);
@@ -496,12 +537,14 @@
     function heading(parent, n) {
       const head = add(parent, 'span', 'heading');
       if (n.free) icon(head, 'book');
+      else if (n.state === 'unresolved') icon(head, 'locate');
       else add(head, 'span', 'number', n.number);
       add(head, 'span', 'snippet', n.label);
       return head;
     }
     function noteButton(parent, cls, n) {
       const el = button(parent, cls, '编辑笔记', () => action(n, 'onEdit'));
+      if (cls === 'card') el.title = '编辑笔记 · 右键或 Alt+N 设置显示方式';
       el.removeAttribute('aria-label');
       el.dataset.mn = n.index;
       el.dataset.tone = tone(n);
@@ -528,7 +571,7 @@
         last = Math.max(last, n.y) + (dense ? 46 : 84);
       }
       const heights = notes.map(n => n.card.getBoundingClientRect().height);
-      let end = view.top + 50;
+      let end = view.top + (recovery ? 50 : 8);
       line.removeAttribute('d');
       notes.forEach((n, i) => {
         const top = Math.max(n.y - 18, end);
@@ -575,7 +618,8 @@
       for (const n of visible) {
         if (!n.rects.length) {
           let g = groups.at(-1);
-          if (!g || n.y - g[0].y >= 27 || g[0].state !== n.state) groups.push(g = []);
+          if (!g || n.y - g[0].y >= 27 || g[0].state !== n.state ||
+              (n.state === 'collapsed' ? g[0].el !== n.el : g[0].scopeKey !== n.scopeKey)) groups.push(g = []);
           g.push(n);
           continue;
         }
@@ -604,14 +648,16 @@
         hits.push({ el: tag, x, y, w: width, h: 13, pass: !!n.el.closest(controls) });
       }
       const taken = [];
-      for (const g of groups) {
+      for (const [i, g] of groups.entries()) {
         const n = g[0], fold = n.state === 'collapsed';
         const label = (fold ? '待展开' : '页边随记') + '，' + g.length + ' 条';
         const b = markFor(n, fold ? 'fold' : 'bookmark', label);
         n.group = g;
         if (fold) b.textContent = g.length;
         else b.dataset.count = g.length > 1 ? g.length : '';
-        const y = clamp(n.y - 11, view.top, view.bottom - 22);
+        // 相邻两题即使书签贴在同一条边上，也分开命中，给后面的书签留出空间。
+        const bottom = view.bottom - 22 - (groups.length - i - 1) * 23;
+        const y = clamp(n.y - 11, (taken.at(-1) ?? (view.top - 12)) + 12, bottom);
         const x = edgeX(22);
         position(b, x, y);
         b.classList.toggle('mn-hot', g.includes(hot));
@@ -715,6 +761,7 @@
       pop.dataset.tone = tone(n);
       const head = add(pop, 'div', 'head');
       heading(head, n);
+      displayMenu(head);
       const pin = button(head, 'icon mn-pin', '钉住预览', () => {
         pinned = !pinned;
         updatePin();
@@ -744,6 +791,7 @@
       const form = add(pop, 'form', 'form');
       const head = add(form, 'div', 'head');
       add(head, 'strong', 'title', slot.label || '页边随记');
+      displayMenu(head);
       const swatches = ['amber', 'clay'].map((color, i) => {
         const dot = button(head, 'swatch', i ? '暖朱红' : '暖杏', () => {
           pop.dataset.tone = color;
@@ -804,8 +852,9 @@
     async function action(n, name) {
       if (draft || n.busy || !host[name]) return;
       n.busy = true;
-      const focus = n.badge || all;
-      const rect = (preview === n ? pop : n.card && margin && n.cardVisible ? n.card : focus).getBoundingClientRect();
+      const focus = n.badge || recovery || drawerSource || layer;
+      const rect = (preview === n ? pop : !drawer.hidden ? drawer :
+        n.card && margin && n.cardVisible ? n.card : focus).getBoundingClientRect();
       if (name !== 'onDelete') {
         closeDrawer();
         hidePop();
@@ -841,10 +890,11 @@
       const shown = new Set(visible);
       let index = 0;
       const ordered = items.map(n => shown.has(n) ? visible[index++] : n);
-      const selected = group ? ordered.filter(n => group.has(n.note)) : ordered;
-      title.textContent = (group ? '此处笔记' : '全部笔记') + ' (' + selected.length + ')';
+      const selected = recovering ? ordered.filter(n => n.state === 'unresolved') :
+        group ? ordered.filter(n => group.has(n.note)) : ordered;
+      title.textContent = (recovering ? '待定位旧笔记' : group ? '此处笔记' : '笔记与显示') + ' (' + selected.length + ')';
       rows.replaceChildren();
-      if (group) button(rows, 'back', '查看全部笔记', () => { group = null; renderList(); }, '查看全部笔记');
+      if (group) button(rows, 'back', '返回笔记列表', () => { group = null; renderList(); }, '返回笔记列表');
       if (!selected.length) add(rows, 'p', 'empty', '暂无笔记');
       for (const n of selected) {
         const row = add(rows, 'div', 'row');
@@ -884,14 +934,15 @@
         }
       }
     }
-    function openDrawer(notes, from = all) {
+    function openDrawer(notes, from = document.activeElement, missingOnly = false) {
       if (disposed) return;
       if (draft) return draft.input.focus({ preventScroll: true });
       hidePop();
       group = notes ? new Set(notes.map(n => n.note)) : null;
       drawerSource = from;
+      recovering = missingOnly;
       drawer.hidden = false;
-      all.setAttribute('aria-expanded', 'true');
+      recovery?.setAttribute('aria-expanded', String(recovering));
       renderList();
       exit.focus({ preventScroll: true });
       schedule();
@@ -900,9 +951,11 @@
       if (drawer.hidden) return;
       drawer.hidden = true;
       rows.replaceChildren();
-      all.setAttribute('aria-expanded', 'false');
+      recovery?.setAttribute('aria-expanded', 'false');
+      recovering = false;
       group = null;
       if (returnFocus) restore(drawerSource);
+      drawerSource = null;
     }
 
     // 通过原文矩形命中悬浮，不在原文挂任何事件拦截层。
@@ -993,9 +1046,21 @@
     }, { capture: true });
     for (const type of ['pointerup', 'pointercancel']) listen(document, type, () => { dragging = false; }, { capture: true });
     listen(document, 'selectionchange', () => { if (selected()) pause(); });
+    listen(stage, 'contextmenu', e => {
+      const anchor = e.target.closest('button');
+      if (!anchor || view.drawing || draft) return;
+      e.preventDefault();
+      openDrawer(null, anchor);
+    });
     listen(document, 'keydown', e => {
       if (e.isComposing || draft?.composing || e.defaultPrevented) return;
-      if (e.key === 'Escape') {
+      if (e.altKey && !e.ctrlKey && !e.shiftKey && !e.metaKey && e.code === 'KeyN' &&
+          !e.repeat && !draft && !view?.drawing && !e.target.closest?.('input,textarea,select,[contenteditable=true]') &&
+          !document.querySelector('dialog[open],.ta-pop.show')) {
+        e.preventDefault();
+        if (drawer.hidden) openDrawer();
+        else closeDrawer(true);
+      } else if (e.key === 'Escape') {
         if (!pop.hidden) hidePop(true);
         else if (!drawer.hidden) closeDrawer(true);
         else if (hot) hidePop();
@@ -1065,7 +1130,7 @@
         pos += node.length;
         return;
       }
-      if (node.nodeType !== 1 || node.matches('[data-gj-ignore-offset],button,input,textarea,svg,[data-ks-ui]')) return;
+      if (node.nodeType !== 1 || node.matches('[data-gj-ignore-offset],[data-mn-skip],button,input,textarea,svg,[data-ks-ui]')) return;
       if (node.hasAttribute('data-gj-nl-before')) pos++;
       const part = blank?.(node);
       if (part) {
@@ -1083,14 +1148,14 @@
   }
 
   // 各答题区沿用划词工具的同一 list/set 适配器。每次提交前重取列表、核对对象引用。
-  function markNotes(slot, adapter, variant = 'mcq') {
+  function markNotes(slot, adapter, variant = 'mcq', scopeKey) {
     const notes = [];
     for (const m of adapter(slot).list) {
       if (m?.kind !== 'note' || m.deleted || !m.note) continue;
       // 无引文的旧批注只能待定位，不能把修订后的同偏移文字伪装成原选区。
       const quote = typeof m.q === 'string' ? m.q : '';
       notes.push({
-        body: m.note, color: m.noteColor, quote, slotEl: slot, start: m.start, end: m.end, variant,
+        body: m.note, color: m.noteColor, quote, slotEl: slot, start: m.start, end: m.end, variant, scopeKey,
         change(update) {
           if (!slot.isConnected) return false;
           const data = adapter(slot);
@@ -1201,5 +1266,5 @@
     return api;
   }
 
-  global.ZZMarginNotes = Object.freeze({ mount, mountStudy, fragments, markNotes, journalChange });
+  global.ZZMarginNotes = Object.freeze({ mount, mountStudy, fragments, markNotes, journalChange, originalSelection, addNoteChoice });
 })(window);

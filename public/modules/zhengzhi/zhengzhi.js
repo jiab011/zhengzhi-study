@@ -732,7 +732,7 @@
             if (sp.start > pos) out += esc(text.slice(pos, sp.start));
             out += '<span class="pk-trap-mark">' + esc(text.slice(sp.start, sp.end)) + '</span>';
             if (!item.isConceptual && item.corrections[idx]) {
-              out += '<span class="pk-trap-fix">' + esc(item.corrections[idx]) + '</span>';
+              out += '<span class="pk-trap-fix" data-mn-skip>' + esc(item.corrections[idx]) + '</span>';
             }
             pos = sp.end;
           });
@@ -751,9 +751,9 @@
         const insCls = ed.matched === true ? 'pk-edit-ins is-ok' : (ed.matched === false ? 'pk-edit-ins is-err' : 'pk-edit-ins');
         out += '<span class="pk-edit-del">' + esc(text.slice(ed.start, ed.end)) + '</span>';
         if (ed.matched === false && ed.expected) {
-          out += '<span class="' + insCls + '">' + buildInlineDiffHtml(ed.val, ed.expected) + '</span>';
+          out += '<span class="' + insCls + '" data-mn-skip>' + buildInlineDiffHtml(ed.val, ed.expected) + '</span>';
         } else {
-          out += '<span class="' + insCls + '">' + esc(ed.val) + '</span>';
+          out += '<span class="' + insCls + '" data-mn-skip>' + esc(ed.val) + '</span>';
         }
         pos = ed.end;
       }
@@ -1166,9 +1166,14 @@
     function lectureProjection(blockKey, el, n) {
       const meta = blockMetaMap.get(blockKey);
       const item = {
+        scopeKey: 'block:' + blockKey,
         quote: typeof n.quote === 'string' ? n.quote : '', body: n.content || n.text, color: n.color, headerEl: el,
         change: ZZMarginNotes.journalChange(() => state, saveProjected, blockKey, n),
       };
+      if (pkMap.has(blockKey)) {
+        const target = n.targets?.[0];
+        return { ...item, scopeKey: 'paikeng:' + blockKey, slotEl: el, start: target?.start, end: target?.end };
+      }
       if (!meta || !el) return item;
       if (editingBlankUnits.has(meta.unitId)) return { ...item, collapsed: true };
       const spans = [];
@@ -1204,16 +1209,22 @@
     function studyAnchors() {
       const quoteNotes = [], marginSlots = [], marginNotes = [];
       const blocks = new Map(), questions = new Map();
-      function slot(el, blockId, part, label) {
-        if (el) marginSlots.push({ el, blockId, part, label });
+      function slot(el, blockId, part, label, scopeKey) {
+        if (el) marginSlots.push({ el, blockId, part, label, scopeKey });
       }
       for (const card of contentRoot.querySelectorAll('[data-unit-id]')) {
-        slot(card.querySelector('.unit-header'), card.dataset.unitId, 'header', '单元');
+        const id = card.dataset.unitId;
+        slot(card.querySelector('.unit-header'), id, 'header', '单元', 'unit:' + id);
       }
       for (const el of contentRoot.querySelectorAll('[data-xh-content]')) {
         const key = el.dataset.xhContent;
         blocks.set(key, el);
-        if (!editingBlankUnits.has(blockMetaMap.get(key)?.unitId)) slot(el.parentElement, key, 'paragraph', '段落');
+        if (!editingBlankUnits.has(blockMetaMap.get(key)?.unitId)) slot(el.parentElement, key, 'paragraph', '段落', 'block:' + key);
+      }
+      for (const el of contentRoot.querySelectorAll('[data-pk-key]')) {
+        const key = el.dataset.pkKey;
+        blocks.set(key, el.querySelector('[data-pk-text]'));
+        slot(el, key, 'paikeng', '排坑条目', 'paikeng:' + key);
       }
       for (const [key, notes] of Object.entries(state.notes)) {
         if (!Array.isArray(notes)) continue;
@@ -1225,15 +1236,16 @@
         const id = card.dataset.mcqCard;
         questions.set(id, card);
         const stem = card.querySelector('.mcq-stem'), exp = card.querySelector('.mcq-exp');
-        slot(stem, id, 'stem', '题干');
-        slot(exp, id, 'exp', '解析');
+        const scopeKey = 'mcq:' + id;
+        slot(stem, id, 'stem', '题干', scopeKey);
+        slot(exp, id, 'exp', '解析', scopeKey);
         const spans = state.mcqMarks[id]?.spans;
         if (!spans) continue;
         for (const el of card.querySelectorAll('[data-mcq-mark-target]')) {
-          quoteNotes.push(...ZZMarginNotes.markNotes(el, mcqData));
+          quoteNotes.push(...ZZMarginNotes.markNotes(el, mcqData, 'mcq', scopeKey));
         }
         if (!exp && Array.isArray(spans.exp)) for (const m of spans.exp) {
-          if (m?.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ collapsed: true, headerEl: stem });
+          if (m?.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ scopeKey, collapsed: true, headerEl: stem });
         }
       }
       for (const n of state.marginNotes) {
@@ -1799,6 +1811,18 @@
     }
     ta.bind(contentRoot, '[data-mcq-mark-target]', mcqData);
 
+    // 与消化清单共用手账编辑器及 targets 格式。每条排坑原句只有一个文本段。
+    function openPkNote(pkKey, selection) {
+      if (!selection || ZZReturnAnchor.reader) return;
+      const { quote, start, end, rect } = selection;
+      closeAllPopovers();
+      activeXhNote = { blockKey: pkKey, quote, hlTargets: [{ segKey: pkKey + '|0', start, end }] };
+      ta.open({ variant: 'lecture', rect, save: saveXhNote });
+    }
+    if (!ZZReturnAnchor.reader) ZZMarginNotes.addNoteChoice(pkPopClose, () => {
+      if (activePkSel) openPkNote(activePkSel.pkKey, { ...activePkSel, quote: activePkSel.orig });
+    });
+
     // Unified mouseup handler for BOTH 排坑手册 AND 选择题 personal markup!
     contentRoot.addEventListener('mouseup', (e) => {
       const sel = window.getSelection();
@@ -1813,7 +1837,7 @@
       if (pkTextEl) {
         const pkKey = pkTextEl.dataset.pkText;
         const st = state.pk[pkKey];
-        if (st && st.mode === 'graded') return;
+        if (st && st.mode === 'graded') return openPkNote(pkKey, ZZMarginNotes.originalSelection(pkTextEl, range));
         const offsets = getOriginalOffsets(pkTextEl, range, st?.edits, ['pk-edit-del']);
         if (!offsets) return;
         const { item } = pkMap.get(pkKey);
@@ -1821,11 +1845,11 @@
         if (!orig.trim()) return;
 
         closeAllPopovers();
-        activePkSel = { pkKey, start: offsets.start, end: offsets.end, orig };
+        activePkSel = { pkKey, start: offsets.start, end: offsets.end, orig, rect: range.getBoundingClientRect() };
         pkPopTarget.textContent = orig;
         pkPopInput.value = '';
-        positionPopover(pkPopover, range.getBoundingClientRect());
-        setTimeout(() => pkPopInput.focus(), 10);
+        positionPopover(pkPopover, activePkSel.rect);
+        setTimeout(() => { if (activePkSel) pkPopInput.focus({ preventScroll: true }); }, 10);
         return;
       }
 

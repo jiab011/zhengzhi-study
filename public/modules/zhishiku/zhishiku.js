@@ -527,8 +527,10 @@
   function anchors(s) {
     const quoteNotes = [], marginSlots = [];
     const inChapter = id => s.book.slotOwner(id)?.chapter === s.chapter.id;
+    // 同一知识点或速查条目内的标题、行、分项和图共享编号，章节引言按所属标题单列。
+    const scopeKey = id => 'entry:' + s.book.slotOwner(id).id;
     function slot(el, blockId, part, label, rowId) {
-      if (el) marginSlots.push({ el, blockId, part, label, rowId });
+      if (el) marginSlots.push({ el, blockId, part, label, rowId, scopeKey: scopeKey(blockId) });
     }
     for (const [id, { host }] of s.slots) {
       if (host.classList.contains('zsk-cell')) continue;
@@ -552,7 +554,7 @@
         if (m.kind !== 'note') continue;
         const found = source && atQuote(source.text, m);
         quoteNotes.push({
-          quote: m.q, body: m.note, color: m.noteColor,
+          scopeKey: scopeKey(id), quote: m.q, body: m.note, color: m.noteColor,
           ranges: found ? ZZMarginNotes.fragments(source.node, found.start, found.end).ranges : [],
           change(update) {
             if (session !== s || !inChapter(id)) return false;

@@ -16,6 +16,7 @@ const executable = [process.env.CHROME_PATH,'C:/Program Files/Google/Chrome/Appl
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','/usr/bin/google-chrome',
   '/usr/bin/chromium','/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(n => n && existsSync(n));
 const requests = [], errors = [], pending = new Map();
+const identityChecks = new Set();
 const restricted = path => /\/xingce(?:[/?]|$)/.test(path);
 const newBookRequest = path => /\/(?:data|modules)\/zhishiku\//.test(path);
 const publicIds = ['zhengzhi','gongji','zhishiku','moni','chongci','cuoti'];
@@ -61,9 +62,11 @@ async function start() {
       const u = new URL(p.request.url);
       if (u.protocol.startsWith('http')) {
         if (u.origin !== base) errors.push('external request');
+        if (u.pathname === '/api/me') identityChecks.add(p.requestId);
         requests.push(p.request.method + ' ' + u.pathname);
       }
     }
+    if (method === 'Network.loadingFinished' || method === 'Network.loadingFailed') identityChecks.delete(p.requestId);
   };
   for (const domain of ['Page','Network','Runtime']) await send(domain+'.enable');
 }
@@ -101,8 +104,8 @@ const click = sel => evaluate(s => {
   n.click();
 },sel);
 const press = async (key,modifiers=0) => {
-  for (const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,key,code:key,modifiers,
-    windowsVirtualKeyCode:{Tab:9,Enter:13,Escape:27,ArrowUp:38,ArrowDown:40,ArrowRight:39,ArrowLeft:37}[key]});
+  for (const type of ['keyDown','keyUp']) await send('Input.dispatchKeyEvent',{type,key,code:key === 'n' ? 'KeyN' : key,modifiers,
+    windowsVirtualKeyCode:{Tab:9,Enter:13,Escape:27,ArrowUp:38,ArrowDown:40,ArrowRight:39,ArrowLeft:37,n:78}[key]});
 };
 const size = (width,height) => send('Emulation.setDeviceMetricsOverride',{width,height,deviceScaleFactor:1,mobile:width<500});
 async function go(path) {
@@ -1023,6 +1026,12 @@ async function saveNote(color,note) {
   await until(() => !document.querySelector('.ta-pop.show'));
   await evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
 }
+async function openNotes() {
+  await has('.mn-layer[data-layout]');
+  assert(!await evaluate(() => !!document.querySelector('.mn-all')));
+  await press('n',1);
+  await has('.mn-drawer:not([hidden])');
+}
 // Projected notes never split the slot. Check the physical selection and the
 // projected record together, including on a narrow screen with no card rail.
 async function noteAt(id, quote, body, tone = 'amber', edit = false) {
@@ -1037,7 +1046,7 @@ async function noteAt(id, quote, body, tone = 'amber', edit = false) {
       });
   }, selector, quote);
   assert(!await evaluate(() => !!document.querySelector('main :is(.ta-note,.gj-nt,.ta-line,.gj-nm)')));
-  await click('.mn-all');
+  await openNotes();
   const found = await until((q,b,t,edit) => {
     const entries = [...document.querySelectorAll('.mn-row[data-state=located] .mn-entry')];
     const entry = entries.find(n => n.dataset.tone === t && n.querySelector('.mn-snippet').textContent === q &&
@@ -1050,8 +1059,7 @@ async function noteAt(id, quote, body, tone = 'amber', edit = false) {
   else await click('.mn-drawer .mn-icon');
 }
 async function noteBodies() {
-  await has('.mn-all');
-  await click('.mn-all');
+  await openNotes();
   const bodies = await evaluate(() => [...document.querySelectorAll('.mn-row[data-state=located] .mn-body')].map(n => n.textContent));
   await click('.mn-drawer .mn-icon');
   return bodies;
@@ -1227,7 +1235,7 @@ async function studyTools(user) {
   await noteAt(studyPara,'国别',note+'修改','clay',true);
   await click('.ta-pop [data-delete]');
   await click('.ta-pop [data-delete="confirm"]');
-  await until(() => document.querySelector('.mn-all').dataset.count === '0');
+  await until(() => !document.querySelector('.mn-badge,.mn-card,.mn-recovery'));
   assert.deepEqual(await noteBodies(),[]);
   await selectText(studyPara,'纪传');
   await saveNote('amber',note);
@@ -1239,7 +1247,7 @@ async function studyTools(user) {
   await selectText(studyCell,'《短歌行》');
   await saveNote('clay',note+'长注'.repeat(120));
   await noteAt(studyCell,'《短歌行》',note+'长注'.repeat(120),'clay');
-  await click('.mn-all');
+  await openNotes();
   await click('.mn-mode[data-mode=badge]');
   await click('.mn-drawer .mn-icon');
   await until(() => document.querySelector('.mn-layer').dataset.layout === 'badge');
@@ -1251,7 +1259,7 @@ async function studyTools(user) {
   await has('.mn-pop:not([hidden])');
   assert.equal(await evaluate(() => document.querySelector('.mn-pop .mn-preview').textContent),note+'长注'.repeat(120));
   await press('Escape');
-  await click('.mn-all');
+  await openNotes();
   await click('.mn-mode[data-mode=auto]');
   await click('.mn-drawer .mn-icon');
   const layer = '[data-zsk-ink="'+studyPara+'"]';
@@ -1341,6 +1349,11 @@ async function studyAccounts(member,admin) {
   await until(k => !localStorage.getItem(k+'_pending') && !document.querySelector('#zskSync button'),key);
   assert((await cloud()).bookmarks[other].on);
   async function switchTo(session) {
+    // Alt+N can give headless Chrome focus and trigger a session recheck.
+    // Finish that request before replacing its cookie and simulating the next tab switch.
+    const deadline = Date.now() + 12000;
+    while (identityChecks.size && Date.now() < deadline) await delay(20);
+    assert.equal(identityChecks.size,0,'pending identity check');
     await auth(session?.cookie);
     await evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
     await until(name => document.querySelector('#authArea').innerText.includes(name) &&
