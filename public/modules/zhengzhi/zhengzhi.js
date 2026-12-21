@@ -274,7 +274,6 @@
     const unitOrigBlanksMap = new Map(); // unitId -> [origBlankId, ...]
     const unitActiveBlanksMap = new Map(); // unitId -> [activeBlankId, ...]
     const xhSegTextMap = new Map(); // segKey -> original plain text
-    let allBlankIds = [];
     const editingBlankUnits = new Set();
 
     // Strictly audited parallel blank groups (both syntactically symmetric AND semantically commutative).
@@ -450,7 +449,6 @@
 
     function rebuildActiveBlanks() {
       blankMap.clear();
-      allBlankIds = [];
       unitActiveBlanksMap.clear();
       for (const part of DATA.parts) {
         for (const ch of part.chapters) {
@@ -460,7 +458,6 @@
               const actives = getBlockActiveBlanks(blockKey);
               for (const ab of actives) {
                 blankMap.set(ab.id, ab);
-                allBlankIds.push(ab.id);
                 uActive.push(ab.id);
               }
             }
@@ -1139,7 +1136,10 @@
       const meta = blockMetaMap.get(blockKey);
       if (!meta) return;
       const el = document.querySelector('[data-xh-block-main="' + blockKey + '"]');
-      if (el) el.outerHTML = renderXhBlockMainHtml(blockKey, editingBlankUnits.has(meta.unitId));
+      if (el) {
+        el.outerHTML = renderXhBlockMainHtml(blockKey, editingBlankUnits.has(meta.unitId));
+        rerenderBlockNotes(blockKey);
+      }
     }
 
     function rerenderUnitXh(uid) {
@@ -1152,17 +1152,35 @@
       if (secEl) secEl.innerHTML = renderUnitXhSectionInnerHtml(uid);
     }
 
-    // ===== Render 消化清单 Expansion Notes Below a Block =====
+    // Older notes may only carry a quote. Resolve it only when unambiguous.
+    function noteTarget(blockKey, note) {
+      const target = note.targets?.at?.(-1);
+      if (target || !note.quote) return target;
+      const meta = blockMetaMap.get(blockKey);
+      const start = meta.fullText.indexOf(note.quote);
+      if (start < 0 || start !== meta.fullText.lastIndexOf(note.quote)) return;
+      const end = start + note.quote.length;
+      const part = meta.parts.find(p => p.start < end && end <= p.end);
+      if (part) return { segKey: part.segKey, end: end - part.start };
+    }
+
     function renderNotesForBlock(blockKey) {
       const list = state.notes?.[blockKey];
       if (!list || list.length === 0) return '';
-      return list.map(n => ta.note(n.content, n.color,
-        'data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '"', '', n.quote)).join('');
+      return list.map(n => {
+        const target = noteTarget(blockKey, n);
+        const attrs = 'data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '"';
+        const anchor = target ? ' data-ta-seg="' + esc(target.segKey) + '" data-ta-end="' + esc(target.end) + '"' : '';
+        return ta.note(n.content, n.color, attrs + anchor, '', n.quote);
+      }).join('');
     }
 
     function rerenderBlockNotes(blockKey) {
       const slot = document.querySelector('[data-notes-for="' + blockKey + '"]');
-      if (slot) slot.innerHTML = renderNotesForBlock(blockKey);
+      if (slot) {
+        for (const note of slot.parentElement.querySelectorAll('[data-note-edit]')) note.remove();
+        slot.innerHTML = renderNotesForBlock(blockKey);
+      }
     }
 
     // ===== Initial Full Render (All 60 Units Top-to-Bottom) =====
@@ -1339,11 +1357,14 @@
     }
 
     function focusNextBlank(currentId) {
-      const idx = allBlankIds.indexOf(currentId);
+      const ids = unitActiveBlanksMap.get(blankMap.get(currentId)?.unitId) || [];
+      const idx = ids.indexOf(currentId);
       if (idx < 0) return;
-      for (let i = idx + 1; i < allBlankIds.length; i++) {
-        const inp = document.querySelector('input[data-blank-id="' + allBlankIds[i] + '"]');
-        if (inp && inp.offsetParent !== null) { inp.focus(); return; }
+      for (let i = idx + 1; i < ids.length; i++) {
+        const inp = document.querySelector('input[data-blank-id="' + ids[i] + '"]:enabled');
+        if (!inp || inp.value.trim() || !inp.getClientRects().length) continue;
+        inp.focus();
+        return;
       }
     }
 
@@ -1389,7 +1410,7 @@
       const tmp = document.createRange();
       tmp.setStart(el, 0);
       tmp.setEnd(container, offset);
-      return tmp.toString().length;
+      return ta.plain(tmp).length;
     }
 
     function collectXhHighlightTargets(xhBlockEl, range) {
@@ -1398,7 +1419,7 @@
         if (!range.intersectsNode(segEl)) return;
         const segKey = segEl.dataset.xhSeg;
         const base = parseInt(segEl.dataset.segBase || '0', 10);
-        const sliceLen = (segEl.textContent || '').length;
+        const sliceLen = getOffsetWithinElement(segEl, segEl, segEl.childNodes.length);
         if (sliceLen === 0) return;
         const start = segEl.contains(range.startContainer)
           ? getOffsetWithinElement(segEl, range.startContainer, range.startOffset)
@@ -1735,7 +1756,7 @@
 
       // 3. Check 消化清单 block text
       const xhBlockEl = e.target.closest('[data-xh-block]');
-      if (xhBlockEl && !e.target.closest('.xh-notes-slot') && !e.target.closest('input.blank-input')) {
+      if (xhBlockEl && !e.target.closest('.xh-notes-slot,.ta-note,input.blank-input')) {
         const notesSlot = xhBlockEl.querySelector('.xh-notes-slot');
         if (notesSlot && (notesSlot.contains(range.startContainer) || notesSlot.contains(range.endContainer))) return;
         if (!xhBlockEl.contains(range.startContainer) || !xhBlockEl.contains(range.endContainer)) return;
@@ -1798,7 +1819,7 @@
         }
 
         // 3b. Normal Study Mode: drag-select opens expansion note / highlight popover (100% unchanged!)
-        const quote = selectedStr.replace(/✓/g, '').replace(/\s+/g, ' ').trim();
+        const quote = ta.plain(range).replace(/✓/g, '').replace(/\s+/g, ' ').trim();
         if (!quote) return;
 
         const hlTargets = collectXhHighlightTargets(xhBlockEl, range);
@@ -1969,7 +1990,7 @@
 
       // -2. Click on a 消化清单 yellow highlight -> remove it (ignore if drag-selecting!)
       const rmXhHl = e.target.closest('[data-rm-xh-hl]');
-      if (rmXhHl) {
+      if (rmXhHl && !e.target.closest('.ta-note')) {
         if (window.getSelection && window.getSelection().toString().trim().length > 0) return;
         if (ta.isOpen()) return;
         const blockEl = rmXhHl.closest('[data-xh-block]');
@@ -2015,7 +2036,7 @@
         saveState();
         rerenderBlank(id);
         const inp = document.querySelector('input[data-blank-id="' + id + '"]');
-        if (inp) { inp.focus(); inp.select(); }
+        if (inp) { inp.focus({ preventScroll: true }); inp.select(); }
         const info = blankMap.get(id);
         if (info) { updateUnitStats(info.unitId); updateGlobalStats(); }
         return;

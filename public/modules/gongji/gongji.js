@@ -981,7 +981,7 @@
     });
   }
 
-  function saveState(skipCloud) {
+  function persistState(skipCloud) {
     if (reading) return;
     var serialized = enforceStateBudget();
     try {
@@ -991,14 +991,19 @@
       showToast('本机存储失败，请精简后重试');
       return false;
     }
-    updateGlobalStats();
-    updateSectionBar();
     if (!skipCloud && IS_ONLINE && currentUser && cloudReady) {
       syncDirty = true;
       setSyncDot('syncing');
       clearTimeout(syncTimer);
       syncTimer = setTimeout(function () { flushCloudSync(false); }, 450);
     }
+  }
+
+  function saveState(skipCloud) {
+    if (reading) return;
+    if (persistState(skipCloud) === false) return false;
+    updateGlobalStats();
+    updateSectionBar();
   }
 
   // ===== Blank Overrides Normalization, Cache & Sync =====
@@ -2010,30 +2015,24 @@
     var st = state.blanks[id];
     var flashCls = isFlashed ? ' gj-blank-flash' : '';
     var inner = '';
+    var val = st && typeof st.val === 'string' ? st.val : '';
+    var w = blankWidthEm(blankObj.answer, val);
 
-    if (st && st.revealed) {
+    if (st && (st.revealed || (st.graded && st.ok))) {
+      const answer = st.revealed ? blankObj.answer : (st.matched || blankObj.answer);
       inner =
-        '<span class="gj-blank-graded is-revealed" data-gj-blank-reedit="' + esc(id) + '" title="点击重新作答">' +
-          '<span class="gj-blank-diff">' + esc(blankObj.answer) + '</span>' +
+        '<span class="gj-blank-graded ' + (st.revealed ? 'is-revealed' : 'is-ok') + '" data-gj-blank-reedit="' + esc(id) + '" title="点击重新作答">' +
+          '<span class="gj-blank-diff" style="width:' + w + '">' + esc(answer) + '</span>' +
+          '<span class="gj-d-check" data-gj-ignore-offset="1">' + (st.revealed ? '' : '✓') + '</span>' +
         '</span>';
     } else if (st && st.graded) {
-      if (st.ok) {
-        inner =
-          '<span class="gj-blank-graded is-ok" data-gj-blank-reedit="' + esc(id) + '" title="点击重新作答">' +
-            '<span class="gj-blank-diff">' + esc(st.matched || blankObj.answer) + '<span class="gj-d-check" data-gj-ignore-offset="1">✓</span></span>' +
-          '</span>';
-      } else {
-        var diffHtml = buildInlineDiffHtml(st.val, blankObj.answer);
-        var hasTyped = String(st.val || '').trim().length > 0;
-        inner =
-          '<span class="gj-blank-graded is-err" data-gj-blank-reedit="' + esc(id) + '" title="点击重新作答">' +
-            '<span class="gj-blank-diff">' + diffHtml + '</span>' +
-            (hasTyped ? '<span class="gj-blank-ans-pill" data-gj-ignore-offset="1">✓ ' + esc(blankObj.answer) + '</span>' : '') +
-          '</span>';
-      }
+      var diffHtml = buildInlineDiffHtml(st.val, blankObj.answer);
+      inner =
+        '<span class="gj-blank-graded is-err" data-gj-blank-reedit="' + esc(id) + '" title="点击重新作答">' +
+          '<span class="gj-blank-diff">' + diffHtml + '</span>' +
+          (val.trim() ? '<span class="gj-blank-ans-pill" data-gj-ignore-offset="1">✓ ' + esc(blankObj.answer) + '</span>' : '') +
+        '</span>';
     } else {
-      var val = st && typeof st.val === 'string' ? st.val : '';
-      var w = blankWidthEm(blankObj.answer, val);
       inner =
         '<input class="gj-blank-input" type="text" maxlength="120" data-gj-blank-input="' + esc(id) + '" value="' + esc(val) + '" style="width:' + w + '" autocomplete="off" spellcheck="false" aria-label="填空作答" />' +
         '<button class="gj-blank-peek" type="button" data-gj-blank-peek="' + esc(id) + '" data-gj-ignore-offset="1" title="查看本空答案">看</button>';
@@ -2151,12 +2150,13 @@
         };
         inner += renderTextTokenWithSpans(editGapTok, slotKey, [], anchoredNotes, emittedSet, boldRanges);
       }
-      if (ch.kind === 'orig') {
-        inner += '<span class="gj-be-chip is-orig"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>';
-      } else if (ch.kind === 'custom') {
-        inner += '<span class="gj-be-chip is-custom"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
-          '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" data-gj-ignore-offset="1" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>';
+      if (ch.kind === 'orig' || ch.kind === 'custom') {
+        // Keep the same text and action widths as the input and its 看 button.
+        const width = blankWidthEm(ch.text, state.blanks[ch.id]?.val);
+        inner += '<span class="gj-be-chip is-' + ch.kind + '"><span class="gj-be-text" style="width:' + width + '">' + esc(ch.text) + '</span>' +
+          (ch.kind === 'orig'
+            ? '<button type="button" class="gj-be-btn is-del" data-gj-be-disable="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="取消此挖空（恢复正文）" aria-label="取消此挖空"></button></span>'
+            : '<button type="button" class="gj-be-btn is-del" data-gj-be-remove="' + esc(slotKey) + '|' + esc(ch.id) + '" data-gj-ignore-offset="1" title="删除此自定义挖空" aria-label="删除自定义挖空"></button></span>');
       } else {
         inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
           '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
@@ -2250,8 +2250,8 @@
       '<button type="button" class="gj-slot-edit-btn' +
       (compact ? ' is-compact' : '') +
       (isEdited ? ' is-edited' : '') +
-      '" data-gj-text-edit="' + esc(slotKey) + '" data-gj-ignore-offset="1" title="' + esc(title || '编辑此处文字') + '">' +
-        '✎ 改字' +
+      '" data-gj-text-edit="' + esc(slotKey) + '" data-gj-ignore-offset="1" aria-label="' + esc(title || '改字') + '" title="' + esc(title || '编辑此处文字') + '">' +
+        '✎<span> 改字</span>' +
       '</button>'
     );
   }
@@ -4398,7 +4398,9 @@
       const prior = state.drawings[uid];
       if (strokes.length) state.drawings[uid] = strokes;
       else delete state.drawings[uid];
-      if (saveState() === false) {
+      // Ink changes no progress counts. Replacing the section bar here used to
+      // trigger a full annotation layout (and a scroll jump) on every pen-up.
+      if (persistState() === false) {
         if (prior) state.drawings[uid] = prior;
         else delete state.drawings[uid];
         throw Error('笔迹未保存');
@@ -4437,7 +4439,7 @@
     var syncInfo = getOverridesSyncBadgeInfo();
     return (
       '<div class="gj-be-ribbon" data-gj-be-ribbon="' + esc(uid) + '">' +
-        '<span>调挖空 / 改字模式：点 <b>×</b> 取消挖空 · 点 <b>+</b> 恢复原挖空 · 拖选正文或表格文字设为新挖空 · 点 <b>✎ 改字</b> 修改文本</span>' +
+        '<span>拖选挖空 · ✎ 改字 · × 取消 · + 恢复</span>' +
         '<span class="gj-be-ribbon-actions">' +
           '<span class="gj-be-sync' + (syncInfo.cls ? (' ' + syncInfo.cls) : '') + '">' + esc(syncInfo.text) + '</span>' +
           '<button class="mini-btn gj-be-reset-btn" type="button" data-gj-unit-reset-overrides="' + esc(uid) + '"' + (hasOv ? '' : ' disabled') + '>恢复本单元默认</button>' +
@@ -4460,8 +4462,8 @@
         '<div class="gj-sub-head">' +
           '<div class="gj-sub-title"><span class="gj-sub-dot"></span><span>消化清单</span></div>' +
           (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
+          renderUnitXhRibbonHtml(u.id) +
         '</div>' +
-        renderUnitXhRibbonHtml(u.id) +
         '<div class="gj-unit-notes" data-gj-unit-notes="' + esc(u.id) + '">' + renderUnitNotesHtml(u.id) + '</div>' +
         '<div class="gj-blocks">' + blocksHtml + '</div>' +
       '</section>'
@@ -4705,6 +4707,17 @@
     var wrap = contentRoot.querySelector('[data-gj-blank-wrap="' + cssEsc(blankId) + '"]');
     if (wrap) wrap.outerHTML = renderBlankHtml(info, false);
     refreshUnitMiniStats(info.unitId);
+  }
+
+  // Unit actions only change these answers. Keep other units, notes, ink and
+  // open question editors mounted, including everything above the viewport.
+  function rerenderUnitBlanks(uid) {
+    const unit = contentRoot.querySelector('[data-gj-unit-card="' + cssEsc(uid) + '"]');
+    for (const wrap of unit.querySelectorAll('[data-gj-blank-wrap]')) {
+      const info = blankMap.get(wrap.dataset.gjBlankWrap);
+      if (info) wrap.outerHTML = renderBlankHtml(info, false);
+    }
+    refreshUnitMiniStats(uid);
   }
 
   function rerenderPk(pkId) {
@@ -5891,18 +5904,21 @@
       var info = blankMap.get(bid);
       if (!info) return;
       var val = inp.value;
-      if (!val.trim()) {
-        // Empty enter reveals answer gently or focuses next
-        return;
-      }
+      if (!val.trim()) return;
       var res = gradeBlankValue(info, val);
       state.blanks[bid] = { val: val, graded: true, ok: res.ok, matched: res.matched };
       saveState();
-      var unitCard = inp.closest('[data-gj-unit-card]');
       rerenderBlank(bid);
-      if (unitCard) {
-        var nextInp = unitCard.querySelector('[data-gj-blank-input]');
-        if (nextInp) nextInp.focus();
+      if (!res.ok) return;
+      // Grading replaces the whole wrapper. Use its stable id in the new DOM,
+      // including table cells and custom blanks, and never wrap to the top.
+      const current = contentRoot.querySelector('[data-gj-blank-wrap="' + cssEsc(bid) + '"]');
+      const unit = current?.closest('[data-gj-unit-card]');
+      for (const next of unit?.querySelectorAll('input[data-gj-blank-input]:enabled') || []) {
+        if (!(current.compareDocumentPosition(next) & Node.DOCUMENT_POSITION_FOLLOWING)) continue;
+        if (next.value.trim() || !next.getClientRects().length) continue;
+        next.focus();
+        break;
       }
     }
   });
@@ -6197,7 +6213,7 @@
       rerenderBlank(rBid);
       var newInp = contentRoot.querySelector('[data-gj-blank-input="' + cssEsc(rBid) + '"]');
       if (newInp) {
-        newInp.focus();
+        newInp.focus({ preventScroll: true });
         newInp.select();
       }
       return;
@@ -6223,7 +6239,7 @@
         return;
       }
       saveState();
-      renderUnitView();
+      rerenderUnitBlanks(gUid);
       return;
     }
 
@@ -6236,7 +6252,7 @@
         state.blanks[info.id] = { revealed: true, graded: false, ok: false };
       });
       saveState();
-      renderUnitView();
+      rerenderUnitBlanks(rvUid);
       return;
     }
 
@@ -6247,7 +6263,7 @@
         if (info.unitId === clUid) delete state.blanks[info.id];
       });
       saveState();
-      renderUnitView();
+      rerenderUnitBlanks(clUid);
       return;
     }
 

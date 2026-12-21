@@ -1153,27 +1153,40 @@
   border-radius: 5px;
   padding: 0 2px;
 }
-.gj-blank-input {
+.gj-blank-input,
+.gj-blank-graded,
+.gj-be-chip:not(.is-disabled) {
+  font-size: 14.5px;
+}
+.gj-table :is(.gj-blank-input,.gj-blank-graded,.gj-be-chip:not(.is-disabled)) {
+  font-size: 13.5px;
+}
+.gj-blank-input,
+.gj-blank-graded:not(.is-err) .gj-blank-diff,
+.gj-be-chip:not(.is-disabled) .gj-be-text {
   display: inline-block;
   font-family: inherit;
-  font-size: 14.5px;
   line-height: 1.45;
+  padding: 0 5px 1px;
+  text-align: center;
+  min-width: 3.8em;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.gj-table .gj-blank-input,
+.gj-table .gj-blank-graded:not(.is-err) .gj-blank-diff,
+.gj-table .gj-be-chip:not(.is-disabled) .gj-be-text {
+  min-width: 3.4em;
+}
+.gj-blank-input {
   color: var(--ink-pure);
   font-weight: 500;
   background: rgba(244, 239, 230, 0.45);
   border: none;
   border-bottom: 1.8px solid #475569;
-  padding: 0 5px 1px;
-  text-align: center;
   outline: none;
   border-radius: 3px 3px 0 0;
   transition: border-color 0.15s, background-color 0.15s;
-  min-width: 3.8em;
-  max-width: 100%;
-}
-.gj-table .gj-blank-input {
-  font-size: 13.5px;
-  min-width: 3.4em;
 }
 .gj-blank-input:hover {
   background: rgba(168, 28, 28, 0.045);
@@ -1182,6 +1195,10 @@
 .gj-blank-input:focus {
   background: #FFFDF7;
   border-bottom: 2px solid var(--crimson);
+}
+.gj-blank-peek, .gj-d-check, .gj-be-btn {
+  width: 17.5px;
+  flex-shrink: 0;
 }
 .gj-blank-peek {
   border: none;
@@ -1207,7 +1224,7 @@
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 4px;
+  gap: 3px;
   cursor: pointer;
   vertical-align: baseline;
 }
@@ -1252,7 +1269,9 @@
 .gj-d-check {
   color: var(--green-bright);
   font-size: 12px;
-  margin-left: 2px;
+  align-self: center;
+  line-height: 1;
+  text-align: center;
   font-weight: 700;
 }
 .gj-blank-ans-pill {
@@ -1378,11 +1397,9 @@ tr.gj-jump-flash > td {
   justify-content: space-between;
   gap: 10px;
   flex-wrap: wrap;
-  margin: -2px 0 13px;
-  padding: 8px 12px;
+  padding: 0 0 0 8px;
   border-radius: 8px;
   background: #FFFBEB;
-  border: 1px solid #FDE68A;
   font-size: 12.5px;
   color: #78350F;
   line-height: 1.55;
@@ -1410,9 +1427,9 @@ tr.gj-jump-flash > td {
 }
 .gj-be-chip {
   display: inline-flex;
-  align-items: center;
+  align-items: baseline;
+  flex-wrap: wrap;
   gap: 3px;
-  padding: 0 4px 0 6px;
   margin: 0 2px;
   border-radius: 5px;
   line-height: 1.5;
@@ -1422,15 +1439,16 @@ tr.gj-jump-flash > td {
 }
 .gj-be-chip.is-orig {
   background: #ECFDF5;
-  border: 1px solid #86EFAC;
+  box-shadow: inset 0 0 0 1px #86EFAC;
   color: #166534;
 }
 .gj-be-chip.is-custom {
   background: #FFF7ED;
-  border: 1px solid #FDBA74;
+  box-shadow: inset 0 0 0 1px #FDBA74;
   color: #9A3412;
 }
 .gj-be-chip.is-disabled {
+  padding: 0 4px 0 6px;
   background: #F5F5F4;
   border: 1px dashed #A8A29E;
   color: #78716C;
@@ -1439,20 +1457,21 @@ tr.gj-jump-flash > td {
 .gj-be-text {
   user-select: text;
 }
+.gj-be-chip:not(.is-disabled) .gj-be-text {
+  border-bottom: 1.8px solid transparent;
+}
 .gj-be-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 17px;
+  align-self: center;
   height: 17px;
   padding: 0;
-  margin-left: 1px;
   border: none;
   border-radius: 999px;
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
-  flex-shrink: 0;
   transition: background 0.12s, color 0.12s, transform 0.1s;
 }
 .gj-be-btn:active { transform: scale(0.92); }
@@ -1522,6 +1541,30 @@ tr.gj-jump-flash > td {
   padding: 0 5px;
   margin-left: 5px;
   font-size: 11px;
+}
+/* Keep edit actions in the existing gutters so entering edit mode deep in
+   a lecture doesn't add one extra line per paragraph or table row above it. */
+@media (min-width: 641px) {
+  .gj-mode-blank [data-gj-slot]:has(> .gj-slot-edit-btn) { position: relative; }
+  .gj-mode-blank .gj-slot-edit-btn {
+    position: absolute;
+    top: 3px;
+    right: -21px;
+    justify-content: center;
+    width: 19px;
+    height: 20px;
+    padding: 0;
+    margin: 0;
+    font-size: 13px;
+  }
+  .gj-table-block .gj-slot-edit-btn {
+    top: 0;
+    right: 0;
+    width: 14px;
+    height: 18px;
+    border-radius: 4px;
+  }
+  .gj-slot-edit-btn > span { display: none; }
 }
 .gj-text-editor {
   display: flex;

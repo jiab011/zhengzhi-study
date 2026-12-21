@@ -46,7 +46,8 @@
   visibility: visible; position: relative; display: block; margin-top: 4px;
   width: fit-content; max-width: 100%; min-width: 0; padding: 6px 10px; white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.gj-table :is(td,th):has(.ta-note.is-inline) { position: relative; }
+:is(.gj-para-line,.gj-block,.xh-block-wrap,.qz-exp-body,.mcq-opt,.gj-mcq-opt,.mcq-stem,.gj-mcq-stem,.mcq-exp,.gj-mcq-exp,
+    .gj-table td,.gj-table th):has(.ta-note.is-inline) { position: relative; }
 :is(.mcq-opt,.gj-mcq-opt,.mcq-markable,.gj-mcq-markable,.qz-exp-body):has(.ta-note) { min-width: 0; }
 .ta-note.is-block[data-cell]::before { content: attr(data-cell); color: var(--note-edge); font-size: 11px; }
 .ta-note.is-block:not(.expanded) .ta-text {

@@ -851,7 +851,7 @@ async function bookReturn() {
 
 async function selectText(slot,quote) {
   await evaluate((slot,quote) => {
-    const el = document.querySelector('[data-ks-slot="'+slot+'"]');
+    const el = document.querySelector('[data-gj-slot="'+slot+'"]');
     el.scrollIntoView({block:'center',behavior:'instant'});
     const walker = document.createTreeWalker(el,NodeFilter.SHOW_TEXT);
     for (let n; (n = walker.nextNode());) {
@@ -878,6 +878,135 @@ async function saveNote(color,note) {
   await click('.ta-pop [data-save]');
   await until(() => !document.querySelector('.ta-pop.show'));
 }
+// Regressions involving scroll anchoring require actual text layout in Chrome.
+async function studyPositions() {
+  await size(900,900);
+  await go('/gongji?section=makesi');
+  for (const uid of ['gj-mk-u03','gj-mk-u04']) {
+    const toggle = '[data-gj-unit-toggle="'+uid+'"]';
+    await has(toggle);
+    await evaluate(s => document.querySelector(s+'[aria-expanded=false]')?.click(),toggle);
+  }
+  const para = '[data-gj-slot="gj-mk-u03-b01"]';
+  await selectText('gj-mk-u03-b01','运动');
+  await saveNote('amber','无条件的 绝对的 永恒的');
+  await has(para+' .gj-para-line .ta-note:is(.is-block,.is-inline)');
+  assert(await evaluate(s => {
+    const [,motion,time] = document.querySelector(s).querySelectorAll('.gj-para-line');
+    const note = motion.querySelector('[data-gj-ignore-offset].ta-note').getBoundingClientRect();
+    return note.top >= motion.getBoundingClientRect().top && note.bottom < time.getBoundingClientRect().top;
+  },para));
+
+  // Every in-flow note above this table used to add its height to scrollY.
+  await selectText('gj-mk-u04-b91','联系');
+  await saveNote('amber','事物之间的联系是客观存在的 笔记');
+  await has('[data-gj-slot="gj-mk-u04-b91"] .ta-note.is-block');
+  const blank = 'gj-mk-u04-b03-k02';
+  const slot = '[data-gj-slot="gj-mk-u04-b03-r02:c1"]';
+  for (const width of [1440,900]) {
+    await size(width,900);
+    await center(slot);
+    await delay(200);
+    const position = () => evaluate(s => [scrollY,document.querySelector(s).getBoundingClientRect().top],slot);
+    const before = await position();
+    for (const btn of ['[data-gj-blank-peek="'+blank+'"]','[data-gj-blank-reedit="'+blank+'"]',
+      '#gjGlobalEditBtn','#gjGlobalEditBtn']) {
+      await click(btn);
+      await delay(120);
+      assert.deepEqual(await position(),before,btn+' at '+width);
+    }
+  }
+
+  async function grade(id,answer,expectedFocus,wrong = false) {
+    const wrap = '['+(id.startsWith('gj-') ? 'data-gj-blank-wrap' : 'data-blank-wrap')+'="'+id+'"]';
+    await center(wrap);
+    await evaluate(s => document.querySelector(s+' input').focus({preventScroll:true}),wrap);
+    await send('Input.insertText',{text:answer});
+    const y = await evaluate(() => scrollY);
+    await press('Enter');
+    await has(wrap+(wrong ? ' .is-err' : ' .is-ok'));
+    await delay(100);
+    assert.deepEqual(await evaluate(() => {
+      const d = document.activeElement.dataset;
+      return [d.gjBlankInput || d.blankId || null,scrollY];
+    }),[expectedFocus,y],id);
+  }
+  await grade(blank,'形式和状态','gj-mk-u04-b03-k03');
+  await grade('gj-mk-u04-b03-k03','错误答案',null,true);
+  await grade('gj-mk-u04-b06-k03','内容决定形式',null);
+
+  const cell = '[data-gj-slot="gj-mk-u04-b03-r03:c0"]';
+  await click('.shell-draw-toggle');
+  await center(cell);
+  await delay(200);
+  const [x,y,sy] = await evaluate(s => {
+    const r = document.querySelector(s).getBoundingClientRect();
+    return [r.x+12,r.y+6,scrollY];
+  },cell);
+  for (let i=0;i<10;i++) {
+    await drag([x+7*i,y],[x+7*i+3,y+18]);
+    await delay(80);
+    assert.deepEqual(await evaluate(() => [scrollY,document.querySelectorAll('.shell-draw-path').length]),[sy,i+1]);
+  }
+  await click('.shell-draw-toggle');
+  await clean();
+
+  await go('/zhengzhi');
+  await has('[data-blank-id="b-3"]');
+  await grade('b-3','十九大','b-4');
+  await grade('b-9','国际地位',null);
+  await clean();
+  await evaluate(() => {
+    localStorage.removeItem('gongji_study_guest');
+    localStorage.removeItem('zhengzhi_lilun_study_guest');
+  });
+  console.log('PASS source row, stationary peek, edit mode and ink, forward-only Enter');
+}
+
+async function answerPositions() {
+  await size(1360,850);
+  await go('/moni');
+  await has(quiz);
+  // Seed earlier answers with visible notes. With no annotations this bug is silent.
+  await evaluate(sel => {
+    const ans = {}, expMarks = {};
+    for (const card of [...document.querySelectorAll(sel)].slice(0,6)) {
+      const id = card.dataset.qzQid;
+      ans[id] = {t:Date.now(),n:1,c:'A',ok:1};
+      const q = ZZQuizHighlight.parseBold(ZZQuizData.getQuestion('moni',id).explain).text.slice(0,2);
+      expMarks[id] = [{id:'a',kind:'note',start:0,end:2,note:'解析笔记\n第二行',q,t:Date.now()}];
+    }
+    localStorage.setItem('moni_study_guest',JSON.stringify({ans,expMarks}));
+  },quiz);
+  await go('/moni');
+  await until(() => document.querySelectorAll('.qz-exp .ta-note.is-block').length === 6);
+  assert(await evaluate(() => {
+    const note = document.querySelector('.qz-exp .ta-note');
+    const mark = note.closest('.qz-exp').querySelector('.ta-line');
+    const gap = note.getBoundingClientRect().top - mark.getBoundingClientRect().bottom;
+    return gap >= 0 && gap < 20;
+  }));
+  const cards = await order();
+  for (const no of [46,47,48]) {
+    const card = 'article[data-qz-qid="'+cards[no-1][0]+'"]';
+    const opt = card+' [data-qz-opt="B"]';
+    await center(opt);
+    const position = () => evaluate(s => [scrollY,document.querySelector(s).getBoundingClientRect().top],card);
+    const before = await position();
+    const point = await evaluate(s => {
+      const r = document.querySelector(s).getBoundingClientRect();
+      return [r.x+r.width/2,r.y+r.height/2];
+    },opt);
+    await drag(point,point);
+    await has(card+' .qz-exp');
+    await delay(150);
+    assert.deepEqual(await position(),before,'question '+no);
+  }
+  await clean();
+  await evaluate(() => localStorage.removeItem('moni_study_guest'));
+  console.log('PASS explanation note on selected line and stable question tops #46–48');
+}
+
 async function studyTools(user) {
   const key = studyKey(user), note = user ? '云端词条批注' : '游客词条批注';
   phase = 'study tools '+key;
@@ -1435,6 +1564,8 @@ try {
   await checkModules();
   await bookshelf();
   await idleSearch(publicIds.filter(id => id !== 'zhishiku'));
+  await studyPositions();
+  await answerPositions();
   await golden(1440,900);
   await golden(1280,720);
   await cross();
