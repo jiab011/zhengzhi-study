@@ -110,7 +110,6 @@
   var flashTarget = null;             // { blockId, quote }
   var flashTimer = null;
   var activeNote = null;              // { mode, targetKey, slotKey, blockId, anchorScope, anchorStart, anchorEnd, quote, hlQuote, hlStart, hlEnd, editId, color, rect, isEditing }
-  var hotNoteId = null;               // hovered noteId for bidirectional .is-hot sync
   var activePkSel = null;             // { pkId, start, end, orig }
   var justFinishedDragSelect = false;
   var dragSelectTimer = null;
@@ -535,6 +534,7 @@
       hl: {},
       notes: {},
       mcqMarks: {},
+      marginNotes: [],
       tipEdits: {},
       textEdits: {},
       drawings: {},
@@ -570,101 +570,15 @@
         if (filtered.length > 0) hlClean[bid] = filtered;
       });
     }
-    var notesClean = {};
-    if (raw.notes && typeof raw.notes === 'object' && !Array.isArray(raw.notes)) {
-      Object.keys(raw.notes).forEach(function (nk) {
-        var arr = raw.notes[nk];
-        if (!Array.isArray(arr)) return;
-        var byId = new Map();
-        var list = [];
-        for (var i = 0; i < arr.length; i++) {
-          var item = arr[i];
-          if (!item || typeof item !== 'object') continue;
-          var rawText = (typeof item.text === 'string' && item.text.trim())
-            ? item.text
-            : (typeof item.content === 'string' ? item.content : '');
-          if (!rawText.trim()) continue;
-          var nid = (typeof item.id === 'string' && item.id.trim()) ? item.id.trim() : ('n-' + i);
-          var rawAnchor = (typeof item.anchorText === 'string' && item.anchorText.trim())
-            ? item.anchorText
-            : (typeof item.quote === 'string' ? item.quote : '');
-          var anchorText = rawAnchor.trim().slice(0, 160);
-          var slotKey = typeof item.slotKey === 'string' ? item.slotKey.trim().slice(0, 160) : '';
-          var scope = (item.anchorScope === 'para' || item.anchorScope === 'cell' || item.anchorScope === 'table' || item.anchorScope === 'unit')
-            ? item.anchorScope
-            : '';
-          var noteStart = (typeof item.start === 'number' && Number.isInteger(item.start) && item.start >= 0)
-            ? item.start
-            : -1;
-          var noteEnd = (typeof item.end === 'number' && Number.isInteger(item.end) && noteStart >= 0 && item.end > noteStart)
-            ? item.end
-            : -1;
-          var anchorStart = (typeof item.anchorStart === 'number' && Number.isInteger(item.anchorStart) && item.anchorStart >= 0)
-            ? item.anchorStart
-            : noteStart;
-          if (noteStart < 0 && anchorStart >= 0 && anchorText) {
-            noteStart = anchorStart;
-            noteEnd = anchorStart + anchorText.length;
-          }
-          var color = normNoteColor(item.color);
-          var updatedAt = typeof item.updatedAt === 'number' && isFinite(item.updatedAt) ? item.updatedAt : 0;
-          var createdAt = (typeof item.createdAt === 'number' && isFinite(item.createdAt) && item.createdAt > 0)
-            ? item.createdAt
-            : updatedAt;
-          var cleanItem = {
-            id: nid,
-            slotKey: slotKey,
-            anchorText: anchorText,
-            anchorScope: scope,
-            quote: anchorText,
-            color: color,
-            text: rawText,
-            content: rawText,
-            createdAt: createdAt,
-            updatedAt: updatedAt,
-          };
-          if (anchorStart >= 0) cleanItem.anchorStart = anchorStart;
-          if (noteStart >= 0 && noteEnd > noteStart) {
-            cleanItem.start = noteStart;
-            cleanItem.end = noteEnd;
-          }
-          if (byId.has(nid)) {
-            var prevIdx = byId.get(nid);
-            if (updatedAt >= (list[prevIdx].updatedAt || 0)) list[prevIdx] = cleanItem;
-          } else {
-            byId.set(nid, list.length);
-            list.push(cleanItem);
-          }
-        }
-        if (list.length > 0) notesClean[nk] = list;
-      });
-    }
-    var mcqMarksClean = {};
-    if (raw.mcqMarks && typeof raw.mcqMarks === 'object' && !Array.isArray(raw.mcqMarks)) {
-      Object.keys(raw.mcqMarks).forEach(function (mkKey) {
-        if (typeof mkKey !== 'string' || mkKey.indexOf(':') === -1) return;
-        var arr = raw.mcqMarks[mkKey];
-        if (!Array.isArray(arr)) return;
-        var parsed = [];
-        for (var j = 0; j < arr.length; j++) {
-          var mk = arr[j];
-          if (!mk || typeof mk !== 'object') continue;
-          var s = Number(mk.start);
-          var e = Number(mk.end);
-          if (!Number.isInteger(s) || !Number.isInteger(e) || s < 0 || e <= s) continue;
-          var kind = mk.kind === 'hl' ? 'hl' : (mk.kind === 'note' ? 'note' : 'err');
-          var noteTxt = typeof mk.note === 'string' ? mk.note.trim().slice(0, 2000) : '';
-          if (kind === 'note' && !noteTxt) kind = 'err';
-          parsed.push({
-            start: s, end: e, kind, note: kind === 'note' ? noteTxt : '',
-            c: [1, 2].includes(mk.c) ? mk.c : 0, noteColor: normNoteColor(mk.noteColor),
-            q: typeof mk.q === 'string' ? mk.q : '', id: typeof mk.id === 'string' ? mk.id : '',
-            t: Number.isFinite(mk.t) ? mk.t : 0
-          });
-        }
-        parsed.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
-        if (parsed.length) mcqMarksClean[mkKey] = parsed;
-      });
+    // 原始笔记不补 ID、不去重、不覆盖别名或色号。读取视图另行校验位置。
+    function savedLists(input) {
+      const out = Object.create(null);
+      if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+      for (const [key, list] of Object.entries(input)) {
+        if (!Array.isArray(list) || key === 'prototype' || key in Object.prototype) continue;
+        out[key] = list.filter(n => n && typeof n === 'object' && !Array.isArray(n));
+      }
+      return out;
     }
     var tipEditsClean = {};
     if (raw.tipEdits && typeof raw.tipEdits === 'object' && !Array.isArray(raw.tipEdits)) {
@@ -705,8 +619,9 @@
       mcqEdits: ZZQuizState.cleanEdits(raw.mcqEdits),
       mcqs: raw.mcqs && typeof raw.mcqs === 'object' && !Array.isArray(raw.mcqs) ? Object.assign({}, raw.mcqs) : {},
       hl: hlClean,
-      notes: notesClean,
-      mcqMarks: mcqMarksClean,
+      notes: savedLists(raw.notes),
+      mcqMarks: savedLists(raw.mcqMarks),
+      marginNotes: ZZQuizState.cleanMargins(raw.marginNotes),
       tipEdits: tipEditsClean,
       textEdits: textEditsClean,
       drawings: drawingsClean,
@@ -740,6 +655,7 @@
       Object.keys(st.mcqs || {}).length > 0 ||
       Object.keys(st.hl || {}).length > 0 ||
       Object.keys(st.notes || {}).length > 0 ||
+      !!st.marginNotes?.length ||
       Object.keys(st.mcqMarks || {}).length > 0 ||
       Object.keys(st.tipEdits || {}).length > 0 ||
       Object.keys(st.textEdits || {}).length > 0 ||
@@ -752,7 +668,7 @@
     var userSt = normalizeState(userStateRaw);
     var guestSt = normalizeState(guestStateRaw);
     var merged = normalizeState(userSt);
-    var changed = false;
+    var changed = ZZQuizState.mergeMargins(merged, guestSt.marginNotes);
 
     ['blanks', 'pk', 'mcqs'].forEach(function (bucket) {
       var gMap = guestSt[bucket];
@@ -799,20 +715,21 @@
     Object.keys(guestSt.notes).forEach(function (nk) {
       var gList = guestSt.notes[nk];
       if (!Array.isArray(gList) || gList.length === 0) return;
-      var uList = Array.isArray(merged.notes[nk]) ? merged.notes[nk].slice() : [];
+      const existing = merged.notes[nk] || [];
+      var uList = existing.slice();
       var byId = new Map();
-      for (var i = 0; i < uList.length; i++) byId.set(uList[i].id, i);
+      for (var i = 0; i < uList.length; i++) if (uList[i].id) byId.set(uList[i].id, i);
       for (var j = 0; j < gList.length; j++) {
         var gn = gList[j];
-        if (byId.has(gn.id)) {
+        if (!gn.id && existing.some(n => !n.id && JSON.stringify(n) === JSON.stringify(gn))) continue;
+        if (gn.id && byId.has(gn.id)) {
           var existIdx = byId.get(gn.id);
           if ((gn.updatedAt || 0) > (uList[existIdx].updatedAt || 0)) {
-            uList[existIdx] = Object.assign({}, gn);
+            uList[existIdx] = { ...gn };
             changed = true;
           }
         } else {
-          byId.set(gn.id, uList.length);
-          uList.push(Object.assign({}, gn));
+          uList.push({ ...gn });
           changed = true;
         }
       }
@@ -822,20 +739,20 @@
     Object.keys(guestSt.mcqMarks).forEach(function (mkKey) {
       var gMarks = guestSt.mcqMarks[mkKey];
       if (!Array.isArray(gMarks) || gMarks.length === 0) return;
-      var uMarks = Array.isArray(merged.mcqMarks[mkKey]) ? merged.mcqMarks[mkKey].slice() : [];
+      const account = merged.mcqMarks[mkKey] || [];
+      var uMarks = account.slice();
       var addedAny = false;
       for (var i = 0; i < gMarks.length; i++) {
         var gm = gMarks[i];
-        var overlaps = uMarks.some(function (um) {
-          return gm.id ? gm.id === um.id : (um.start === gm.start && um.end === gm.end && um.kind === gm.kind && um.note === gm.note);
+        var overlaps = account.some(function (um) {
+          return gm.id ? gm.id === um.id : !um.id && JSON.stringify(um) === JSON.stringify(gm);
         });
         if (!overlaps) {
-          uMarks.push(Object.assign({}, gm));
+          uMarks.push({ ...gm });
           addedAny = true;
         }
       }
       if (addedAny) {
-        uMarks.sort(function (a, b) { return a.start - b.start || a.end - b.end; });
         merged.mcqMarks[mkKey] = uMarks;
         changed = true;
       }
@@ -965,19 +882,21 @@
     var pendingKey = getActiveStorageKey() + '_pending';
     syncDirty = false;
     setSyncDot('syncing');
-    window.ZZApi.putModuleState(MODULE_ID, state, !!keepalive).then(function (res) {
+    return window.ZZApi.putModuleState(MODULE_ID, state, !!keepalive).then(function (res) {
       if (seq !== authSeq) return;
       if (res && res.ok) {
         if (!syncDirty) {
           try { localStorage.removeItem(pendingKey); } catch (e) {}
         }
         setSyncDot('ok');
+        return true;
       }
-      else { syncDirty = true; setSyncDot('err'); }
+      else { syncDirty = true; setSyncDot('err'); return false; }
     }).catch(function () {
       if (seq !== authSeq) return;
       syncDirty = true;
       setSyncDot('err');
+      return false;
     });
   }
 
@@ -1779,116 +1698,137 @@
     return spans;
   }
 
-  // Resolve each note once per render. Keep its storage key for edits/deletes.
-  function groupBlockNotes(blockId, keys) {
-    var groups = new Map();
-    var seen = new Set();
-    function resolveSlot(key, quote) {
-      if (!quote) return '';
-      if (/^h:\d+$/.test(key)) key = blockId + ':' + key;
-      // A valid explicit selection wins even when several cells repeat the quote.
-      if (keys.includes(key) && slotMap.get(key).plainText.includes(quote)) return key;
-      var partial = '';
-      for (var i = 0; i < keys.length; i++) {
-        var plain = slotMap.get(keys[i]).plainText;
-        if (plain === quote) return keys[i];
-        if (!partial && plain.includes(quote)) partial = keys[i];
-      }
-      return partial;
+  // 手账沿原存储键回写，定位只在原槽内进行。无槽的旧表格注必须在整个块内唯一。
+  let margins;
+  function projectLecture(key, note, blocks, headers) {
+    const unit = unitMap.has(key);
+    const blockId = slotMap.get(key)?.blockId || key;
+    const uid = unit ? key : blockMap.get(blockId)?.unitId;
+    if (!uid || !headers.has(uid) || note.deleted) return;
+    const body = typeof note.text === 'string' && note.text.trim() ? note.text : note.content;
+    if (typeof body !== 'string' || !body.trim()) return;
+    const quote = String(note.anchorText || note.quote || '').trim();
+    const item = {
+      body, quote, color: note.color, editableQuote: unit,
+      change: ZZMarginNotes.journalChange(() => state, saveProjected, key, note, unit),
+    };
+    if (unit) {
+      // 手账标题可以改名，落在单元标题旁但不把标题伪装成选区。
+      return { ...item, el: headers.get(uid), verified: true, markerOnly: true };
     }
-    [blockId].concat(keys).forEach(function (noteKey) {
-      var notes = state.notes && state.notes[noteKey];
-      if (!Array.isArray(notes)) return;
-      notes.forEach(function (note) {
-        if (!note || !note.id || seen.has(note.id)) return;
-        seen.add(note.id);
-        var key = resolveSlot(note.slotKey || noteKey, (note.anchorText || note.quote || '').trim());
-        if (!groups.has(key)) groups.set(key, []);
-        groups.get(key).push({ noteKey: noteKey, note: note });
-      });
+    const block = blocks.get(blockId);
+    if (!block || globalEditMode || editingTipBlocks.has(blockId)) {
+      return { ...item, collapsed: true, headerEl: headers.get(uid) };
+    }
+    if (!quote) return item;
+    let explicit = note.slotKey || (slotMap.has(key) ? key : '');
+    if (/^h:\d+$/.test(explicit)) explicit = blockId + ':' + explicit;
+    const slots = [...block.querySelectorAll('[data-gj-slot]')].filter(el => {
+      if (explicit) return el.dataset.gjSlot === explicit;
+      return slotMap.get(el.dataset.gjSlot)?.plainText.includes(quote);
     });
-    return groups;
+    if (slots.length !== 1) return item;
+    const el = slots[0], plain = slotMap.get(el.dataset.gjSlot)?.plainText;
+    if (!plain) return item;
+    let start = [note.start, note.anchorStart].find((p, i) => Number.isInteger(p) && p >= 0 &&
+      plain.slice(p, !i && note.end != null ? note.end : p + quote.length) === quote);
+    if (start == null) {
+      start = plain.indexOf(quote);
+      if (start < 0 || start !== plain.lastIndexOf(quote)) return item;
+    }
+    const found = ZZMarginNotes.fragments(el, start, start + quote.length, node => {
+      const id = node.dataset.gjBlankWrap;
+      if (!id) return;
+      const b = blankMap.get(id);
+      return { length: b ? b.end - b.start : 0, masked: !!node.querySelector('input') };
+    });
+    return { ...item, ranges: found.ranges, verified: true, collapsed: found.masked, headerEl: block };
   }
 
-  function collectSlotNoteEntries(blockId, slotKey, groupedNotes) {
-    var meta = slotMap.get(slotKey);
-    if (!state.notes) return [];
-    var rawPairs = groupedNotes ? (groupedNotes.get(slotKey) || []) : (state.notes[blockId] || []).map(function (note) {
-      return { noteKey: blockId, note: note };
-    });
-
-    var out = [];
-    var plain = meta ? meta.plainText : '';
-    for (var k = 0; k < rawPairs.length; k++) {
-      var n = rawPairs[k].note;
-      var nk = rawPairs[k].noteKey;
-      var anchorText = (n.anchorText || n.quote || '').trim();
-      var text = (typeof n.text === 'string' && n.text.length > 0) ? n.text : (n.content || '');
-      if (!text.trim()) continue;
-      var color = normNoteColor(n.color);
-      var pos = -1;
-      if (anchorText) {
-        if (
-          Number.isInteger(n.start) &&
-          Number.isInteger(n.end) &&
-          n.start >= 0 &&
-          n.end > n.start &&
-          n.end <= plain.length &&
-          plain.slice(n.start, n.end) === anchorText
-        ) {
-          pos = n.start;
-        } else if (
-          Number.isInteger(n.anchorStart) &&
-          n.anchorStart >= 0 &&
-          plain.slice(n.anchorStart, n.anchorStart + anchorText.length) === anchorText
-        ) {
-          pos = n.anchorStart;
-        } else {
-          pos = plain.indexOf(anchorText);
+  function saveProjected() {
+    if (utf8ByteLength(JSON.stringify(state)) > MAX_STATE_BYTES) return false;
+    return persistState(false);
+  }
+  function studyAnchors() {
+    const quoteNotes = [], marginSlots = [], headers = new Map(), blocks = new Map(), questions = new Map();
+    const questionHeaders = new Map();
+    function slot(el, blockId, part, label, rowId) {
+      if (el && !globalEditMode) marginSlots.push({ el, blockId, rowId, part, label });
+    }
+    for (const el of contentRoot.querySelectorAll('[data-gj-unit-toggle]')) {
+      const uid = el.dataset.gjUnitToggle;
+      headers.set(uid, el.querySelector('.gj-unit-title'));
+      for (const mid of unitMap.get(uid)?.mcqIds || []) questionHeaders.set(mid, headers.get(uid));
+      slot(el, uid, 'header', '单元');
+    }
+    for (const el of contentRoot.querySelectorAll('[data-gj-block]')) {
+      const id = el.dataset.gjBlock;
+      blocks.set(id, el);
+      if (el.matches('.gj-table-block')) {
+        slot(el.querySelector('.gj-table-caption'), id, 'caption', '表格标题');
+        slot(el.querySelector('thead'), id, 'thead', '表头');
+        for (const tr of el.querySelectorAll('tr[data-gj-row]')) {
+          if (tr.dataset.gjRow) slot(tr, id, 'row', '表格行', tr.dataset.gjRow);
         }
-      }
-      out.push({
-        id: n.id,
-        noteKey: nk,
-        inMultiSlotBlock: !!groupedNotes && !!slotKey,
-        note: n,
-        color: color,
-        anchorText: anchorText,
-        text: text,
-        start: pos,
-        end: pos !== -1 ? (pos + anchorText.length) : -1,
-        anchored: pos !== -1,
-      });
+      } else slot(el, id, 'paragraph', '段落');
     }
-    return out;
-  }
-
-  function renderNoteCapsuleHtml(entry, isStack, showQuote) {
-    var attrs = 'data-gj-note-id="' + esc(entry.id) + '" data-gj-note-key="' + esc(entry.noteKey) + '"';
-    var prefix = showQuote && entry.anchorText ? entry.anchorText + ' · ' : '';
-    return ta.note(prefix + entry.text, entry.color, attrs, 'gj-nt', entry.anchorText);
-  }
-
-  function emitCapsulesEndingInRange(anchoredNotes, rangeStart, rangeEnd, emittedSet) {
-    if (!anchoredNotes || anchoredNotes.length === 0) return '';
-    var ending = [];
-    for (var i = 0; i < anchoredNotes.length; i++) {
-      var ne = anchoredNotes[i];
-      if (!emittedSet.has(ne.id) && ne.end > rangeStart && ne.end <= rangeEnd) {
-        ending.push(ne);
+    for (const [key, notes] of Object.entries(state.notes)) {
+      for (const n of notes) {
+        const item = projectLecture(key, n, blocks, headers);
+        if (item) quoteNotes.push(item);
       }
     }
-    if (ending.length === 0) return '';
-    var html = '';
-    for (var j = 0; j < ending.length; j++) {
-      emittedSet.add(ending[j].id);
-      html += renderNoteCapsuleHtml(ending[j], j > 0, false);
+    for (const el of contentRoot.querySelectorAll('[data-gj-mcq-card]')) {
+      const mid = el.dataset.gjMcqCard;
+      questions.set(mid, el);
+      slot(el.querySelector('.gj-mcq-stem'), mid, 'stem', '题干');
+      slot(el.querySelector('.gj-mcq-exp'), mid, 'exp', '解析');
+      for (const target of el.querySelectorAll('[data-gj-mcq-mark]')) {
+        if (state.mcqMarks[target.dataset.gjMcqMark]?.length) quoteNotes.push(...ZZMarginNotes.markNotes(target, mcqData));
+      }
     }
-    return html;
+    // 收起单元时题卡会从 DOM 移除，仍计入抽屉，只显示所属标题，不带出答案。
+    for (const [key, list] of Object.entries(state.mcqMarks)) {
+      const [mid, part] = key.split(':');
+      const card = questions.get(mid);
+      const headerEl = card?.querySelector('.gj-mcq-stem') || questionHeaders.get(mid);
+      if (!headerEl || (card && (part !== 'exp' || card.querySelector('.gj-mcq-exp')))) continue;
+      for (const m of list) {
+        if (m.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ collapsed: true, headerEl });
+      }
+    }
+    const marginNotes = [];
+    for (const n of state.marginNotes) {
+      const t = n.target, block = t.blockId, mcq = questions.get(block);
+      const headerEl = headers.get(blockMap.get(block)?.unitId || block) || questionHeaders.get(block);
+      if (!mcq && !headerEl) continue;
+      const folded = globalEditMode || (mcq ? t.part === 'exp' && !mcq.querySelector('.gj-mcq-exp') :
+        !headers.has(block) && !blocks.has(block));
+      marginNotes.push(folded ? { ...n, collapsed: true, headerEl: headerEl || mcq } : n);
+    }
+    return { quoteNotes, marginSlots, marginNotes };
   }
 
-  // Safely slice a single text token against slot-local highlight, flash, inline note marks & bold ranges without overlapping tags
-  function renderTextTokenWithSpans(token, slotKey, spans, anchoredNotes, emittedSet, boldRanges) {
+  function mountMargins() {
+    if (reading) return;
+    try {
+      const pref = JSON.parse(localStorage.getItem(getActiveStorageKey() + '_sidebar'));
+      if (pref) {
+        state.ui.sidebar = { unit: pref.unit !== false, quiz: pref.quiz === true };
+        sizeSidebar();
+      }
+    } catch {}
+    margins = ZZMarginNotes.mountStudy({
+      moduleId: MODULE_ID, paperEl: document.getElementById('gjMain'), contentEl: contentRoot, getAnchors: studyAnchors,
+      getObstructions: () => ({ directory: sidebar, topbar: subbar, drawing: draw.isOn() }),
+      getState: () => state, maxBytes: MAX_STATE_BYTES, save: saveProjected,
+      sync: () => currentUser && cloudReady ? flushCloudSync(false) : true,
+      saveLocal: () => persistState(true),
+    });
+  }
+
+  // Only highlights, search results and bold text participate in inline layout.
+  function renderTextTokenWithSpans(token, slotKey, spans, boldRanges) {
     var slotStart = token.start;
     var slotEnd = token.end;
     var relevantSpans = [];
@@ -1897,15 +1837,6 @@
         var sp = spans[i];
         if (sp.end > slotStart && sp.start < slotEnd) {
           relevantSpans.push(sp);
-        }
-      }
-    }
-    var relevantNotes = [];
-    if (anchoredNotes && anchoredNotes.length > 0) {
-      for (var n = 0; n < anchoredNotes.length; n++) {
-        var ne = anchoredNotes[n];
-        if (ne.end > slotStart && ne.start < slotEnd) {
-          relevantNotes.push(ne);
         }
       }
     }
@@ -1918,7 +1849,7 @@
         }
       }
     }
-    if (relevantSpans.length === 0 && relevantNotes.length === 0 && relevantBold.length === 0) return esc(token.text);
+    if (relevantSpans.length === 0 && relevantBold.length === 0) return esc(token.text);
 
     var pts = [slotStart, slotEnd];
     for (var j = 0; j < relevantSpans.length; j++) {
@@ -1926,12 +1857,6 @@
       var e = Math.min(slotEnd, relevantSpans[j].end);
       if (pts.indexOf(s) === -1) pts.push(s);
       if (pts.indexOf(e) === -1) pts.push(e);
-    }
-    for (var m = 0; m < relevantNotes.length; m++) {
-      var ns = Math.max(slotStart, relevantNotes[m].start);
-      var nePos = Math.min(slotEnd, relevantNotes[m].end);
-      if (pts.indexOf(ns) === -1) pts.push(ns);
-      if (pts.indexOf(nePos) === -1) pts.push(nePos);
     }
     for (var bi = 0; bi < relevantBold.length; bi++) {
       var bs = Math.max(slotStart, relevantBold[bi].start);
@@ -1958,14 +1883,6 @@
         }
       }
 
-      var noteMatch = null;
-      for (var q = 0; q < relevantNotes.length; q++) {
-        var nCand = relevantNotes[q];
-        if (nCand.start <= segS && nCand.end >= segE) {
-          if (!noteMatch || nCand.end === segE) noteMatch = nCand;
-        }
-      }
-
       var isBold = false;
       for (var bj = 0; bj < relevantBold.length; bj++) {
         if (relevantBold[bj].start <= segS && relevantBold[bj].end >= segE) {
@@ -1978,12 +1895,6 @@
       if (isBold) {
         inner = '<strong class="gj-term-bold">' + inner + '</strong>';
       }
-      if (noteMatch) {
-        var isFinalSeg = segE === noteMatch.end;
-        var nmCls = 'gj-nm' + (isFinalSeg ? '' : ' is-cont') + (hotNoteId && hotNoteId === noteMatch.id ? ' is-hot' : '');
-        inner = '<span class="' + nmCls + '" data-c="' + esc(noteMatch.color) + '" data-gj-note-id="' + esc(noteMatch.id) + '" data-gj-note-key="' + esc(noteMatch.noteKey) + '">' + inner + '</span>';
-      }
-
       if (flashMatch) {
         out += '<mark class="gj-span-flash">' + inner + '</mark>';
       } else if (hlMatch) {
@@ -1991,20 +1902,6 @@
         out += '<mark class="gj-hl gj-hl-c' + hlMatch.c + '" data-gj-rm-hl="' + esc(rmKey) + '|' + hlMatch.hlIdx + '" title="点击取消重点高亮">' + inner + '</mark>';
       } else {
         out += inner;
-      }
-
-      if (emittedSet && relevantNotes.length > 0) {
-        var endingHere = [];
-        for (var u = 0; u < relevantNotes.length; u++) {
-          var endCand = relevantNotes[u];
-          if (endCand.end === segE && !emittedSet.has(endCand.id)) {
-            endingHere.push(endCand);
-          }
-        }
-        for (var v = 0; v < endingHere.length; v++) {
-          emittedSet.add(endingHere[v].id);
-          out += renderNoteCapsuleHtml(endingHere[v], v > 0, false);
-        }
       }
     }
     return out;
@@ -2056,7 +1953,7 @@
     return ranges;
   }
 
-  function renderSlotNormalRangeHtml(plainText, rangeStart, rangeEnd, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges) {
+  function renderSlotNormalRangeHtml(plainText, rangeStart, rangeEnd, active, slotKey, spans, boldRanges) {
     var html = '';
     var pos = rangeStart;
     for (var i = 0; i < active.length; i++) {
@@ -2071,7 +1968,7 @@
           start: pos,
           end: abStart,
         };
-        html += renderTextTokenWithSpans(gapTok, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+        html += renderTextTokenWithSpans(gapTok, slotKey, spans, boldRanges);
       }
       var flashed = false;
       for (var j = 0; j < spans.length; j++) {
@@ -2081,7 +1978,6 @@
         }
       }
       html += renderBlankHtml(ab, flashed);
-      html += emitCapsulesEndingInRange(anchoredNotes, abStart, abEnd, emittedSet);
       pos = abEnd;
     }
     if (pos < rangeEnd) {
@@ -2091,21 +1987,16 @@
         start: pos,
         end: rangeEnd,
       };
-      html += renderTextTokenWithSpans(tailTok, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+      html += renderTextTokenWithSpans(tailTok, slotKey, spans, boldRanges);
     }
-    html += emitCapsulesEndingInRange(anchoredNotes, rangeEnd, rangeEnd + 1, emittedSet);
     return html;
   }
 
-  function renderSlotNormalHtml(slotKey, blockId, groupedNotes) {
+  function renderSlotNormalHtml(slotKey, blockId) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
     var active = getSlotActiveBlanks(slotKey);
     var spans = buildSlotHighlightSpans(slotKey, blockId);
-    var slotNotes = collectSlotNoteEntries(blockId, slotKey, groupedNotes);
-    var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
-    var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
-    var emittedSet = new Set();
     var boldRanges = meta.boldRanges || [];
     var lineRanges = getSlotLineRanges(meta.plainText);
     var html = '';
@@ -2113,27 +2004,17 @@
     if (lineRanges) {
       for (var li = 0; li < lineRanges.length; li++) {
         var lr = lineRanges[li];
-        var lineInner = renderSlotNormalRangeHtml(meta.plainText, lr.start, lr.end, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
+        var lineInner = renderSlotNormalRangeHtml(meta.plainText, lr.start, lr.end, active, slotKey, spans, boldRanges);
         var lineCls = 'gj-para-line' + (lr.end === lr.start ? ' is-empty' : '');
         html += '<span class="' + lineCls + '"' + (li > 0 ? ' data-gj-nl-before="1"' : '') + '>' + lineInner + '</span>';
       }
     } else {
-      html = renderSlotNormalRangeHtml(meta.plainText, 0, meta.plainText.length, active, slotKey, spans, anchoredNotes, emittedSet, boldRanges);
-    }
-
-    for (var k = 0; k < anchoredNotes.length; k++) {
-      if (!emittedSet.has(anchoredNotes[k].id)) {
-        emittedSet.add(anchoredNotes[k].id);
-        html += renderNoteCapsuleHtml(anchoredNotes[k], true, false);
-      }
-    }
-    for (var u = 0; u < unanchoredNotes.length; u++) {
-      html += renderNoteCapsuleHtml(unanchoredNotes[u], true, true);
+      html = renderSlotNormalRangeHtml(meta.plainText, 0, meta.plainText.length, active, slotKey, spans, boldRanges);
     }
     return html;
   }
 
-  function renderSlotEditRangeHtml(plainText, rangeStart, rangeEnd, chips, slotKey, anchoredNotes, emittedSet, boldRanges) {
+  function renderSlotEditRangeHtml(plainText, rangeStart, rangeEnd, chips, slotKey, boldRanges) {
     var inner = '';
     var pos = rangeStart;
     for (var j = 0; j < chips.length; j++) {
@@ -2148,7 +2029,7 @@
           start: pos,
           end: chStart,
         };
-        inner += renderTextTokenWithSpans(editGapTok, slotKey, [], anchoredNotes, emittedSet, boldRanges);
+        inner += renderTextTokenWithSpans(editGapTok, slotKey, [], boldRanges);
       }
       if (ch.kind === 'orig' || ch.kind === 'custom') {
         // Keep the same text and action widths as the input and its 看 button.
@@ -2161,7 +2042,6 @@
         inner += '<span class="gj-be-chip is-disabled"><span class="gj-be-text">' + esc(ch.text) + '</span>' +
           '<button type="button" class="gj-be-btn is-add" data-gj-be-restore="' + esc(ch.id) + '" data-gj-ignore-offset="1" title="恢复为原挖空" aria-label="恢复原挖空"></button></span>';
       }
-      inner += emitCapsulesEndingInRange(anchoredNotes, chStart, chEnd, emittedSet);
       pos = chEnd;
     }
     if (pos < rangeEnd) {
@@ -2171,20 +2051,15 @@
         start: pos,
         end: rangeEnd,
       };
-      inner += renderTextTokenWithSpans(editTailTok, slotKey, [], anchoredNotes, emittedSet, boldRanges);
+      inner += renderTextTokenWithSpans(editTailTok, slotKey, [], boldRanges);
     }
-    inner += emitCapsulesEndingInRange(anchoredNotes, rangeEnd, rangeEnd + 1, emittedSet);
     return inner;
   }
 
-  function renderSlotEditHtml(slotKey, groupedNotes) {
+  function renderSlotEditHtml(slotKey) {
     var meta = slotMap.get(slotKey);
     if (!meta) return '';
     var active = getSlotActiveBlanks(slotKey);
-    var slotNotes = collectSlotNoteEntries(meta.blockId, slotKey, groupedNotes);
-    var anchoredNotes = slotNotes.filter(function (ne) { return ne.anchored; });
-    var unanchoredNotes = slotNotes.filter(function (ne) { return !ne.anchored; });
-    var emittedSet = new Set();
     var boldRanges = meta.boldRanges || [];
     var chips = active.map(function (ab) {
       return {
@@ -2211,22 +2086,12 @@
     if (lineRanges) {
       for (var li = 0; li < lineRanges.length; li++) {
         var lr = lineRanges[li];
-        var editLineHtml = renderSlotEditRangeHtml(meta.plainText, lr.start, lr.end, chips, slotKey, anchoredNotes, emittedSet, boldRanges);
+        var editLineHtml = renderSlotEditRangeHtml(meta.plainText, lr.start, lr.end, chips, slotKey, boldRanges);
         var lineCls = 'gj-para-line' + (lr.end === lr.start ? ' is-empty' : '');
         inner += '<span class="' + lineCls + '"' + (li > 0 ? ' data-gj-nl-before="1"' : '') + '>' + editLineHtml + '</span>';
       }
     } else {
-      inner = renderSlotEditRangeHtml(meta.plainText, 0, meta.plainText.length, chips, slotKey, anchoredNotes, emittedSet, boldRanges);
-    }
-
-    for (var k = 0; k < anchoredNotes.length; k++) {
-      if (!emittedSet.has(anchoredNotes[k].id)) {
-        emittedSet.add(anchoredNotes[k].id);
-        inner += renderNoteCapsuleHtml(anchoredNotes[k], true, false);
-      }
-    }
-    for (var u = 0; u < unanchoredNotes.length; u++) {
-      inner += renderNoteCapsuleHtml(unanchoredNotes[u], true, true);
+      inner = renderSlotEditRangeHtml(meta.plainText, 0, meta.plainText.length, chips, slotKey, boldRanges);
     }
     return '<span class="gj-be-slot" data-gj-be-slot="' + esc(slotKey) + '">' + inner + '</span>';
   }
@@ -2236,12 +2101,6 @@
     if (kind === '做题方法') return ' is-fangfa';
     if (kind === '公式') return ' is-gongshi';
     return '';
-  }
-
-  function renderUnmatchedNotes(blockId, groupedNotes) {
-    return collectSlotNoteEntries(blockId, '', groupedNotes).map(function (note) {
-      return renderNoteCapsuleHtml(note, true, true);
-    }).join('');
   }
 
   function renderSlotEditTriggerBtnHtml(slotKey, compact, title) {
@@ -2288,16 +2147,15 @@
     if (block.type === 'heading') {
       var lvl = parsed.level || 3;
       var tag = lvl === 1 ? 'h1' : (lvl === 2 ? 'h2' : (lvl === 4 ? 'h4' : 'h3'));
-      var hNotes = groupBlockNotes(blockId, [parsed.slotKey]);
       var isHeadingTextEditing = isEditMode && editingTextSlots.has(parsed.slotKey);
       var hInner = isHeadingTextEditing
         ? renderSlotTextEditorHtml(parsed.slotKey, true, 2)
-        : renderSlotNormalHtml(parsed.slotKey, blockId, hNotes) +
+        : renderSlotNormalHtml(parsed.slotKey, blockId) +
           (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.slotKey, true, '编辑标题文字') : '');
       return (
         '<div class="gj-block gj-heading-block gj-heading-block-l' + lvl + (isHeadingTextEditing ? ' is-text-editing' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           '<' + tag + ' class="gj-heading gj-heading-l' + lvl + '" data-gj-slot="' + esc(parsed.slotKey) + '">' + hInner + '</' + tag + '>' +
-          renderUnmatchedNotes(blockId, hNotes) +
+
         '</div>'
       );
     }
@@ -2317,17 +2175,13 @@
     }
 
     if (block.type === 'table') {
-      var keys = parsed.headerKeys.slice();
-      if (parsed.titleKey) keys.push(parsed.titleKey);
-      parsed.rows.forEach(function (row) { keys.push.apply(keys, row.cellSlotKeys); });
-      var groupedNotes = groupBlockNotes(blockId, keys);
       var cols = parsed.headerKeys;
       var colCount = cols.length > 0 ? cols.length : (parsed.rows.length > 0 ? parsed.rows[0].cellSlotKeys.length : 0);
       var thead = cols.length > 0
         ? '<thead><tr>' + cols.map(function (key) {
           var thInner = (isEditMode && editingTextSlots.has(key))
             ? renderSlotTextEditorHtml(key, true, 2)
-            : renderSlotNormalHtml(key, blockId, groupedNotes) +
+            : renderSlotNormalHtml(key, blockId) +
               (isEditMode ? renderSlotEditTriggerBtnHtml(key, true, '编辑表头文字') : '');
           return '<th scope="col" data-gj-slot="' + esc(key) + '">' + thInner + '</th>';
         }).join('') + '</tr></thead>'
@@ -2338,8 +2192,8 @@
             var tdInner = (isEditMode && editingTextSlots.has(cSlotKey))
               ? renderSlotTextEditorHtml(cSlotKey, true, 3)
               : (isEditMode
-                  ? renderSlotEditHtml(cSlotKey, groupedNotes) + renderSlotEditTriggerBtnHtml(cSlotKey, true, '编辑单元格文字')
-                  : renderSlotNormalHtml(cSlotKey, blockId, groupedNotes));
+                  ? renderSlotEditHtml(cSlotKey) + renderSlotEditTriggerBtnHtml(cSlotKey, true, '编辑单元格文字')
+                  : renderSlotNormalHtml(cSlotKey, blockId));
             return '<td data-gj-slot="' + esc(cSlotKey) + '">' + tdInner + '</td>';
           }).join('') +
         '</tr>';
@@ -2348,7 +2202,7 @@
       if (parsed.titleKey) {
         var capInner = (isEditMode && editingTextSlots.has(parsed.titleKey))
           ? renderSlotTextEditorHtml(parsed.titleKey, true, 2)
-          : renderSlotNormalHtml(parsed.titleKey, blockId, groupedNotes) +
+          : renderSlotNormalHtml(parsed.titleKey, blockId) +
             (isEditMode ? renderSlotEditTriggerBtnHtml(parsed.titleKey, true, '编辑表格标题') : '');
         captionHtml = '<div class="gj-table-caption gj-table-title" data-gj-slot="' + esc(parsed.titleKey) + '">' + capInner + '</div>';
       }
@@ -2356,7 +2210,7 @@
       return (
         '<div class="gj-block gj-table-block' + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '" data-gj-hl-block="' + esc(blockId) + '">' +
           captionHtml +
-          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' + renderUnmatchedNotes(blockId, groupedNotes) +
+          '<div class="gj-table-scroll"><table class="gj-table" data-cols="' + colCount + '">' + thead + tbody + '</table></div>' +
         '</div>'
       );
     }
@@ -2395,7 +2249,6 @@
     var kindKey = registerAnnotationSlot(blockId, entry.unitId, 'kind', kind);
     var tipTitleKey = registerAnnotationSlot(blockId, entry.unitId, 'title', tipTitle);
     var textKey = registerAnnotationSlot(blockId, entry.unitId, 'text', tipText);
-    var tipNotes = groupBlockNotes(blockId, [kindKey, tipTitleKey, textKey]);
     var tipEditBtnHtml = isEditMode
       ? '<button class="gj-tip-edit-btn is-visible' + (hasTipEdit ? ' is-edited' : '') + '" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑提示卡文字">✎ 改字</button>'
       : '<button class="gj-tip-edit-btn" type="button" data-gj-tip-edit="' + esc(blockId) + '" data-gj-ignore-offset="1" title="编辑个人卡片">编辑</button>';
@@ -2403,42 +2256,14 @@
     return (
       '<div class="gj-block gj-tip' + tipKindClass(kind) + (hasTipEdit ? ' is-customized' : '') + flashCls + '" data-block-id="' + esc(blockId) + '" data-gj-block="' + esc(blockId) + '">' +
         '<div class="gj-tip-head">' +
-          '<span class="gj-tip-kind" data-gj-slot="' + esc(kindKey) + '">' + renderSlotNormalHtml(kindKey, blockId, tipNotes) + '</span>' +
-          (tipTitle ? '<span class="gj-tip-title" data-gj-slot="' + esc(tipTitleKey) + '">' + renderSlotNormalHtml(tipTitleKey, blockId, tipNotes) + '</span>' : '') +
+          '<span class="gj-tip-kind" data-gj-slot="' + esc(kindKey) + '">' + renderSlotNormalHtml(kindKey, blockId) + '</span>' +
+          (tipTitle ? '<span class="gj-tip-title" data-gj-slot="' + esc(tipTitleKey) + '">' + renderSlotNormalHtml(tipTitleKey, blockId) + '</span>' : '') +
           tipEditBtnHtml +
         '</div>' +
-        '<div class="gj-tip-text" data-gj-slot="' + esc(textKey) + '">' + renderSlotNormalHtml(textKey, blockId, tipNotes) + '</div>' +
-        renderUnmatchedNotes(blockId, tipNotes) +
+        '<div class="gj-tip-text" data-gj-slot="' + esc(textKey) + '">' + renderSlotNormalHtml(textKey, blockId) + '</div>' +
+
       '</div>'
     );
-  }
-
-  // ===== Render Unit-Level Compact Journal Note Capsules =====
-  function renderUnitNotesHtml(unitId) {
-    var list = state.notes && state.notes[unitId];
-    if (!Array.isArray(list) || list.length === 0) return '';
-    var u = unitMap.get(unitId);
-    var uTitle = u && u.title ? u.title : '';
-    return list.map(function (n) {
-      var anchorText = (n.anchorText || n.quote || '').trim();
-      var text = (typeof n.text === 'string' && n.text.length > 0) ? n.text : (n.content || '');
-      if (!text.trim()) return '';
-      var showTag = !!(anchorText && anchorText !== uTitle && anchorText !== '单元手账笔记' && anchorText !== '手账笔记');
-      var entry = {
-        id: n.id,
-        noteKey: unitId,
-        note: n,
-        color: normNoteColor(n.color),
-        anchorText: anchorText,
-        text: text,
-      };
-      return '<span class="gj-nt-unit-item">' + renderNoteCapsuleHtml(entry, false, showTag) + '</span>';
-    }).join('');
-  }
-
-  function rerenderUnitNotes(unitId) {
-    var el = contentRoot.querySelector('[data-gj-unit-notes="' + cssEsc(unitId) + '"]');
-    if (el) el.innerHTML = renderUnitNotesHtml(unitId);
   }
 
   // ===== Render & Grade 排坑手册 Item =====
@@ -2892,11 +2717,11 @@
   }
 
   function renderMcqExplanationText(raw, key) {
-    return ta.render(raw, state.mcqMarks[key], true, 'gj-exp-kw');
+    return ta.render(raw, state.mcqMarks[key], true, 'gj-exp-kw', true);
   }
 
   function renderMcqMarkedText(text, key) {
-    return ta.render(text, state.mcqMarks[key]);
+    return ta.render(text, state.mcqMarks[key], false, '', true);
   }
 
   function mcqHasAnyMarks(mcqId) {
@@ -3187,7 +3012,7 @@
     if (narrow.matches) drawerOpen = !drawerOpen;
     else {
       (state.ui.sidebar ||= {})[activeView] = sidebar.hidden;
-      saveState(true);
+      try { localStorage.setItem(getActiveStorageKey() + '_sidebar', JSON.stringify(state.ui.sidebar)); } catch {}
     }
     sizeSidebar();
   };
@@ -4033,7 +3858,7 @@
       var isBlock = globalBlockMeta.has(targetKey);
       for (var j = 0; j < list.length; j++) {
         var n = list[j];
-        if (!n) continue;
+        if (!n || n.deleted) continue;
         var nFields = [];
         var qTxt = n.anchorText || n.quote || '';
         var cTxt = n.text || n.content || '';
@@ -4464,7 +4289,6 @@
           (actionsHtml ? '<div class="gj-sub-actions" data-gj-xh-actions="' + esc(u.id) + '">' + actionsHtml + '</div>' : '') +
           renderUnitXhRibbonHtml(u.id) +
         '</div>' +
-        '<div class="gj-unit-notes" data-gj-unit-notes="' + esc(u.id) + '">' + renderUnitNotesHtml(u.id) + '</div>' +
         '<div class="gj-blocks">' + blocksHtml + '</div>' +
       '</section>'
     );
@@ -4892,7 +4716,6 @@
       variant: 'lecture', rect: activeNote.rect, value: opts.content, color,
       editableQuote: activeNote.editableQuote, quote: activeNote.quote,
       highlight: activeNote.hlQuote ? applyHighlightColor : null,
-      remove: activeNote.editId ? deleteActiveJournalNote : null,
       save: saveJournalNote
     });
   }
@@ -4911,52 +4734,30 @@
     if (anchorStart >= 0 && anchorEnd <= anchorStart && anchorText) {
       anchorEnd = anchorStart + anchorText.length;
     }
-    var editId = activeNote.editId;
     color = normNoteColor(color);
     var now = Date.now();
 
     if (!state.notes || typeof state.notes !== 'object') state.notes = {};
     const prior = state.notes[targetKey];
-    state.notes[targetKey] = (prior || []).map(n => ({ ...n }));
-
-    if (editId) {
-      var existing = state.notes[targetKey].find(function (n) { return n.id === editId; });
-      if (existing) {
-        existing.anchorText = anchorText;
-        existing.quote = anchorText;
-        existing.color = color;
-        existing.text = content;
-        existing.content = content;
-        if (slotKey && !existing.slotKey) existing.slotKey = slotKey;
-        if (anchorScope && !existing.anchorScope) existing.anchorScope = anchorScope;
-        if (!Number.isInteger(existing.start) && anchorStart >= 0 && anchorEnd > anchorStart) {
-          existing.anchorStart = anchorStart;
-          existing.start = anchorStart;
-          existing.end = anchorEnd;
-        }
-        if (!existing.createdAt) existing.createdAt = existing.updatedAt || now;
-        existing.updatedAt = now;
-      }
-    } else {
-      var newItem = {
-        id: 'n-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-        slotKey: slotKey,
-        anchorText: anchorText,
-        anchorScope: anchorScope,
-        quote: anchorText,
-        color: color,
-        text: content,
-        content: content,
-        createdAt: now,
-        updatedAt: now,
-      };
-      if (anchorStart >= 0) newItem.anchorStart = anchorStart;
-      if (anchorStart >= 0 && anchorEnd > anchorStart) {
-        newItem.start = anchorStart;
-        newItem.end = anchorEnd;
-      }
-      state.notes[targetKey].push(newItem);
+    state.notes[targetKey] = (prior || []).slice();
+    var newItem = {
+      id: 'n-' + now.toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+      slotKey: slotKey,
+      anchorText: anchorText,
+      anchorScope: anchorScope,
+      quote: anchorText,
+      color: color,
+      text: content,
+      content: content,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (anchorStart >= 0) newItem.anchorStart = anchorStart;
+    if (anchorStart >= 0 && anchorEnd > anchorStart) {
+      newItem.start = anchorStart;
+      newItem.end = anchorEnd;
     }
+    state.notes[targetKey].push(newItem);
 
     if (utf8ByteLength(JSON.stringify(state)) > MAX_STATE_BYTES || saveState() === false) {
       if (prior) state.notes[targetKey] = prior;
@@ -4965,101 +4766,8 @@
     }
     closeHlPopover();
     try { window.getSelection().removeAllRanges(); } catch (e) {}
-    if (blockId && blockMap.has(blockId)) {
-      rerenderBlock(blockId);
-    } else if (unitMap.has(targetKey)) {
-      rerenderUnitNotes(targetKey);
-    } else if (slotKey && slotMap.has(slotKey)) {
-      rerenderBlock(slotMap.get(slotKey).blockId);
-    }
-    showToast(editId ? '已更新手账笔记' : '已保存手账笔记');
-  }
-
-  function deleteActiveJournalNote() {
-    if (!activeNote || !activeNote.editId) return;
-    var targetKey = activeNote.targetKey;
-    var blockId = activeNote.blockId;
-    var slotKey = activeNote.slotKey;
-    var editId = activeNote.editId;
-
-    var removed = false;
-    var list = state.notes && state.notes[targetKey];
-    if (Array.isArray(list)) {
-      var nextList = list.filter(function (n) { return n.id !== editId; });
-      if (nextList.length !== list.length) {
-        removed = true;
-        if (nextList.length === 0) delete state.notes[targetKey];
-        else state.notes[targetKey] = nextList;
-      }
-    }
-    if (!removed && slotKey && slotKey !== targetKey && state.notes && Array.isArray(state.notes[slotKey])) {
-      var sList = state.notes[slotKey];
-      var nextS = sList.filter(function (n) { return n.id !== editId; });
-      if (nextS.length !== sList.length) {
-        removed = true;
-        if (nextS.length === 0) delete state.notes[slotKey];
-        else state.notes[slotKey] = nextS;
-      }
-    }
-
-    if (!removed) return false;
-    if (saveState() === false) {
-      if (list) state.notes[targetKey] = list;
-      if (sList) state.notes[slotKey] = sList;
-      return false;
-    }
-    if (hotNoteId === editId) hotNoteId = null;
-    closeHlPopover();
-    if (blockId && blockMap.has(blockId)) {
-      rerenderBlock(blockId);
-    } else if (unitMap.has(targetKey)) {
-      rerenderUnitNotes(targetKey);
-    } else if (slotKey && slotMap.has(slotKey)) {
-      rerenderBlock(slotMap.get(slotKey).blockId);
-    }
-    showToast('已删除手账笔记');
-  }
-
-  function findNoteByKeyAndId(noteKey, noteId) {
-    if (!state.notes || !noteId) return null;
-    if (noteKey && Array.isArray(state.notes[noteKey])) {
-      var direct = state.notes[noteKey].find(function (n) { return n.id === noteId; });
-      if (direct) return { noteKey: noteKey, note: direct };
-    }
-    var keys = Object.keys(state.notes);
-    for (var i = 0; i < keys.length; i++) {
-      var arr = state.notes[keys[i]];
-      if (!Array.isArray(arr)) continue;
-      var hit = arr.find(function (n) { return n.id === noteId; });
-      if (hit) return { noteKey: keys[i], note: hit };
-    }
-    return null;
-  }
-
-  function openExistingNoteEditor(noteKey, noteId, anchorRect) {
-    var found = findNoteByKeyAndId(noteKey, noteId);
-    if (!found) return false;
-    var nk = found.noteKey;
-    var n = found.note;
-    var bId = blockMap.has(nk) ? nk : (n.slotKey && slotMap.has(n.slotKey) ? slotMap.get(n.slotKey).blockId : null);
-    openNotePopover({
-      mode: 'edit',
-      targetKey: nk,
-      slotKey: n.slotKey || (slotMap.has(nk) ? nk : ''),
-      blockId: bId,
-      anchorScope: n.anchorScope || (unitMap.has(nk) ? 'unit' : 'para'),
-      anchorStart: typeof n.start === 'number' ? n.start : (typeof n.anchorStart === 'number' ? n.anchorStart : -1),
-      anchorEnd: typeof n.end === 'number' ? n.end : -1,
-      quote: n.anchorText || n.quote || '',
-      hlQuote: '',
-      editId: n.id,
-      editableQuote: unitMap.has(nk),
-      color: normNoteColor(n.color),
-      content: (typeof n.text === 'string' && n.text.length > 0) ? n.text : (n.content || ''),
-      rect: anchorRect,
-      startEditing: true,
-    });
-    return true;
+    margins?.refresh();
+    showToast('已保存手账笔记');
   }
 
   function isOffsetIgnoredNode(node) {
@@ -5192,7 +4900,7 @@
     return String(fallbackStr || '');
   }
 
-  ta.bind(contentRoot, '[data-gj-mcq-mark]', function (slot) {
+  function mcqData(slot) {
     const key = slot.dataset.gjMcqMark;
     return {
       list: state.mcqMarks[key] || [],
@@ -5208,7 +4916,8 @@
         rerenderMcq(key.split(':')[0]);
       }
     };
-  });
+  }
+  ta.bind(contentRoot, '[data-gj-mcq-mark]', mcqData);
 
 
   function handlePkDragSelection(pkTextEl, range) {
@@ -5645,7 +5354,7 @@
       var preservedTextEdits = state.textEdits || {};
       var preservedDrawings = state.drawings || {};
       var preservedUi = state.ui || { section: activeSectionId, view: activeView, unitId: '' };
-      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, marginNotes: state.marginNotes });
       state.hl = preservedHl;
       state.notes = preservedNotes;
       state.mcqMarks = preservedMcqMarks;
@@ -5698,32 +5407,6 @@
         draw.setOn(false);
       }
     }
-  });
-
-  // Bidirectional hover sync between .gj-nm and .gj-nt
-  function setHotNote(noteId) {
-    if (hotNoteId === noteId) return;
-    if (hotNoteId) {
-      var prevEls = contentRoot.querySelectorAll('[data-gj-note-id="' + cssEsc(hotNoteId) + '"]');
-      for (var i = 0; i < prevEls.length; i++) prevEls[i].classList.remove('is-hot');
-    }
-    hotNoteId = noteId || null;
-    if (hotNoteId) {
-      var nextEls = contentRoot.querySelectorAll('[data-gj-note-id="' + cssEsc(hotNoteId) + '"]');
-      for (var j = 0; j < nextEls.length; j++) nextEls[j].classList.add('is-hot');
-    }
-  }
-
-  contentRoot.addEventListener('mouseover', function (e) {
-    var hit = e.target && e.target.closest ? e.target.closest('.gj-nm[data-gj-note-id], .gj-nt[data-gj-note-id]') : null;
-    if (hit && hit.closest && hit.closest('.gj-mode-blank')) {
-      setHotNote(null);
-      return;
-    }
-    setHotNote(hit ? hit.dataset.gjNoteId : null);
-  });
-  contentRoot.addEventListener('mouseleave', function () {
-    setHotNote(null);
   });
 
   // Content Root Interactions
@@ -6119,25 +5802,6 @@
       return;
     }
 
-    // Click .gj-nm or .gj-nt to edit existing inline journal note (checked BEFORE highlight removal!)
-    var noteTargetEl = e.target.closest('.gj-nm[data-gj-note-id], .gj-nt[data-gj-note-id]');
-    if (noteTargetEl) {
-      if (noteTargetEl.closest('.gj-mode-blank')) return;
-      if (justFinishedDragSelect) return;
-      var selNote = window.getSelection && window.getSelection();
-      if (selNote && !selNote.isCollapsed && selNote.toString().trim().length > 0) return;
-      e.stopPropagation();
-      var nid = noteTargetEl.dataset.gjNoteId;
-      var nkey = noteTargetEl.dataset.gjNoteKey;
-      var anchorEl = noteTargetEl;
-      if (noteTargetEl.classList.contains('gj-nt')) {
-        var linkedNm = contentRoot.querySelector('.gj-nm[data-gj-note-id="' + cssEsc(nid) + '"]');
-        if (linkedNm) anchorEl = linkedNm;
-      }
-      openExistingNoteEditor(nkey, nid, anchorEl.getBoundingClientRect());
-      return;
-    }
-
     // Remove highlight on click
     var rmHl = e.target.closest('[data-gj-rm-hl]');
     if (rmHl) {
@@ -6525,6 +6189,8 @@
 
   async function hydrateUserState(user, skipSectionSwitch, preloadedServerOverrides) {
     var seq = ++authSeq;
+    margins?.destroy();
+    margins = null;
     overridesReady = overridesDirty = overridesSaving = false;
     clearTimeout(overridesSaveTimer);
     currentUser = user;
@@ -6605,9 +6271,10 @@
     if (cloudReady && hasProgressEntries(guestState)) {
       try {
         if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
-          if (Object.keys(mergeRes.deferredInk).length) {
-            localStorage.setItem(GUEST_KEY, JSON.stringify({ drawings: mergeRes.deferredInk }));
-            showToast('笔迹合并超限，未同步的笔迹已保留在游客记录中，请精简后重试', 4500);
+          const rest = ZZQuizState.unmergedMargins(state, guestState);
+          if (Object.keys(mergeRes.deferredInk).length || rest.length) {
+            localStorage.setItem(GUEST_KEY, JSON.stringify({ drawings: mergeRes.deferredInk, marginNotes: rest }));
+            showToast('超限的笔迹或页边笔记已保留在游客记录中，请精简后重试', 4500);
           } else localStorage.removeItem(GUEST_KEY);
         }
       } catch (e) {}
@@ -6635,6 +6302,7 @@
           ZZKnowledge.accessChanged();
           searchInput.disabled = true;
           await hydrateUserState(user, false);
+          mountMargins();
           searchInput.disabled = false;
           connectKnowledge(true);
         },
@@ -6696,6 +6364,7 @@
       updateViewButtons();
       updateGlobalEditButtonUI();
       await selectSection(initialSec, false);
+      mountMargins();
       searchInput.disabled = reading;
       const navigated = await connectKnowledge(!!meRes?.ok);
       if (!navigated && activeView === 'unit' && unitMap.has(state.ui.unitId)) {

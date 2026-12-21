@@ -7,6 +7,7 @@
   <script src="/assets/js/core/return-anchor.js"></script>
   <link rel="stylesheet" href="/assets/css/tokens.css">
   <link rel="stylesheet" href="/assets/css/text-annotator.css">
+  <link rel="stylesheet" href="/assets/css/margin-notes.css">
   <link rel="stylesheet" href="/assets/css/shell.css">
   <link rel="stylesheet" href="/assets/css/knowledge.css">
   <link rel="stylesheet" href="/modules/zhishiku/zhishiku.css">
@@ -84,7 +85,7 @@
   (() => {
     const scripts = ['knowledge-search'];
     if (!window.ZZReturnAnchor.reader) {
-      scripts.push('note-popover', 'text-annotator-pop', 'shell-timer', 'shell-draw', 'api', 'auth');
+      scripts.push('quiz-state', 'note-popover', 'text-annotator-pop', 'margin-notes', 'shell-timer', 'shell-draw', 'api', 'auth');
     }
     for (const src of [...scripts.map(name => '/assets/js/core/' + name + '.js'), '/modules/zhishiku/zhishiku.js']) {
       const script = document.createElement('script');

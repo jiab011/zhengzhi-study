@@ -115,7 +115,7 @@
   let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
 
   function emptyState() {
-    return { blanks: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, notes: {}, xhHighlights: {} };
+    return { blanks: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, notes: {}, marginNotes: [], xhHighlights: {} };
   }
   function normalizeStateObj(parsed) {
     if (!parsed || typeof parsed !== 'object') return emptyState();
@@ -126,6 +126,7 @@
       mcqs: parsed.mcqs && typeof parsed.mcqs === 'object' ? parsed.mcqs : {},
       mcqMarks: parsed.mcqMarks && typeof parsed.mcqMarks === 'object' ? parsed.mcqMarks : {},
       notes: parsed.notes && typeof parsed.notes === 'object' ? parsed.notes : {},
+      marginNotes: ZZQuizState.cleanMargins(parsed.marginNotes),
       xhHighlights: parsed.xhHighlights && typeof parsed.xhHighlights === 'object' ? parsed.xhHighlights : {},
     };
   }
@@ -165,7 +166,8 @@
     if (!IS_ONLINE || !currentUser || !syncDirty) return;
     syncDirty = false;
     setSyncDot('syncing');
-    fetch('/api/modules/zhengzhi/state', {
+    const owner = currentUser;
+    return fetch('/api/modules/zhengzhi/state', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
@@ -173,9 +175,14 @@
       body: JSON.stringify({ state }),
     }).then(async r => {
       await r.json();
-      if (r.ok) setSyncDot('ok');
-      else setSyncDot('err');
-    }).catch(() => setSyncDot('err'));
+      if (owner !== currentUser) return false;
+      if (!r.ok) throw Error();
+      setSyncDot('ok');
+      return true;
+    }).catch(() => {
+      if (owner === currentUser) { syncDirty = true; setSyncDot('err'); }
+      return false;
+    });
   }
 
   function saveState(requireLocal = false) {
@@ -836,7 +843,7 @@
     // ===== Render Personal Marked Text for MCQ =====
     const ta = window.ZZTextAnnotator;
     function renderMarkedText(text, marks) {
-      return ta.render(text, marks);
+      return ta.render(text, marks, false, '', true);
     }
 
     // Compute which options A/B/C/D are auto-eliminated based on user's personal ✓/✗ flags on ①②③④ statements
@@ -968,7 +975,7 @@
 
       const expHtml = showExp
         ? '<div class="mcq-exp"><b>简要解析：</b><span data-mcq-mark-target="' + m.id + '|exp">' +
-          ta.render(m.explanation, spans.exp, true) + '</span></div>'
+          ta.render(m.explanation, spans.exp, true, '', true) + '</span></div>'
         : '';
 
       return '<div class="mcq-card' + cardCls + '" data-mcq-card="' + m.id + '">' +
@@ -1094,7 +1101,6 @@
     function renderXhBlockWrapHtml(blockKey, isEditMode) {
       return '<div class="xh-block-wrap" data-xh-block="' + esc(blockKey) + '">' +
         renderXhBlockMainHtml(blockKey, isEditMode) +
-        '<div class="xh-notes-slot" data-notes-for="' + esc(blockKey) + '">' + renderNotesForBlock(blockKey) + '</div>' +
       '</div>';
     }
 
@@ -1138,7 +1144,6 @@
       const el = document.querySelector('[data-xh-block-main="' + blockKey + '"]');
       if (el) {
         el.outerHTML = renderXhBlockMainHtml(blockKey, editingBlankUnits.has(meta.unitId));
-        rerenderBlockNotes(blockKey);
       }
     }
 
@@ -1152,35 +1157,104 @@
       if (secEl) secEl.innerHTML = renderUnitXhSectionInnerHtml(uid);
     }
 
-    // Older notes may only carry a quote. Resolve it only when unambiguous.
-    function noteTarget(blockKey, note) {
-      const target = note.targets?.at?.(-1);
-      if (target || !note.quote) return target;
+    let margins;
+    function saveProjected() {
+      if (new Blob([JSON.stringify({ state })]).size > 2 * 1024 * 1024) return false;
+      return saveState(true);
+    }
+
+    function lectureProjection(blockKey, el, n) {
       const meta = blockMetaMap.get(blockKey);
-      const start = meta.fullText.indexOf(note.quote);
-      if (start < 0 || start !== meta.fullText.lastIndexOf(note.quote)) return;
-      const end = start + note.quote.length;
-      const part = meta.parts.find(p => p.start < end && end <= p.end);
-      if (part) return { segKey: part.segKey, end: end - part.start };
-    }
-
-    function renderNotesForBlock(blockKey) {
-      const list = state.notes?.[blockKey];
-      if (!list || list.length === 0) return '';
-      return list.map(n => {
-        const target = noteTarget(blockKey, n);
-        const attrs = 'data-note-edit="' + esc(blockKey) + '|' + esc(n.id) + '"';
-        const anchor = target ? ' data-ta-seg="' + esc(target.segKey) + '" data-ta-end="' + esc(target.end) + '"' : '';
-        return ta.note(n.content, n.color, attrs + anchor, '', n.quote);
-      }).join('');
-    }
-
-    function rerenderBlockNotes(blockKey) {
-      const slot = document.querySelector('[data-notes-for="' + blockKey + '"]');
-      if (slot) {
-        for (const note of slot.parentElement.querySelectorAll('[data-note-edit]')) note.remove();
-        slot.innerHTML = renderNotesForBlock(blockKey);
+      const item = {
+        quote: typeof n.quote === 'string' ? n.quote : '', body: n.content || n.text, color: n.color, headerEl: el,
+        change: ZZMarginNotes.journalChange(() => state, saveProjected, blockKey, n),
+      };
+      if (!meta || !el) return item;
+      if (editingBlankUnits.has(meta.unitId)) return { ...item, collapsed: true };
+      const spans = [];
+      if (Array.isArray(n.targets) && n.targets.length) {
+        for (const target of n.targets) {
+          const p = meta.parts.find(part => part.segKey === target?.segKey);
+          if (!p || !Number.isInteger(target.start) || !Number.isInteger(target.end) ||
+              target.start < 0 || target.end <= target.start || target.end > p.end - p.start) return item;
+          spans.push([p.start + target.start, p.start + target.end]);
+        }
+        const clean = text => text.replace(/\s+/g, ' ').trim();
+        const selected = spans.map(([a,b]) => meta.fullText.slice(a,b)).join('');
+        const full = meta.fullText.slice(spans[0][0], spans.at(-1)[1]);
+        if (item.quote && ![clean(selected), clean(full)].includes(clean(item.quote))) return item;
+      } else if (item.quote) {
+        const start = meta.fullText.indexOf(item.quote);
+        if (start < 0 || start !== meta.fullText.lastIndexOf(item.quote)) return item;
+        spans.push([start, start + item.quote.length]);
       }
+      const ranges = [];
+      for (const [a, b] of spans) {
+        const found = ZZMarginNotes.fragments(el, a, b, node => {
+          const blank = blankMap.get(node.dataset.blankWrap);
+          if (blank) return { length: blank.end - blank.start, masked: !!node.querySelector('input') };
+        });
+        if (found.masked) return { ...item, collapsed: true };
+        if (!found.ranges.length) return item;
+        ranges.push(...found.ranges);
+      }
+      return { ...item, ranges, verified: true };
+    }
+
+    function studyAnchors() {
+      const quoteNotes = [], marginSlots = [], marginNotes = [];
+      const blocks = new Map(), questions = new Map();
+      function slot(el, blockId, part, label) {
+        if (el) marginSlots.push({ el, blockId, part, label });
+      }
+      for (const card of contentRoot.querySelectorAll('[data-unit-id]')) {
+        slot(card.querySelector('.unit-header'), card.dataset.unitId, 'header', '单元');
+      }
+      for (const el of contentRoot.querySelectorAll('[data-xh-content]')) {
+        const key = el.dataset.xhContent;
+        blocks.set(key, el);
+        if (!editingBlankUnits.has(blockMetaMap.get(key)?.unitId)) slot(el.parentElement, key, 'paragraph', '段落');
+      }
+      for (const [key, notes] of Object.entries(state.notes)) {
+        if (!Array.isArray(notes)) continue;
+        for (const n of notes) {
+          if (n && !n.deleted && (n.content || n.text)) quoteNotes.push(lectureProjection(key, blocks.get(key), n));
+        }
+      }
+      for (const card of contentRoot.querySelectorAll('[data-mcq-card]')) {
+        const id = card.dataset.mcqCard;
+        questions.set(id, card);
+        const stem = card.querySelector('.mcq-stem'), exp = card.querySelector('.mcq-exp');
+        slot(stem, id, 'stem', '题干');
+        slot(exp, id, 'exp', '解析');
+        const spans = state.mcqMarks[id]?.spans;
+        if (!spans) continue;
+        for (const el of card.querySelectorAll('[data-mcq-mark-target]')) {
+          quoteNotes.push(...ZZMarginNotes.markNotes(el, mcqData));
+        }
+        if (!exp && Array.isArray(spans.exp)) for (const m of spans.exp) {
+          if (m?.kind === 'note' && !m.deleted && m.note) quoteNotes.push({ collapsed: true, headerEl: stem });
+        }
+      }
+      for (const n of state.marginNotes) {
+        const { blockId, part } = n.target;
+        const card = questions.get(blockId);
+        const folded = part === 'exp' && card && !card.querySelector('.mcq-exp');
+        const editing = editingBlankUnits.has(blockMetaMap.get(blockId)?.unitId);
+        marginNotes.push(folded || editing ? { ...n, collapsed: true, headerEl: card || blocks.get(blockId) } : n);
+      }
+      return { quoteNotes, marginNotes, marginSlots };
+    }
+
+    function mountMargins() {
+      if (ZZReturnAnchor.reader) return;
+      margins = ZZMarginNotes.mountStudy({
+        moduleId: 'zhengzhi', paperEl: contentRoot.closest('main'), contentEl: contentRoot, getAnchors: studyAnchors,
+        getObstructions: () => ({ directory: document.getElementById('tocSidebar'),
+          topbar: document.querySelector('.topbar'), drawing: window.ZZShell?.draw?.isOn() }),
+        getState: () => state, save: saveProjected, saveLocal: saveLocalOnly,
+        sync: () => IS_ONLINE && currentUser ? flushCloudSync(false) : true,
+      });
     }
 
     // ===== Initial Full Render (All 60 Units Top-to-Bottom) =====
@@ -1704,25 +1778,26 @@
       evaluatePkEdits(pkKey, false);
     }
 
-    ta.bind(contentRoot, '[data-mcq-mark-target]', slot => {
+    function mcqData(slot) {
       const [mid, key] = slot.dataset.mcqMarkTarget.split('|');
       return {
         list: state.mcqMarks[mid]?.spans?.[key] || [],
         set(list) {
-          const mark = state.mcqMarks[mid] ||= { flags: {}, spans: {} };
-          mark.spans ||= {};
-          const prior = mark.spans[key];
+          const prior = state.mcqMarks[mid];
+          const mark = { flags: {}, ...prior, spans: { ...prior?.spans } };
           if (list.length) mark.spans[key] = list;
           else delete mark.spans[key];
-          if (saveState(true) === false) {
-            if (prior) mark.spans[key] = prior;
-            else delete mark.spans[key];
+          state.mcqMarks[mid] = mark;
+          if (saveProjected() === false) {
+            if (prior) state.mcqMarks[mid] = prior;
+            else delete state.mcqMarks[mid];
             return false;
           }
           rerenderMcqCard(mid);
         }
       };
-    });
+    }
+    ta.bind(contentRoot, '[data-mcq-mark-target]', mcqData);
 
     // Unified mouseup handler for BOTH 排坑手册 AND 选择题 personal markup!
     contentRoot.addEventListener('mouseup', (e) => {
@@ -1756,9 +1831,7 @@
 
       // 3. Check 消化清单 block text
       const xhBlockEl = e.target.closest('[data-xh-block]');
-      if (xhBlockEl && !e.target.closest('.xh-notes-slot,.ta-note,input.blank-input')) {
-        const notesSlot = xhBlockEl.querySelector('.xh-notes-slot');
-        if (notesSlot && (notesSlot.contains(range.startContainer) || notesSlot.contains(range.endContainer))) return;
+      if (xhBlockEl && !e.target.closest('input.blank-input')) {
         if (!xhBlockEl.contains(range.startContainer) || !xhBlockEl.contains(range.endContainer)) return;
 
         const blockKey = xhBlockEl.dataset.xhBlock;
@@ -1844,33 +1917,24 @@
 
     function saveXhNote(content, color) {
       if (!activeXhNote) return false;
-      const { blockKey, quote, editId } = activeXhNote;
+      const { blockKey, quote } = activeXhNote;
       if (!state.notes) state.notes = {};
       const prior = state.notes[blockKey];
-      state.notes[blockKey] = (prior || []).map(n => ({ ...n }));
-      if (editId) {
-        const target = state.notes[blockKey].find(n => n.id === editId);
-        if (target) {
-          target.content = content;
-          target.color = color;
-          target.updatedAt = Date.now();
-        }
-      } else {
-        state.notes[blockKey].push({
-          id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
-          quote, color, targets: activeXhNote.hlTargets,
-          content,
-          updatedAt: Date.now(),
-        });
-      }
-      if (saveState(true) === false) {
+      state.notes[blockKey] = (prior || []).slice();
+      state.notes[blockKey].push({
+        id: 'n-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6),
+        quote, color, targets: activeXhNote.hlTargets,
+        content,
+        updatedAt: Date.now(),
+      });
+      if (saveProjected() === false) {
         if (prior) state.notes[blockKey] = prior;
         else delete state.notes[blockKey];
         return false;
       }
       closeAllPopovers();
       try { window.getSelection().removeAllRanges(); } catch (e) {}
-      rerenderBlockNotes(blockKey);
+      margins?.refresh();
     }
 
     function applyXhHighlight(c) {
@@ -1885,15 +1949,6 @@
       closeAllPopovers();
       try { window.getSelection().removeAllRanges(); } catch (e) {}
       rerenderXhBlock(blockKey);
-    }
-
-    function deleteXhNote(blockKey, noteId) {
-      const list = state.notes?.[blockKey];
-      if (!list) return;
-      state.notes[blockKey] = list.filter(n => n.id !== noteId);
-      if (!state.notes[blockKey].length) delete state.notes[blockKey];
-      if (saveState(true) === false) { state.notes[blockKey] = list; return false; }
-      rerenderBlockNotes(blockKey);
     }
 
     document.addEventListener('mousedown', (e) => {
@@ -2008,22 +2063,6 @@
         }
         return;
       }
-
-      // -1. Edit or delete a 消化清单 expansion note
-      const noteEditBtn = e.target.closest('[data-note-edit]');
-      if (noteEditBtn) {
-        const [blockKey, noteId] = noteEditBtn.dataset.noteEdit.split('|');
-        const note = (state.notes?.[blockKey] || []).find(n => n.id === noteId);
-        if (note) {
-          closeAllPopovers();
-          activeXhNote = { blockKey, quote: note.quote, editId: noteId, hlTargets: [] };
-          ta.open({ variant: 'lecture', value: note.content, color: note.color,
-            rect: noteEditBtn.getBoundingClientRect(), focus: noteEditBtn, save: saveXhNote,
-            remove: () => deleteXhNote(blockKey, noteId) });
-        }
-        return;
-      }
-
 
       // 1. Click on graded/revealed blank -> re-edit in black text (ignore if user was drag-selecting for notes!)
       const reedit = e.target.closest('[data-blank-reedit]');
@@ -2401,7 +2440,7 @@
       if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记与重点高亮会自动保留）')) return;
       const preservedNotes = state.notes || {};
       const preservedHl = state.xhHighlights || {};
-      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits });
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, marginNotes: state.marginNotes, mcqMarks: state.mcqMarks });
       state.notes = preservedNotes;
       state.xhHighlights = preservedHl;
       if (!currentUser) {
@@ -2693,6 +2732,8 @@
     }
 
     function applyLoggedInUser(user, serverState) {
+      closeAllPopovers();
+      margins?.destroy();
       currentUser = user;
       confirmed = true;
       window.ZZShell?.draw?.setUser?.(user);
@@ -2701,13 +2742,17 @@
       state = normalizeStateObj(serverState);
       const guest = loadStateFromStorage(GUEST_KEY);
       let merged = ZZQuizState.mergeEdits(state, guest.mcqEdits);
+      const local = loadStateFromStorage(getActiveStorageKey());
+      if (ZZQuizState.mergeMargins(state, local.marginNotes)) merged = true;
+      if (ZZQuizState.mergeMargins(state, guest.marginNotes)) merged = true;
       // Imports are a union. Keep the account's existing flags and every distinct guest note.
       function combine(dst, src) {
         for (const [key, items] of Object.entries(src || {})) {
-          if (!Array.isArray(items)) continue;
-          const list = dst[key] ||= [];
+          if (!Array.isArray(items) || key in Object.prototype) continue;
+          const list = Array.isArray(dst[key]) ? dst[key] : (dst[key] = []);
+          const existing = list.slice();
           for (const it of items) {
-            if (list.some(old => it.id ? it.id === old.id : JSON.stringify(old) === JSON.stringify(it))) continue;
+            if (!it || existing.some(old => old && (it.id ? it.id === old.id : JSON.stringify(old) === JSON.stringify(it)))) continue;
             list.push(it);
             merged = true;
           }
@@ -2716,8 +2761,14 @@
       combine(state.notes, guest.notes);
       combine(state.xhHighlights, guest.xhHighlights);
       for (const [mid, mark] of Object.entries(guest.mcqMarks)) {
-        const own = state.mcqMarks[mid] ||= { flags: mark.flags || {}, spans: {} };
-        combine(own.spans ||= {}, mark.spans);
+        if (!mark || mid in Object.prototype) continue;
+        const own = state.mcqMarks[mid];
+        if (!own) {
+          state.mcqMarks[mid] = mark;
+          merged = true;
+        } else {
+          combine(own.spans ||= {}, mark.spans);
+        }
       }
       const editedIds = Object.keys(guest.mcqEdits);
       for (const id of editedIds) {
@@ -2734,9 +2785,11 @@
         saveState();
         flushCloudSync(false);
       } else saveLocalOnly();
-      if (editedIds.length || merged) {
+      if (editedIds.length || merged || guest.marginNotes.length) {
         guest.mcqEdits = {};
         guest.notes = {};
+        guest.marginNotes = ZZQuizState.unmergedMargins(state, guest);
+        if (guest.marginNotes.length) showToast('未合并的页边笔记已保留在游客记录中');
         guest.xhHighlights = {};
         guest.mcqMarks = {};
         try {
@@ -2747,6 +2800,7 @@
       }
       renderAuthArea();
       renderAll();
+      mountMargins();
       if (knowledge) {
         knowledge.dispose(true);
         ZZKnowledge.accessChanged();
@@ -2773,6 +2827,8 @@
         } else {
           try { localStorage.removeItem(LOCAL_CUR_USER_KEY); } catch (err) {}
         }
+        closeAllPopovers();
+        margins?.destroy();
         currentUser = null;
         knowledge?.dispose(true);
         ZZKnowledge.accessChanged();
@@ -2785,6 +2841,7 @@
         state = loadStateFromStorage(GUEST_KEY);
         renderAuthArea();
         renderAll();
+        mountMargins();
       }
     });
 
@@ -2934,6 +2991,7 @@
     searchInput.disabled = true;
     renderAll();
     if (!ZZReturnAnchor.reader) await initSession();
+    if (!margins) mountMargins();
 
     if ('IntersectionObserver' in window) {
       let activeToc = null;

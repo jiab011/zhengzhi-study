@@ -855,13 +855,13 @@
     const list = [...(st.expMarks?.[id] || []), ...legacy];
     return {
       list,
-      html: () => global.ZZTextAnnotator.render(raw, list, true, 'qz-exp-kw'),
+      html: () => global.ZZTextAnnotator.render(raw, list, true, 'qz-exp-kw', usesMargins(env, id)),
       set(next) {
         if (!slot?.isConnected || env.explanations.get(id) !== raw) return false;
         const marks = st.expMarks ||= Object.create(null);
         const prior = marks[id], priorHl = st.hl?.[id]?.exp;
         for (const m of legacy) if (!next.includes(m)) HL.removeRangeAt(st, id, 'exp', text, m.start, m.end);
-        marks[id] = next.filter(m => !m.legacy);
+        marks[id] = next.filter(m => !legacy.includes(m));
         if (!marks[id].length) delete marks[id];
         // Avoid writing a rejected draft into local storage before rolling back.
         const tooLarge = new Blob([JSON.stringify(st)]).size > global.ZZQuizState.HARD_LIMIT;
@@ -875,6 +875,58 @@
         slot.innerHTML = expData(env, id).html();
       }
     };
+  }
+
+  // 仅开刷模拟题已揭示的解析参与投影。混合卷内的受控题不生成自由笔记。
+  function usesMargins(env, id) {
+    return env.cfg.moduleId === 'moni' && global.ZZMarginNotes && !/^(?:xc-|xingce)/i.test(id);
+  }
+
+  function attachExplanationMargins(container, env) {
+    let paper, instance;
+    const selector = '.qz-exp [data-ta-exp]';
+    const eligible = el => usesMargins(env, el.dataset.taExp) &&
+      el.closest('[data-draw-source]')?.dataset.drawSource !== 'xingce';
+    const data = el => expData(env, el.dataset.taExp, el);
+    function anchors() {
+      const quoteNotes = [], marginSlots = [], ids = new Set();
+      for (const slot of paper.querySelectorAll(selector)) {
+        if (!eligible(slot)) continue;
+        const blockId = slot.dataset.taExp;
+        if (ids.has(blockId)) continue;
+        ids.add(blockId);
+        marginSlots.push({ el: slot.closest('.qz-exp'), blockId, part: 'exp', label: '解析' });
+        quoteNotes.push(...global.ZZMarginNotes.markNotes(slot, data, 'lecture'));
+      }
+      const marginNotes = (stateOf(env.cfg).marginNotes || []).filter(n =>
+        n.target.part === 'exp' && ids.has(n.target.blockId));
+      return { quoteNotes, marginNotes, marginSlots };
+    }
+    function update() {
+      const first = [...container.querySelectorAll(selector)].find(eligible);
+      const next = first && (first.closest('.qz-list,.qz-wb') || container);
+      if (next === paper) return;
+      instance?.destroy();
+      paper = next;
+      if (!paper) return;
+      instance = global.ZZMarginNotes.mountStudy({
+        moduleId: 'moni', paperEl: paper, getAnchors: anchors, getState: env.cfg.getState,
+        save: () => env.cfg.save(), saveLocal: () => env.cfg.save(true), sync: env.cfg.syncMargins,
+        getObstructions() {
+          const sheet = container.querySelector('.qz-sheet')?.getBoundingClientRect();
+          const bars = document.querySelectorAll('.topbar,.qz-subbar,.qz-exam-bar');
+          const top = Math.max(0, ...[...bars].map(el => el.getBoundingClientRect().bottom));
+          return { top, right: sheet?.width && sheet.left < innerWidth ? innerWidth - sheet.left : 0,
+            drawing: global.ZZShell?.draw?.isOn() };
+        },
+      });
+    }
+    const observer = new MutationObserver(records => {
+      if (records.some(r => !r.target.closest?.('.shell-draw-layer'))) update();
+    });
+    observer.observe(container, { childList: true, subtree: true });
+    update();
+    return () => { observer.disconnect(); instance?.destroy(); };
   }
 
   // ---------- 成绩单 ----------
@@ -1047,6 +1099,9 @@
       env.explanations = new Map();
       env.detachAnnotations = global.ZZTextAnnotator.bind(container, '.qz-exp [data-ta-exp]',
         slot => expData(env, slot.dataset.taExp, slot), 'lecture');
+      if (cfg.moduleId === 'moni' && global.ZZMarginNotes) {
+        env.detachMargins = attachExplanationMargins(container, env);
+      }
     }
 
     var lightboxEl = null;
@@ -1200,6 +1255,7 @@
       container.removeEventListener('click', onClick);
       doc.removeEventListener('keydown', onKey, true);
       env.detachAnnotations?.();
+      env.detachMargins?.();
       if (HL) HL.detach(container);
       delete container.__qzEnv;
     };

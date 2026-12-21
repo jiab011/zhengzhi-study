@@ -438,7 +438,71 @@ function cleanStudyState(st) {
     if (st[key] && typeof st[key] === 'object') clean[key] = st[key];
   }
   clean.mcqEdits = cleanMcqEdits(st.mcqEdits, 'zhengzhi');
+
+  const notes = cleanMarginNotes(st.marginNotes);
+  if (notes) clean.marginNotes = notes;
   return clean;
+}
+
+// v1 自由笔记与各站原有状态分开校验，保留列表或 ID 映射的提交形状。
+function cleanMarginNotes(raw, moduleId) {
+  if (!raw || typeof raw !== 'object') return;
+  const list = Array.isArray(raw);
+  const records = new Map();
+  const safeId = s => typeof s === 'string' && /^[\w.:-]{1,160}$/.test(s) &&
+    s !== 'prototype' && !(s in Object.prototype);
+  const time = n => Number.isSafeInteger(n) && n >= 0;
+  const object = v => v && typeof v === 'object' && !Array.isArray(v);
+  for (const [key, item] of Object.entries(raw)) {
+    if (!object(item) || item.v !== 1 || !safeId(item.id) || (!list && key !== item.id)) continue;
+    const { id, target, body, color, createdAt, updatedAt, deleted } = item;
+    if (!time(createdAt) || !time(updatedAt) || updatedAt < createdAt ||
+        (deleted !== undefined && typeof deleted !== 'boolean') ||
+        (color !== undefined && color !== 'amber' && color !== 'clay')) continue;
+    if (!object(target) || target.kind !== 'margin' || !safeId(target.blockId) ||
+        !safeId(target.part) || (target.rowId !== undefined && !safeId(target.rowId)) ||
+        !Number.isFinite(target.fraction) || target.fraction < 0 || target.fraction > 1) continue;
+    if (moduleId === 'moni' && restrictedEdit(target.blockId)) continue;
+    if (typeof body !== 'string' || body.length > 4000 || (!deleted && !body.trim()) ||
+        /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(body)) continue;
+
+    // 同一 ID 以新版本为准，时间相同时删除标记优先，避免旧副本使笔记复活。
+    const prior = records.get(id);
+    if (!prior && records.size >= 2000) continue;
+    if (prior && (prior.updatedAt > updatedAt || (prior.updatedAt === updatedAt && prior.deleted))) continue;
+    const place = { kind: 'margin', blockId: target.blockId, part: target.part, fraction: target.fraction };
+    if (target.rowId !== undefined) place.rowId = target.rowId;
+    const record = { v: 1, id, target: place, body, createdAt, updatedAt };
+    if (color !== undefined) record.color = color;
+    if (deleted !== undefined) record.deleted = deleted;
+    records.set(id, record);
+  }
+  return list ? [...records.values()] : Object.fromEntries(records);
+}
+
+// 旧版整站进度没有 marginNotes，不能借一次进度写回清除新版笔记。
+// 显式提交仍沿用模块的整体替换语义，但同一 ID 不允许版本倒退或同版复活。
+function protectMargins(clean, input, saved, id) {
+  const previous = cleanMarginNotes(saved?.marginNotes, id);
+  if (!Object.hasOwn(input ?? {}, 'marginNotes')) {
+    if (previous) clean.marginNotes = previous;
+    return;
+  }
+  const next = id === 'zhengzhi' ? clean.marginNotes : cleanMarginNotes(input.marginNotes, id);
+  if (!next) {
+    delete clean.marginNotes;
+    return;
+  }
+  if (previous) {
+    const versions = new Map(Object.values(previous).map(n => [n.id, n]));
+    for (const [key, note] of Object.entries(next)) {
+      const old = versions.get(note.id);
+      if (old && (old.updatedAt > note.updatedAt || (old.updatedAt === note.updatedAt && old.deleted))) {
+        next[key] = old;
+      }
+    }
+  }
+  clean.marginNotes = next;
 }
 
 function emptyBlankOverrides() {
@@ -845,8 +909,10 @@ const server = http.createServer(async (req, res) => {
       if (!legacy && (!st || typeof st !== 'object')) return sendJson(res, 400, { error: '请求格式错误' });
       const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
+      const supportsMargins = ['gongji', 'zhengzhi', 'zhishiku', 'moni'].includes(id);
+      const prior = supportsMargins ? loadUserStudyState(user.id, id).state : null;
+      if (supportsMargins && !Array.isArray(clean)) protectMargins(clean, st, prior, id);
       if (id === 'moni' && !canAccessModule(user, 'xingce')) {
-        const prior = loadUserStudyState(user.id, id).state;
         for (const field of ['mcqEdits', 'expMarks']) {
           if (!clean[field] || typeof clean[field] !== 'object' || Array.isArray(clean[field])) delete clean[field];
           for (const key of Object.keys(clean[field] || {})) if (restrictedEdit(key)) delete clean[field][key];

@@ -41,34 +41,46 @@
     const input = pop.querySelector('textarea'), title = pop.querySelector('input');
     if (title) title.value = opts.quote || '';
     input.value = opts.value || '';
-    input.maxLength = Math.max(input.maxLength, input.value.length);
+    input.maxLength = Math.max(opts.limit || input.maxLength, input.value.length);
     function grow() {
       input.style.height = 'auto';
       input.style.height = input.scrollHeight + 2 + 'px';
     }
-    let color = opts.color || 'amber';
+    let color = opts.color || 'amber', colorChanged = false;
     function paint() {
       for (const btn of pop.querySelectorAll('[data-color]')) btn.setAttribute('aria-pressed', String(tint(color) === btn.dataset.color));
     }
     function act(fn) {
-      try {
-        if (fn() === false) throw Error();
+      const editing = current;
+      if (!editing || editing.busy) return;
+      function finish(ok) {
+        if (current !== editing) return;
+        editing.busy = input.readOnly = false;
+        if (ok === false) {
+          pop.querySelector('[role=alert]').textContent = '未保存，请重试';
+          return;
+        }
         close();
         global.getSelection()?.removeAllRanges();
-      } catch {
-        pop.querySelector('[role=alert]').textContent = '未保存，请重试';
       }
+      try {
+        const result = fn();
+        if (result?.then) {
+          editing.busy = input.readOnly = true;
+          result.then(finish, () => finish(false));
+        } else finish(result);
+      } catch { finish(false); }
     }
     function save() {
       if (composing || !input.value.trim()) return input.focus();
-      act(() => opts.save(input.value.trim(), color, title?.value.trim()));
+      act(() => opts.save(input.value.trim(), color, title?.value.trim(), colorChanged));
     }
     pop.onclick = e => {
       const d = e.target.dataset;
       if ('close' in d) close(true);
       if ('hl' in d) act(() => opts.highlight(Number(d.hl)));
       if ('err' in d) act(opts.error);
-      if ('color' in d) { color = d.color; paint(); input.focus(); }
+      if ('color' in d) { color = d.color; colorChanged = true; paint(); input.focus(); }
       if ('save' in d) save();
       if ('delete' in d) {
         if (d.delete === 'confirm') act(opts.remove);
@@ -127,7 +139,7 @@
     return start < 0 || start !== text.lastIndexOf(m.q) ? null : { ...m, start, end: start + m.q.length };
   }
 
-  function render(raw, marks, bold = false, strong = '') {
+  function render(raw, marks, bold = false, strong = '', projectNotes = false) {
     let text = String(raw || ''), ranges = [];
     if (bold) {
       let removed = 0;
@@ -141,6 +153,7 @@
     const parts = [];
     let notes = '', html = '';
     if (Array.isArray(marks)) marks.forEach((m, i) => {
+      if (projectNotes && (m?.kind === 'note' || m?.deleted)) return;
       if (!m || !Number.isInteger(m.start) || !Number.isInteger(m.end)) return;
       const r = locate(text, m);
       if (r && r.start >= 0 && r.end <= text.length && r.end > r.start) {

@@ -76,6 +76,7 @@
       return item.pool || (allowed && /^xc-/.test(item.id) ? 'xingce' : bank);
     },
     enableExpAnnotator: bank === 'moni',
+    syncMargins: () => store.getUser() && store.isCloudReady() ? store.flush() : true,
     moduleId: bank, getState: store.get, sourceState: store.get, save: store.save,
     onEdited() { progress(); store.flush(); },
     record(id, pick, ok, ctx) {

@@ -375,6 +375,54 @@
     return changed;
   }
 
+  // 自由笔记与带引文的 expMarks 互不转换。与服务端 v1 规则对齐，删除与内容同版时删除优先。
+  const MAX_MARGIN_NOTES = 2000;
+  function cleanMargins(raw) {
+    if (!Array.isArray(raw) && !isObj(raw)) return [];
+    const safe = s => typeof s === 'string' && /^[\w.:-]{1,160}$/.test(s) &&
+      s !== 'prototype' && !(s in Object.prototype);
+    const byId = new Map();
+    for (const [key, item] of Object.entries(raw)) {
+      if (!isObj(item) || item.v !== 1 || !safe(item.id) || (!Array.isArray(raw) && key !== item.id)) continue;
+      const { id, target: t, body, color, createdAt, updatedAt, deleted } = item;
+      if (!Number.isSafeInteger(createdAt) || createdAt < 0 || !Number.isSafeInteger(updatedAt) || updatedAt < createdAt ||
+          (deleted !== undefined && typeof deleted !== 'boolean') ||
+          (color !== undefined && color !== 'amber' && color !== 'clay')) continue;
+      if (!isObj(t) || t.kind !== 'margin' || !safe(t.blockId) || !safe(t.part) ||
+          (t.rowId !== undefined && !safe(t.rowId)) || !Number.isFinite(t.fraction) || t.fraction < 0 || t.fraction > 1) continue;
+      if (typeof body !== 'string' || body.length > 4000 || (!deleted && !body.trim()) ||
+          /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/.test(body)) continue;
+      const prior = byId.get(id);
+      if (!prior && byId.size >= MAX_MARGIN_NOTES) continue;
+      if (prior && (prior.updatedAt > updatedAt || (prior.updatedAt === updatedAt && prior.deleted))) continue;
+      const target = { kind: 'margin', blockId: t.blockId, part: t.part, fraction: t.fraction };
+      if (t.rowId != null) target.rowId = t.rowId;
+      const record = { v: 1, id, target, body, createdAt, updatedAt };
+      if (color != null) record.color = color;
+      if (deleted != null) record.deleted = deleted;
+      byId.set(id, record);
+    }
+    return [...byId.values()];
+  }
+
+  function mergeMargins(state, incoming) {
+    if (!incoming?.length) return false;
+    const prior = state.marginNotes || [];
+    const next = cleanMargins(prior.concat(incoming));
+    if (JSON.stringify(prior) === JSON.stringify(next)) return false;
+    state.marginNotes = next;
+    return true;
+  }
+
+  // 合并达到上限时，尚未导入的游客记录留在原位置。
+  function unmergedMargins(state, guest) {
+    const ids = new Set((state.marginNotes || []).map(n => n.id));
+    return (guest.marginNotes || []).filter(n => !ids.has(n.id));
+  }
+
+  function projectExplanation(id) {
+    return global.document?.body?.dataset?.bank === 'moni' && !/^(?:xc-|xingce)/i.test(id);
+  }
   function cleanExpMarks(raw) {
     const out = Object.create(null);
     if (!isObj(raw)) return out;
@@ -386,6 +434,11 @@
         const { start, end, kind } = m;
         if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start) continue;
         if (typeof m.q !== 'string' || end - start !== m.q.length || !m.q.trim()) continue;
+        if (m.kind === 'note' && projectExplanation(qid)) {
+          // 用对象本身作键，保留原顺序、旧色、扩展字段和无 ID 的同文多注。
+          if (typeof m.note === 'string' && m.note.trim()) byId.set(m, m);
+          continue;
+        }
         const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : kind + '-' + start + '-' + end;
         const mark = { start, end, kind, id, q: m.q, t: Number.isFinite(m.t) ? m.t : 0 };
         if (kind === 'note') {
@@ -420,6 +473,7 @@
     if (!isObj(raw)) return st;
     st.mcqEdits = cleanEdits(raw.mcqEdits);
     st.expMarks = cleanExpMarks(raw.expMarks);
+    if (raw.marginNotes) st.marginNotes = cleanMargins(raw.marginNotes);
     if (isObj(raw.ans)) {
       Object.keys(raw.ans).forEach(function (k) {
         var a = normalizeAnswer(raw.ans[k], k);
@@ -650,10 +704,24 @@
 
     const expMarks = Object.assign(Object.create(null), A.expMarks);
     for (const [id, list] of Object.entries(B.expMarks)) {
-      expMarks[id] = [...(expMarks[id] || []), ...list];
+      const old = expMarks[id] || [];
+      if (!projectExplanation(id)) {
+        expMarks[id] = [...old, ...list];
+        continue;
+      }
+      const combined = old.slice();
+      for (const mark of list) {
+        if (mark.kind !== 'note') { combined.push(mark); continue; }
+        const at = old.findIndex(m => m.kind === 'note' && (mark.id ? m.id === mark.id :
+          JSON.stringify(m) === JSON.stringify(mark)));
+        if (at < 0) combined.push(mark);
+        else if ((mark.t || 0) > (combined[at].t || 0)) combined[at] = mark;
+      }
+      expMarks[id] = combined;
     }
     var merged = normalizeState({
       expMarks,
+      marginNotes: A.marginNotes,
       v: 1,
       mcqEdits: A.mcqEdits,
       ans: ans.value,
@@ -663,6 +731,7 @@
       sessions: sessions,
       ui: ui
     });
+    const marginsChanged = mergeMargins(merged, B.marginNotes);
     var edited = mergeEdits(merged, B.mcqEdits);
     // A newer guest attempt can win even when the account's custom key wins.
     Object.keys(B.ans).forEach(function (id) {
@@ -671,7 +740,7 @@
     });
     return {
       merged: merged,
-      changed: JSON.stringify(merged.expMarks) !== JSON.stringify(A.expMarks) || edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
+      changed: marginsChanged || JSON.stringify(merged.expMarks) !== JSON.stringify(A.expMarks) || edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
     };
   }
 
@@ -934,7 +1003,13 @@
         try {
           if (cloudReady && saved && saved.json) {
             // 游客记录已完整并入账号并落盘 → 清掉游客副本，避免下次登录重复合并
-            if (storage.getItem(key) === saved.json) storage.removeItem(guestKey(id));
+            if (storage.getItem(key) === saved.json && !saved.overHard) {
+              const rest = guest && unmergedMargins(state, guest);
+              if (rest?.length) {
+                storage.setItem(guestKey(id), JSON.stringify({ marginNotes: rest }));
+                notice('页边笔记已达上限，未合并的笔记已保留在游客记录中');
+              } else storage.removeItem(guestKey(id));
+            }
           } else if (!cloudReady && guest) {
             storage.setItem(key + MERGED_SUFFIX, guestSig);
           }
@@ -959,7 +1034,7 @@
 
     /** 清空本身份下的全部记录（重置进度）。登录状态下会把空 state 同步到云端。 */
     function resetAll() {
-      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, expMarks: state.expMarks });
+      state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, expMarks: state.expMarks, marginNotes: state.marginNotes });
       save(false);
       return state;
     }
@@ -1005,6 +1080,7 @@
 
   global.ZZQuizState = {
     optionKeys, multiple, normAnswer, cleanEdit, cleanEdits, effective, commitEdit, mergeEdits, regrade,
+    cleanMargins, mergeMargins, unmergedMargins, MAX_MARGIN_NOTES,
     SOFT_LIMIT: SOFT_LIMIT,
     HARD_LIMIT: HARD_LIMIT,
     MAX_SESSIONS: MAX_SESSIONS,

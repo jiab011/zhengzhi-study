@@ -6,6 +6,7 @@
 <title>小黑政治理论 · 互动学习手账（消化清单 + 排坑手册 + 讲义选择题）</title>
 <link rel="stylesheet" href="/assets/css/tokens.css" data-file-href="../../assets/css/tokens.css" />
 <link rel="stylesheet" href="/assets/css/text-annotator.css" data-file-href="../../assets/css/text-annotator.css" />
+<link rel="stylesheet" href="/assets/css/margin-notes.css" data-file-href="../../assets/css/margin-notes.css" />
 <link rel="stylesheet" href="/assets/css/shell.css" data-file-href="../../assets/css/shell.css" />
 <link rel="stylesheet" href="/modules/zhengzhi/zhengzhi.css" data-file-href="zhengzhi.css" />
 <script>
@@ -145,7 +146,7 @@
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
-    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'shell-timer.js', core + 'shell-draw.js');
+    scripts.unshift(core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'margin-notes.js', core + 'shell-timer.js', core + 'shell-draw.js');
     if (window.ZZReturnAnchor?.reader) scripts = scripts.filter(src => !/shell-(timer|draw)/.test(src));
     scripts.unshift(core + 'knowledge-search.js');
     scripts.forEach(function (src) {

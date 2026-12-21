@@ -312,8 +312,8 @@ async function referenceTrip(module,sel,term,live = false) {
     },slot,word);
     assert(await evaluate(() => {
       const w = document.querySelector('.ks-layer iframe').contentWindow;
-      return !w.document.querySelector('.shell-clock,.shell-draw-toggle,.ta-note,.ta-hl,.zsk-star,#zskContent a') &&
-        !w.ZZApi && !w.ZZAuth && !w.ZZShell && !/xingce|xc-[wl]-/i.test(sessionStorage.getItem('zz.ks.return.v1'));
+      return !w.document.querySelector('.shell-clock,.shell-draw-toggle,.ta-note,.ta-hl,.ta-pop,.mn-layer,.mn-plus,.zsk-star,#zskContent a') &&
+        !w.ZZMarginNotes && !w.ZZApi && !w.ZZAuth && !w.ZZShell && !/xingce|xc-[wl]-/i.test(sessionStorage.getItem('zz.ks.return.v1'));
     }));
     assert(!requests.slice(start).some(p => /^PUT |\/api\/modules\/zhishiku\//.test(p)));
   } else {
@@ -946,7 +946,7 @@ async function legacyStudy() {
   await go('/zhishiku?book=zhishiku#'+studyUnit);
   await has(star+'[aria-pressed="true"]');
   await has('[data-zsk-ink="'+to+'"] .shell-draw-path');
-  await has('[data-gj-slot="'+to+'"] .ta-note.is-inline');
+  await noteAt(to,'《尔雅》','旧表批注');
   await click(star);
   const saved = await stateOf(key);
   assert.deepEqual(saved.marks[from].map(m => m.id),['ambiguous']);
@@ -1021,7 +1021,42 @@ async function saveNote(color,note) {
   },note);
   await click('.ta-pop [data-save]');
   await until(() => !document.querySelector('.ta-pop.show'));
+  await evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
 }
+// Projected notes never split the slot. Check the physical selection and the
+// projected record together, including on a narrow screen with no card rail.
+async function noteAt(id, quote, body, tone = 'amber', edit = false) {
+  const selector = '[data-gj-slot="'+id+'"]';
+  await center(selector);
+  await until((selector,quote) => {
+    const slot = document.querySelector(selector), box = slot.getBoundingClientRect();
+    return [...document.querySelectorAll('.mn-badge:not([hidden])')].some(n => n.title.endsWith('，'+quote)) &&
+      [...document.querySelectorAll('.mn-line:not([hidden])')].some(n => {
+        const r = n.getBoundingClientRect();
+        return r.bottom > box.top && r.top < box.bottom && r.left >= box.left-1 && r.right <= box.right+1;
+      });
+  }, selector, quote);
+  assert(!await evaluate(() => !!document.querySelector('main :is(.ta-note,.gj-nt,.ta-line,.gj-nm)')));
+  await click('.mn-all');
+  const found = await until((q,b,t,edit) => {
+    const entries = [...document.querySelectorAll('.mn-row[data-state=located] .mn-entry')];
+    const entry = entries.find(n => n.dataset.tone === t && n.querySelector('.mn-snippet').textContent === q &&
+      n.querySelector('.mn-body').textContent === b);
+    if (entry && edit) entry.click();
+    return !!entry;
+  },quote,body,tone,edit);
+  assert(found, id+' / '+quote);
+  if (edit) await has('.ta-pop.show');
+  else await click('.mn-drawer .mn-icon');
+}
+async function noteBodies() {
+  await has('.mn-all');
+  await click('.mn-all');
+  const bodies = await evaluate(() => [...document.querySelectorAll('.mn-row[data-state=located] .mn-body')].map(n => n.textContent));
+  await click('.mn-drawer .mn-icon');
+  return bodies;
+}
+
 // Regressions involving scroll anchoring require actual text layout in Chrome.
 async function studyPositions() {
   await size(900,900);
@@ -1031,16 +1066,20 @@ async function studyPositions() {
     await has(toggle);
     await evaluate(s => document.querySelector(s+'[aria-expanded=false]')?.click(),toggle);
   }
-  const widths = () => evaluate(() => [...document.querySelector('[data-gj-slot="gj-mk-u02-b01-r01:c0"]').closest('table').rows]
-    .flatMap(row => [...row.cells].map(c => c.getBoundingClientRect().width)));
-  const beforeNotes = await widths();
+  const geometry = () => evaluate(() => {
+    const slot = key => document.querySelector('[data-gj-slot="'+key+'"]');
+    const table = slot('gj-mk-u02-b01-r01:c0').closest('table');
+    return [table, ...table.querySelectorAll('th,td'), ...['gj-mk-u02-b02','gj-mk-u03-b01','gj-mk-u04-b91'].map(slot)]
+      .map(n => [n.offsetHeight, n.getBoundingClientRect().width, n.textContent]);
+  });
+  const beforeNotes = await geometry();
   const long = 'https://example.org/' + 'abcdefgh'.repeat(12);
   for (const [row,quote] of [[1,'第一方面'],[2,'第二方面']]) {
     const key = 'gj-mk-u02-b01-r0'+row+':c0';
     await selectText(key,quote);
     await saveNote('amber',long);
-    await has('td[data-gj-slot="'+key+'"] .ta-note.is-block');
-    assert.deepEqual(await widths(),beforeNotes);
+    await noteAt(key,quote,long);
+    assert.deepEqual(await geometry(),beforeNotes);
   }
   assert(!await evaluate(() => !!document.querySelector('.gj-table-block > .ta-note')));
   const key = 'gj-mk-u02-b02';
@@ -1048,24 +1087,20 @@ async function studyPositions() {
     await selectText(key,quote);
     await saveNote('amber',quote === '马克思主义哲学是' ? '重要途径' : long);
   }
-  await has('[data-gj-slot="gj-mk-u02-b02"] .ta-note.is-inline');
-  assert.deepEqual(await evaluate(() => [...document.querySelectorAll('[data-gj-slot="gj-mk-u02-b02"] .ta-note')]
-    .map(n => [getComputedStyle(n).display,n.previousSibling.textContent.slice(-1)])),
-    [['block','。'],['block','；'],['inline','是']]);
-  const para = '[data-gj-slot="gj-mk-u03-b01"]';
+  await noteAt(key,'唯一标准是',long);
+  await noteAt(key,'马克思主义哲学是','重要途径');
+  assert.deepEqual((await noteBodies()).slice(-3),[long,long,'重要途径']);
+  assert.deepEqual(await geometry(),beforeNotes);
   await selectText('gj-mk-u03-b01','运动');
   await saveNote('amber','无条件的 绝对的 永恒的');
-  await has(para+' .gj-para-line .ta-note:is(.is-block,.is-inline)');
-  assert(await evaluate(s => {
-    const [,motion,time] = document.querySelector(s).querySelectorAll('.gj-para-line');
-    const note = motion.querySelector('[data-gj-ignore-offset].ta-note').getBoundingClientRect();
-    return note.top >= motion.getBoundingClientRect().top && note.bottom < time.getBoundingClientRect().top;
-  },para));
+  await noteAt('gj-mk-u03-b01','运动','无条件的 绝对的 永恒的');
+  assert.deepEqual(await geometry(),beforeNotes);
 
   // Every in-flow note above this table used to add its height to scrollY.
   await selectText('gj-mk-u04-b91','联系');
   await saveNote('amber','事物之间的联系是客观存在的，不能以人的意志为转移。');
-  await has('[data-gj-slot="gj-mk-u04-b91"] .ta-note.is-block');
+  await noteAt('gj-mk-u04-b91','联系','事物之间的联系是客观存在的，不能以人的意志为转移。');
+  assert.deepEqual(await geometry(),beforeNotes);
   const blank = 'gj-mk-u04-b03-k02';
   const slot = '[data-gj-slot="gj-mk-u04-b03-r02:c1"]';
   for (const width of [1440,900]) {
@@ -1144,13 +1179,11 @@ async function answerPositions() {
     localStorage.setItem('moni_study_guest',JSON.stringify({ans,expMarks}));
   },quiz);
   await go('/moni');
-  await until(() => document.querySelectorAll('.qz-exp .ta-note.is-block').length === 6);
-  assert(await evaluate(() => {
-    const note = document.querySelector('.qz-exp .ta-note');
-    const mark = note.closest('.qz-exp').querySelector('.ta-line');
-    const gap = note.getBoundingClientRect().top - mark.getBoundingClientRect().bottom;
-    return gap >= 0 && gap < 20;
-  }));
+  await has('.qz-exp [data-ta-exp]');
+  assert.deepEqual(await noteBodies(), Array(6).fill('解析笔记\n第二行'));
+  await center('.qz-exp');
+  await until(() => !!document.querySelector('.mn-line:not([hidden])'));
+  assert(!await evaluate(() => !!document.querySelector('main :is(.ta-line,.ta-note)')));
   const cards = await order();
   for (const no of [46,47,48]) {
     const card = 'article[data-qz-qid="'+cards[no-1][0]+'"]';
@@ -1189,28 +1222,38 @@ async function studyTools(user) {
   assert.deepEqual(await evaluate(() => [...document.querySelectorAll('#zskContent .ta-hl')].map(n => n.dataset.hl)),['0','1','2']);
   await selectText(studyPara,'国别');
   await saveNote('amber',note);
-  await has('.ta-note[data-tint="amber"]');
-  await click('.ta-note[data-tint="amber"]');
+  await noteAt(studyPara,'国别',note,'amber',true);
   await saveNote('clay',note+'修改');
-  assert.equal(await evaluate(() => document.querySelector('.ta-note[data-tint="clay"] .ta-text').textContent),note+'修改');
-  await click('.ta-note');
+  await noteAt(studyPara,'国别',note+'修改','clay',true);
   await click('.ta-pop [data-delete]');
   await click('.ta-pop [data-delete="confirm"]');
-  assert(!await evaluate(() => !!document.querySelector('.ta-note')));
+  await until(() => document.querySelector('.mn-all').dataset.count === '0');
+  assert.deepEqual(await noteBodies(),[]);
   await selectText(studyPara,'纪传');
   await saveNote('amber',note);
-  await has('[data-gj-slot="'+studyPara+'"] .ta-note.is-inline');
+  await noteAt(studyPara,'纪传',note);
   await selectText(studyPara,'人物');
   await saveNote('amber',note.repeat(5));
-  await has('[data-gj-slot="'+studyPara+'"] .ta-note.is-block');
-  assert.deepEqual(await evaluate(id => [...document.querySelectorAll('[data-gj-slot="'+id+'"] .ta-note')]
-    .map(n => n.previousSibling.textContent.at(-1)),studyPara),['传','。']);
+  await noteAt(studyPara,'人物',note.repeat(5));
+  assert.deepEqual(await noteBodies(),[note,note.repeat(5)]);
   await selectText(studyCell,'《短歌行》');
   await saveNote('clay',note+'长注'.repeat(120));
-  await has('.gj-table-block :is(td,th) .ta-note.is-block:not([data-cell])[data-tint="clay"]');
-  await click('.gj-table-block :is(td,th) .ta-note .ta-more');
-  await has('.gj-table-block :is(td,th) .ta-note.expanded');
-  await click('.gj-table-block :is(td,th) .ta-note .ta-more');
+  await noteAt(studyCell,'《短歌行》',note+'长注'.repeat(120),'clay');
+  await click('.mn-all');
+  await click('.mn-mode[data-mode=badge]');
+  await click('.mn-drawer .mn-icon');
+  await until(() => document.querySelector('.mn-layer').dataset.layout === 'badge');
+  const badge = await evaluate(() => {
+    const r = document.querySelector('.mn-badge:not([hidden])[data-tone=clay]').getBoundingClientRect();
+    return {x:r.left+r.width/2,y:r.top+r.height/2};
+  });
+  await send('Input.dispatchMouseEvent',{type:'mouseMoved',...badge});
+  await has('.mn-pop:not([hidden])');
+  assert.equal(await evaluate(() => document.querySelector('.mn-pop .mn-preview').textContent),note+'长注'.repeat(120));
+  await press('Escape');
+  await click('.mn-all');
+  await click('.mn-mode[data-mode=auto]');
+  await click('.mn-drawer .mn-icon');
   const layer = '[data-zsk-ink="'+studyPara+'"]';
   await click('.shell-draw-toggle');
   await center(layer);
@@ -1251,7 +1294,7 @@ async function studyTools(user) {
   await send('Page.reload');
   await until(() => performance.getEntriesByType('navigation')[0].type === 'reload' && !document.querySelector('#zskSearch').disabled);
   await has(star+'[aria-pressed="true"]');
-  await has('.gj-table-block :is(td,th) .ta-note.is-block');
+  assert((await noteBodies()).includes(note+'长注'.repeat(120)));
   assert.deepEqual(await paths(),['#1C1917','#2563EB']);
   assert(Math.abs((await position(locationSlot)).top-prior.top)<=4,'reading position drift');
   await search(note);
@@ -1305,13 +1348,13 @@ async function studyAccounts(member,admin) {
   }
   await switchTo(admin);
   assert(await evaluate(() => document.querySelector('#zskCount').textContent === '0' &&
-    !document.querySelector('.ta-hl,.ta-note,.shell-draw-path') && !document.body.innerText.includes('词条批注')));
+    !document.querySelector('.ta-hl,.ta-note,.mn-badge,.shell-draw-path') && !document.body.innerText.includes('词条批注')));
   await switchTo(member);
   await has(star+'[aria-pressed="true"]');
-  assert(await evaluate(() => document.body.textContent.includes('云端词条批注') && !document.body.textContent.includes('游客词条批注')));
+  assert.deepEqual(await noteBodies(),['云端词条批注','云端词条批注'.repeat(5),'云端词条批注'+'长注'.repeat(120)]);
   await switchTo(null);
   await has(star+'[aria-pressed="true"]');
-  assert(await evaluate(() => document.body.textContent.includes('游客词条批注') && !document.body.textContent.includes('云端词条批注')));
+  assert.deepEqual(await noteBodies(),['游客词条批注','游客词条批注'.repeat(5),'游客词条批注'+'长注'.repeat(120)]);
   console.log('PASS authenticated cloud, offline GET keeps local changes without overwriting, retry, account and guest isolation');
 }
 
@@ -1331,6 +1374,9 @@ async function privacy() {
   const slot = 'gj-sq-u01-b01-r01:c1';
   await api(statePath,{state:{textEdits:{[slot]:{text:'《**'+privateWord+'**》<img onerror=alert()>',updatedAt:99}}}},member.cookie,'PUT');
   await auth(member.cookie);
+  await send('Page.navigate',{url:base+'/'});
+  await until(() => location.pathname === '/' && document.querySelectorAll('#hubGrid .hub-card').length === 6);
+  await clean();
   await go('/gongji?section=shengqing');
   await search(privateWord);
   assert(await evaluate(() => !!document.querySelector('.ks-view')));
@@ -1362,6 +1408,7 @@ async function privacy() {
       const response = await fetch(base+path,{headers:{cookie:member.cookie}});
       assert.equal(response.status,404);
       assert.equal(response.headers.get('cache-control'),'no-store');
+      assert.match(response.headers.get('vary'),/\bCookie\b/i);
     }
   };
   await denied();
@@ -1389,7 +1436,7 @@ async function privacy() {
   await checkModules(member.cookie);
   const start = requests.length;
   await click('.ks-back');
-  await until(() => location.pathname==='/' && !!document.querySelector('#hubGrid'));
+  await until(() => location.pathname==='/' && document.querySelectorAll('#hubGrid .hub-card').length === 6);
   await clean();
   await go('/cuoti?src=xingce&ks=1&ku=xc-w-110&kt=x&kback=x');
   await search('尔雅');

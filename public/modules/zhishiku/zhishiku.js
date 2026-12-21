@@ -3,6 +3,7 @@
 (() => {
   'use strict';
   const reader = window.ZZReturnAnchor.reader;
+  const readOnly = reader || new URLSearchParams(location.search).has('readonly');
   const ta = window.ZZTextAnnotator, draw = window.ZZShell?.draw;
   const $ = id => document.getElementById(id);
   const main = $('zskMain'), content = $('zskContent'), message = $('zskMessage');
@@ -101,14 +102,14 @@
     const base = { id: m.id, start: m.start, end: m.end, q: m.q, kind: m.kind, t: finite(m.t) };
     if (m.kind === 'hl' && [0,1,2].includes(m.c)) return { ...base, c: m.c };
     if (m.kind === 'note' && typeof m.note === 'string' && m.note.trim()) {
-      return { ...base, note: m.note, noteColor: m.noteColor === 'clay' ? 'clay' : 'amber' };
+      return { ...m, ...base };
     }
   }
 
   // A deletion wins a tie. Keep off-screen chapters without fetching their shards.
   function mergeStudy(book, ...versions) {
     const data = { v: 1, position: null, bookmarks: {}, marks: {}, drawings: {}, inkAnchors: {},
-      deleted: {}, ui: cleanUI(book) };
+      deleted: {}, marginNotes: [], ui: cleanUI(book) };
     const latest = new Map();
     function keep(key, item, ink) {
       if (!item || !uid(item.id)) return;
@@ -116,6 +117,7 @@
     }
     for (const state of versions) {
       if (state?.v !== 1) continue;
+      if (state.marginNotes) ZZQuizState.mergeMargins(data, ZZQuizState.cleanMargins(state.marginNotes));
       const p = cleanPosition(book, state.position);
       if ((p?.t ?? 0) >= (data.position?.t ?? 0)) {
         data.position = p || data.position;
@@ -184,9 +186,10 @@
       }
     }
 
-    function commit(next) {
-      if (s !== session || !cache(next, true)) return false;
+    function commit(next, localOnly = false) {
+      if (s !== session || !cache(next, !localOnly)) return false;
       s.data = next;
+      if (localOnly) return true;
       revision++;
       if (s.user) {
         dirty = true;
@@ -205,27 +208,45 @@
       report(sync, '云端暂不可用，修改仅保存在本机。', () => load(true));
     }
 
-    async function upload() {
+    // 自由笔记需要得到本次 PUT 的结果。与星标、进度和画笔共用同一队列，
+    // 上一版还在发送时先等待它，不能用上一版的响应确认新草稿。
+    let active;
+    function upload(immediate = false) {
       if (s !== session || !dirty || !cloudReady || busy) return;
+      clearTimeout(timer);
       busy = true;
+      active = send(immediate);
+      return active;
+    }
+    async function send(immediate) {
+      let ok = false;
       try {
-        if (!await verify(s)) throw Error();
-        if (session !== s) return;
-        const sent = revision, data = s.data;
-        const result = await ZZApi.putModuleState('zhishiku', data);
-        if (session !== s) return;
-        if (!result.ok) throw Error();
+        if (!await verify(s) || session !== s) throw Error();
+        const sent = revision;
+        const result = await ZZApi.putModuleState('zhishiku', s.data);
+        if (session !== s || !result.ok) throw Error();
         if (sent === revision) {
           dirty = false;
           localStorage.removeItem(pending);
           sync.replaceChildren();
         }
+        ok = true;
+        return true;
       } catch {
-        if (session === s) offline();
+        // 直接保存的草稿由编辑器提示、回滚和重试。后台同步仍走原有的重新加载流程。
+        if (session === s && !immediate) offline();
+        return false;
       } finally {
         busy = false;
-        queue();
+        active = null;
+        if (ok) queue();
       }
+    }
+    async function flushMargin() {
+      if (!s.user) return true;
+      if (active) await active;
+      if (s !== session || !cloudReady || busy) return false;
+      return !dirty || upload(true);
     }
 
     async function load(retry = false) {
@@ -239,8 +260,20 @@
         if (!res?.ok || !cloud || typeof cloud !== 'object' || Array.isArray(cloud) ||
             (cloud.v !== 1 && Object.keys(cloud).length) || !await verify(s)) throw Error();
         const next = mergeStudy(s.book, cloud, s.data);
-        cloudReady = cache(next, false);
-        if (cloudReady) sync.replaceChildren();
+        // 保留 V2 的访客星标、选区和笔迹隔离约定，仅导入独立自由笔记。
+        const guestKey = 'zhishiku_study_guest', guest = localRead(guestKey);
+        const incoming = ZZQuizState.cleanMargins(guest?.marginNotes);
+        const imported = ZZQuizState.mergeMargins(next, incoming);
+        cloudReady = cache(next, imported);
+        if (cloudReady) {
+          sync.replaceChildren();
+          if (imported) { revision++; dirty = true; }
+          if (incoming.length) {
+            guest.marginNotes = ZZQuizState.unmergedMargins(next, { marginNotes: incoming });
+            try { localStorage.setItem(guestKey, JSON.stringify(guest)); } catch { /* 保留游客副本 */ }
+            if (guest.marginNotes.length) report(sync, '超限的页边笔记已保留在游客记录中。');
+          }
+        }
         if (cloudReady || !dirty) s.data = next;
         if (retry && s.chapter) redraw(s);
       } catch {
@@ -251,7 +284,7 @@
       }
     }
 
-    return { commit, load, stop: () => clearTimeout(timer) };
+    return { commit, load, flushMargin, stop: () => clearTimeout(timer) };
   }
 
   // Mark offsets are UTF-16 offsets in a single source slot. A quote that moved
@@ -314,7 +347,7 @@
   function paint(s, id) {
     const { node, text, deco } = s.slots.get(id);
     const records = s.data.marks[id] || [];
-    const marks = records.map(m => atQuote(text, m)).filter(Boolean);
+    const marks = records.filter(m => m.kind === 'hl').map(m => atQuote(text, m)).filter(Boolean);
     const bold = deco?.bold || [], links = deco?.links || [];
     const bounds = new Set([0, text.length]);
     for (const r of [...bold, ...links, ...marks]) {
@@ -334,9 +367,8 @@
       }
       let n = bold.some(covers) ? el(parent, 'strong') : parent;
       for (const m of marks.filter(covers)) {
-        n = el(n, 'span', m.kind === 'hl' ? 'ta-hl' : 'ta-line gj-nm');
-        if (m.kind === 'hl') n.dataset.hl = m.c;
-        else n.dataset.c = m.noteColor;
+        n = el(n, 'span', 'ta-hl');
+        n.dataset.hl = m.c;
         n.dataset.markId = m.id;
       }
       if (node.tagName === 'CODE') ZZKnowledge.diagramText(n, text.slice(start, end));
@@ -344,18 +376,6 @@
       start = end;
     }
     node.replaceChildren(parts);
-    if (!ta) return;
-    for (const m of records) {
-      if (m.kind !== 'note') continue;
-      const tpl = document.createElement('template');
-      // Only the shared helper's escaped markup goes through the HTML parser.
-      tpl.innerHTML = ta.note(m.note, m.noteColor, '', '', m.q);
-      const note = tpl.content.firstElementChild;
-      note.dataset.markId = m.id;
-      note.dataset.noteSlot = id;
-      // Never insert note text or SVGs in a preformatted figure.
-      (node.closest('pre')?.closest('figure') || node).append(note);
-    }
   }
 
   function slot(s, host, id, text, block, node = el(host, 'span', 'zsk-text')) {
@@ -497,9 +517,77 @@
     content.replaceChildren(page);
     content.dataset.zskChapter = chapter.id;
     message.replaceChildren();
-    ta?.schedule();
+    mountMargins(s);
     draw?.refresh();
     draw?.remeasure();
+  }
+
+  // 同一个知识点可能同时含表格、列表和公文图。保持原槽号与 UTF-16 偏移，
+  // 只读出本章的 DOM 范围，切换显示不做锚点迁移或写入。
+  function anchors(s) {
+    const quoteNotes = [], marginSlots = [];
+    const inChapter = id => s.book.slotOwner(id)?.chapter === s.chapter.id;
+    function slot(el, blockId, part, label, rowId) {
+      if (el) marginSlots.push({ el, blockId, part, label, rowId });
+    }
+    for (const [id, { host }] of s.slots) {
+      if (host.classList.contains('zsk-cell')) continue;
+      if (host.matches('.zsk-chart')) slot(host.closest('figure'), id, 'diagram', '公文图');
+      else if (host.matches('figcaption')) continue;
+      else if (host.matches('li,.zsk-note-body p')) slot(host, id, 'item', '分项');
+      else if (host.matches('p')) slot(host, id, 'paragraph', '段落');
+      else slot(host, id, 'header', '标题');
+    }
+    for (const table of content.querySelectorAll('.gj-table-block')) {
+      const block = table.dataset.zskBlock;
+      slot(table.querySelector('thead'), block, 'thead', '表头');
+      for (const row of table.querySelectorAll('[data-zsk-row]')) {
+        slot(row, block, 'row', '表格行', row.dataset.zskRow);
+      }
+    }
+    for (const [id, list] of entries(s.data.marks)) {
+      if (!inChapter(id)) continue;
+      const source = s.slots.get(id);
+      for (const m of list) {
+        if (m.kind !== 'note') continue;
+        const found = source && atQuote(source.text, m);
+        quoteNotes.push({
+          quote: m.q, body: m.note, color: m.noteColor,
+          ranges: found ? ZZMarginNotes.fragments(source.node, found.start, found.end).ranges : [],
+          change(update) {
+            if (session !== s || !inChapter(id)) return false;
+            const prior = s.data.marks[id], i = prior?.indexOf(m) ?? -1;
+            if (i < 0) return false;
+            const next = prior.slice(), marks = { ...s.data.marks }, deleted = { ...s.data.deleted };
+            const t = Math.max(Date.now(), finite(m.t) + 1);
+            if (update) {
+              next[i] = { ...m, t, note: update.body };
+              if (update.colorChanged) next[i].noteColor = update.color;
+            } else {
+              next.splice(i, 1);
+              deleted[m.id] = t;
+            }
+            if (next.length) marks[id] = next;
+            else delete marks[id];
+            return s.study.commit({ ...s.data, marks, deleted });
+          },
+        });
+      }
+    }
+    const marginNotes = s.data.marginNotes.filter(n => inChapter(n.target.blockId));
+    return { quoteNotes, marginNotes, marginSlots };
+  }
+
+  function mountMargins(s) {
+    if (!s.study) return;
+    if (s.margins) return s.margins.refresh();
+    s.margins = ZZMarginNotes.mountStudy({
+      moduleId: 'zhishiku', paperEl: main, contentEl: content,
+      getObstructions: () => ({ directory: sidebar, top: sticky(), drawing: draw.isOn() }),
+      getState: () => s.data, getAnchors: () => anchors(s),
+      save: () => s.study.commit(s.data), saveLocal: () => s.study.commit(s.data, true),
+      sync: s.study.flushMargin,
+    });
   }
 
   function plain(range) {
@@ -522,11 +610,11 @@
       if (kept.length) marks[id] = kept;
       else delete marks[id];
       if (!s.study.commit({ ...s.data, marks, deleted })) return false;
-      // Diagram notes live outside the preformatted slot.
-      for (const n of content.querySelectorAll('[data-note-slot="' + CSS.escape(id) + '"]')) n.remove();
-      paint(s, id);
-      ta.schedule();
-      draw.remeasure();
+      if (kind === 'hl' || original?.kind === 'hl') {
+        paint(s, id);
+        draw.remeasure();
+      }
+      s.margins.refresh();
       return true;
     };
     ta.open({
@@ -560,8 +648,8 @@
   }
 
   function editMark(s, n) {
-    const id = n.dataset.noteSlot || n.closest('[data-ks-slot]')?.dataset.ksSlot;
-    const m = s.data.marks[id]?.find(item => item.id === n.dataset.markId);
+    const id = n.closest('[data-ks-slot]')?.dataset.ksSlot;
+    const m = s.data.marks[id]?.find(item => item.kind === 'hl' && item.id === n.dataset.markId);
     if (!m) return;
     const { start, end, q } = atQuote(s.slots.get(id).text, m) || m;
     annotation(s, id, { start, end, q }, n.getBoundingClientRect(), n, m);
@@ -736,7 +824,7 @@
         expand(s, details, n);
         s.expanded.add(n.id);
       } else s.expanded.delete(n.id);
-      rememberSoon(s);
+      rememberSoon(s, true);
     };
     if (s.expanded.has(n.id)) {
       details.open = true;
@@ -756,6 +844,8 @@
     }
     ta?.schedule();
     s.reflow?.();
+    s.margins?.refresh();
+    layoutChanged(s);
   }
 
   function renderTree(s, ui) {
@@ -833,7 +923,7 @@
       offset: node.getBoundingClientRect().top - line, t: Date.now() };
   }
 
-  function remember(s) {
+  function remember(s, localOnly = false) {
     clearTimeout(s.rememberTimer);
     if (session !== s || !s.chapter || s.navigating || reader) return;
     const p = position(s);
@@ -845,14 +935,26 @@
       const ui = viewState(s);
       const prior = s.data.position;
       if (prior?.slot === p.slot && prior.offset === p.offset && JSON.stringify(s.data.ui) === JSON.stringify(ui)) return;
-      s.study.commit({ ...s.data, position: p, ui });
+      const samePosition = prior?.slot === p.slot && prior.offset === p.offset;
+      s.study.commit({ ...s.data, position: samePosition ? prior : p, ui }, localOnly || samePosition);
     }
   }
 
-  function rememberSoon(s) {
+  // The pen restores its visual anchor with scrollBy just after zz:draw-mode.
+  // Keep that synthetic scroll and layout-driven sidebar/resize events local.
+  function layoutChanged(s) {
+    if (!s?.chapter) return;
+    cancelAnimationFrame(s.layoutFrame);
+    s.layoutFrame = requestAnimationFrame(() => {
+      s.layoutFrame = requestAnimationFrame(() => { s.layoutFrame = 0; });
+    });
+    rememberSoon(s, true);
+  }
+
+  function rememberSoon(s, localOnly = false) {
     if (s !== session || !s?.chapter || reader) return;
     clearTimeout(s.rememberTimer);
-    s.rememberTimer = setTimeout(() => remember(s), 240);
+    s.rememberTimer = setTimeout(() => remember(s, localOnly), 240);
   }
 
   function replaceAnchor(id) {
@@ -1021,6 +1123,7 @@
     if (session) {
       remember(session);
       session.study?.stop();
+      session.margins?.destroy();
       session.api?.dispose(true);
       ta?.close();
       getSelection()?.removeAllRanges();
@@ -1031,7 +1134,7 @@
     }
     const s = session = {
       owner: !reader && confirmed ? ZZKnowledge.ownerOf(user) : null,
-      key: !reader && confirmed ? 'zhishiku_study_' + (user ? 'user_' + user.id : 'guest') : null,
+      key: !readOnly && confirmed ? 'zhishiku_study_' + (user ? 'user_' + user.id : 'guest') : null,
       user, seq: 0, slots: new Map(), stack: []
     };
     delete content.dataset.zskChapter;
@@ -1094,6 +1197,7 @@
         ta.close();
       }
       session?.reflow?.();
+      layoutChanged(session);
     });
     back.onclick = () => {
       const origin = session.stack.at(-1);
@@ -1104,7 +1208,7 @@
       if (!s?.chapter) return;
       if (!narrow.matches) s.collapsed = !s.collapsed;
       showSidebar(s, !s.drawer);
-      rememberSoon(s);
+      rememberSoon(s, true);
     };
     $('zskShade').onclick = () => showSidebar(session, false);
     $('zskCurrent').onclick = () => current(session, position(session).unit, true);
@@ -1117,11 +1221,11 @@
     sidebar.addEventListener('scroll', () => {
       if (!sidebar.hidden) {
         session.tocTop = sidebar.scrollTop;
-        rememberSoon(session);
+        rememberSoon(session, true);
       }
     }, { passive: true });
     narrow.addEventListener('change', () => { if (session?.book) showSidebar(session, false); });
-    window.addEventListener('scroll', () => rememberSoon(session), { passive: true });
+    window.addEventListener('scroll', () => rememberSoon(session, !!session?.layoutFrame), { passive: true });
     window.addEventListener('hashchange', () => {
       const id = location.hash.slice(1);
       if (session?.book?.resolve(id)) navigate(session, id, { fragment: true });
@@ -1131,7 +1235,10 @@
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && session) remember(session);
     });
-    window.addEventListener('resize', () => session?.reflow?.());
+    window.addEventListener('resize', () => {
+      session?.reflow?.();
+      layoutChanged(session);
+    });
     document.fonts?.addEventListener('loadingdone', () => session?.reflow?.());
     if (window.ResizeObserver) new ResizeObserver(() => session?.reflow?.()).observe(content);
   }

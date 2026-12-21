@@ -627,8 +627,59 @@ async function quizAccess(admin, member) {
   console.log('[PASS] Real quiz routes, shards, grants, privacy, revocation and progress');
 }
 
+// Run on the second user's fresh account, without modifying the restart fixtures.
+async function marginStates() {
+  const valid = { v: 1, id: 'mn-valid', body: '页边随记\n第二行', color: 'clay', createdAt: 1, updatedAt: 2,
+    target: { kind: 'margin', blockId: 'k-4-1-06-04-b02', part: 'row', rowId: 'r01', fraction: .25 } };
+  const tomb = { ...valid, id: 'mn-removed', body: '', deleted: true };
+  const old = { ...valid, id: tomb.id };
+  for (const url of [gongjiPath, statePath, referenceState, '/api/modules/moni/state', '/api/state']) {
+    const read = async () => (await api(url === '/api/state' ? '/api/me' : url)).state;
+    const write = async marginNotes => {
+      const notes = { keep: [{ content: '旧注', color: 'moss', extension: { keep: 1 } }] };
+      assert((await api(url, 'PUT', { state: { v: 1, notes, marginNotes } })).ok);
+      const result = await read();
+      assert.deepEqual(result.notes, notes, url);
+      if (url === '/api/state') assert.deepEqual(result, (await api(statePath)).state);
+      return result.marginNotes;
+    };
+    const malformed = [
+      ...[null, 'text', 42, {}, []],
+      ...[{ id: '__proto__' }, { id: 'constructor' }, { body: '字'.repeat(4001) }, { color: 'red' },
+        { body: '\x00' }, { createdAt: 3 }, { deleted: 1 }, { target: { ...valid.target, fraction: -1 } },
+        { target: { ...valid.target, rowId: 'prototype' } }].map((v,i) => ({ ...valid, id: 'bad-' + i, ...v }))
+    ];
+    if (url.includes('/moni/')) malformed.push({ ...valid, id: 'bad-mix', target: { ...valid.target, blockId: 'xc-demo' } });
+    const extra = JSON.parse('{"__proto__":{"polluted":true},"future":1}');
+    assert.deepEqual(await write([{ ...valid, ...extra, target: { ...valid.target, ...extra } },
+      ...malformed, old, tomb, old, { ...old, updatedAt: 1 }]), [valid, tomb], url);
+    assert.deepEqual(await write({ [valid.id]: valid, [tomb.id]: tomb, bad: valid, ...extra }),
+      { [valid.id]: valid, [tomb.id]: tomb }, url);
+    // A second client can upload an old list after the first client's deletion.
+    assert.deepEqual(await write([old, { ...valid, updatedAt: 1, body: '旧版本' }]), [tomb, valid], url);
+    assert((await api(url, 'PUT', { state: { v: 1, notes: { legacy: true } } })).ok);
+    const fromOldClient = await read();
+    assert.deepEqual(fromOldClient.marginNotes, [tomb, valid], url);
+    assert.deepEqual(fromOldClient.notes, { legacy: true });
+    assert.equal(await write('wrong'), undefined);
+    const many = Array.from({ length: 2002 }, (_, i) => ({ ...valid, id: 'mn-' + i }));
+    const limited = await write([...many, { ...tomb, id: many[0].id }]);
+    assert.equal(limited.length, 2000, url);
+    assert(limited[0].deleted && limited[1999].id === 'mn-1999');
+    assert.deepEqual(await write([valid]), [valid]);
+  }
+  console.log('[PASS] Four module states + legacy politics, marginNotes lists/maps, invalid fields, 4000/2000 caps, deletion ties');
+}
+
 async function accounts(db) {
   assert.deepEqual(await api('/api/me'), { user: null });
+  const publicList = await request('/api/modules');
+  assert.deepEqual(JSON.parse(publicList.bytes).modules.map(m => m.id),
+    ['zhengzhi', 'gongji', 'zhishiku', 'moni', 'chongci', 'cuoti']);
+  assert.doesNotMatch(publicList.bytes.toString(), /xingce|北宋行测文理/i);
+  const denied = await request('/xingce', 404);
+  assert.equal(denied.headers['cache-control'], 'no-store');
+  assert.match(denied.headers.vary, /\bCookie\b/i);
   await api(statePath, 'GET', undefined, 401);
   await api('/api/prefs', 'GET', undefined, 401);
   await api('/api/prefs', 'PUT', { prefs: { homeOrder: ['cuoti'] } }, 401);
@@ -760,6 +811,7 @@ async function accounts(db) {
   }, 201);
   assert.deepEqual(await api(overridesPath), { overrides: expectedOv, updatedAt: putOv.updatedAt, updatedBy: credentials.username });
   assert.deepEqual(await api('/api/prefs'), { prefs: {}, updatedAt: 0 });
+  await marginStates();
   cookie = savedCookie;
   console.log('[PASS] Global shared blank overrides API (public read, auth write, sanitization & cross-account sharing)');
 }
