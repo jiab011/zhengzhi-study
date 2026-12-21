@@ -562,6 +562,17 @@ async function quizAccess(admin, member) {
       assert.equal(headers['cache-control'], 'no-store');
       assert.match(headers.vary, /\bCookie\b/i);
     }
+    for (const cat of ['yanyu', 'luoji', 'ziliao', 'shuliang']) {
+      const url = '/modules/xingce/explanations/' + cat + '.json';
+      for (const method of ['GET', 'HEAD']) {
+        const { headers, bytes } = await request(url, allowed ? 200 : 404, method, { cookie });
+        assert.equal(headers['cache-control'], 'no-store');
+        assert.match(headers.vary, /\bCookie\b/i);
+        if (method === 'HEAD') assert.equal(bytes.length, 0);
+        else if (allowed) assert(bytes.equals(fs.readFileSync(path.join(root, 'public', url))), url);
+        else assert.deepEqual(JSON.parse(bytes), { error: 'Not found' });
+      }
+    }
     if (allowed) return checkQuizPng(protectedMedia, cookie, true);
     for (const method of ['GET', 'HEAD']) {
       for (const extra of [{}, { 'If-None-Match': mediaTag }]) {
@@ -600,27 +611,58 @@ async function quizAccess(admin, member) {
   cookie = regular;
   await check(true);
   await exercise('xingce', member.id);
-  const mixed = '/api/modules/moni/state';
-  const mcqEdits = { 'xc-l-001': { answer: 'D', explanation: '不可见' }, 'moni.BS01.25': { answer: 'B' } };
-  const expMarks = {
-    'xc-l-001': [{ kind: 'note', note: '授权前不可见' }],
-    'moni.BS01.25': [{ kind: 'hl', c: 2, start: 0, end: 1, q: '甲' }]
+  // The same source ID may be stored directly or inside a material, review or drawing key.
+  const hidden = {
+    mcqEdits: { 'xc-l-001': { answer: 'D', explanation: '不可见' } },
+    expMarks: { 'xc-l-001': [{ kind: 'note', note: '授权前不可见' }] },
+    hl: {
+      'moni:xc-l-001': { exp: [{ s: 0, e: 2, q: '旧注', rev: 'edcba123' }] },
+      'xc-l-m002': { mat: [[2, 4]] }
+    },
+    ans: { 'xc-l-001': { c: 'A', ok: 0, n: 1 } },
+    wrong: { 'xingce:xc-l-001': { n: 1, cleared: false } },
+    drawings: { 'moni:xingce:practice:q:xc-l-001': [{ v: 2, anchor: 'B', pts: [[0.1, 10]] }] }
   };
-  await api(mixed, 'PUT', { state: { ...(await api(mixed)).state, mcqEdits, expMarks } });
-  assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
+  const visible = {
+    mcqEdits: { 'moni.BS01.25': { answer: 'B' } },
+    expMarks: { 'moni.BS01.25': [{ kind: 'hl', c: 2, start: 0, end: 1, q: '甲' }] },
+    hl: { 'moni.BS01.25': { exp: [[0, 1]] } }, ans: {}, wrong: {}, drawings: {}
+  };
+  const urls = ['moni', 'cuoti', 'chongci'].map(id => '/api/modules/' + id + '/state');
+  const previous = new Map();
+  const withHidden = state => Object.fromEntries(Object.keys(hidden).map(k => [k, { ...state[k], ...hidden[k] }]));
+  for (const url of urls) {
+    previous.set(url, (await api(url)).state);
+    await api(url, 'PUT', { state: withHidden(visible) });
+    assert.deepEqual((await api(url)).state, withHidden(visible));
+  }
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
   cookie = regular;
   await check(false);
-  const visible = (await api(mixed)).state;
-  assert.deepEqual(visible.mcqEdits, { 'moni.BS01.25': { answer: 'B' } });
-  assert.deepEqual(visible.expMarks, { 'moni.BS01.25': expMarks['moni.BS01.25'] });
-  await api(mixed, 'PUT', { state: visible });
+  const edited = { ...visible, mcqEdits: { 'moni.BS01.25': { answer: 'C' } } };
+  for (const url of urls) {
+    assert.deepEqual((await api(url)).state, visible);
+    await api(url, 'PUT', { state: [] }, 400);
+    const forged = structuredClone(edited);
+    for (const [field, rows] of Object.entries(hidden)) {
+      forged[field][Object.keys(rows)[0]] = { answer: 'A' };
+      forged[field]['xc-w-002'] = { answer: 'B' };
+    }
+    await api(url, 'PUT', { state: forged });
+    assert.deepEqual((await api(url)).state, edited);
+    // A subsequent partial or old-client save must not drop the invisible fields either.
+    await api(url, 'PUT', { state: { ...edited, drawings: [], wrong: undefined } });
+    assert.deepEqual((await api(url)).state, edited);
+  }
   cookie = admin;
   await api(endpoint, 'PUT', { modules: ['xingce'] });
   cookie = regular;
-  assert.deepEqual((await api(mixed)).state.mcqEdits, mcqEdits);
-  assert.deepEqual((await api(mixed)).state.expMarks, expMarks);
+  for (const url of urls) {
+    assert.deepEqual((await api(url)).state, withHidden(edited));
+    await api(url, 'PUT', { state: previous.get(url) });
+  }
+  console.log('[PASS] Four controlled explanation shards and six private state maps across revoke, edit and regrant');
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
   cookie = regular;

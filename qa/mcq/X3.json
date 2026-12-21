@@ -1,0 +1,28 @@
+{
+  "group": "X3",
+  "shards": [
+    "xingce/ziliao"
+  ],
+  "total": 160,
+  "translatedIds": [],
+  "recalculatedCount": 160,
+  "conflicts": [
+    {
+      "id": "xc-l-011",
+      "reason": "图例与图题不一致，按图题核算"
+    },
+    {
+      "id": "xc-l-027",
+      "reason": "数量增速单位误作百分点"
+    },
+    {
+      "id": "xc-l-052",
+      "reason": "浓度单位疑误，沿用题给口径"
+    },
+    {
+      "id": "xc-l-088",
+      "reason": "占比差单位应为百分点"
+    }
+  ],
+  "selfAuditPassed": true
+}

@@ -93,18 +93,20 @@
     const out = new Map();
     async function load(section) {
       if (!/^[a-z]+$/.test(section.id) || section.file !== section.id + '.json') throw Error('板块无效');
-      const data = await json('gongji/' + section.file);
+      const [data, overlay] = await Promise.all([
+        json('gongji/' + section.file), window.ZZMcqFormat?.read('gongji', section.file)
+      ]);
       if (projection && data.sectionId === section.id) {
         const {schemaVersion,sectionId,units} = data;
         projection.shards.set(sectionId,{schemaVersion,sectionId,units});
       }
-      for (const q of data.mcqs) {
+      for (const q of window.ZZMcqFormat?.merge(data.mcqs, overlay) || data.mcqs) {
         out.set(q.id, q.deprecated ? null : {
           id: q.id, cat: section.id, sub: null, qType: q.qType,
           type: q.qType === '多选' ? 'multi' : 'single',
           stem: [q.stem, ...(q.statements || [])].join('\n'),
           options: q.options.map(o => o.text), answer: normMcqAnswer(q.answer),
-          explain: q.explanation || ''
+          explain: q.explanation || '', legacyExplanation: q.legacyExplanation
         });
       }
     }
@@ -124,8 +126,11 @@
       const ids = rows.filter(row => bankOf(row) === bank).map(row => row.qid);
       try {
         if (bank === 'zhengzhi') {
-          const data = await json('moni/pool-zhengzhi.json');
-          politics = new Map(data.questions.map(q => [q.id, q]));
+          const [data, overlay] = await Promise.all([
+            json('moni/pool-zhengzhi.json'), window.ZZMcqFormat?.read('zhengzhi', 'zhengzhi.json')
+          ]);
+          const questions = window.ZZMcqFormat?.merge(data.questions, overlay, true) || data.questions;
+          politics = new Map(questions.map(q => [q.id, q]));
         } else if (bank === 'gongji') {
           basics = await gongjiQuestions(ids,projection);
         } else {

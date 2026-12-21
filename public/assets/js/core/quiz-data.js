@@ -14,6 +14,12 @@
   var store = Object.create(null);      // moduleId -> { manifest, manifestP, shards, lists, pools, aliases, aliasesP, byId, matById }
   var inflight = Object.create(null);   // url -> Promise
 
+  var access = null;
+  function setControlledAccess(granted) {
+    if (!granted) return reset('xingce');
+    if (!access) access = new AbortController();
+  }
+
   function isObj(v) {
     return !!v && typeof v === 'object' && !Array.isArray(v);
   }
@@ -31,7 +37,9 @@
     if (typeof global.fetch !== 'function') {
       return Promise.reject(new Error('当前环境不支持 fetch（需通过 HTTP 访问）'));
     }
-    var p = global.fetch(url, { credentials: 'same-origin' })
+    const guarded = url.startsWith('/data/xingce/') && global.ZZMcqFormat;
+    if (guarded && !access) return Promise.reject(new Error('来源不可用'));
+    var p = global.fetch(url, { credentials: 'same-origin', redirect: 'error', signal: guarded ? access.signal : undefined })
       .then(function (r) {
         if (!r.ok) {
           var err = new Error('加载失败（HTTP ' + r.status + '）：' + url);
@@ -41,10 +49,10 @@
         return r.json();
       })
       .then(function (data) {
-        delete inflight[url];
+        if (inflight[url] === p) delete inflight[url];
         return data;
       }, function (err) {
-        delete inflight[url];
+        if (inflight[url] === p) delete inflight[url];
         throw err;
       });
     inflight[url] = p;
@@ -174,7 +182,7 @@
     return baseUrl(moduleId) + s.replace(/^\.?\//, '');
   }
 
-  function absorb(st, data, moduleId, pool) {
+  function absorb(st, data, moduleId, pool, overlay) {
     var questions = [];
     var materials = [];
     if (Array.isArray(data)) questions = data;
@@ -187,9 +195,11 @@
       var nm = normalizeMaterial(m, moduleId);
       if (nm && !st.matById[nm.id]) st.matById[nm.id] = nm;
     });
+    if (overlay) questions = global.ZZMcqFormat.merge(questions, overlay, pool === 'zhengzhi');
     questions.forEach(function (q) {
       var nq = normalizeQuestion(q, moduleId, pool);
       if (!nq) return;
+      if (typeof q.legacyExplanation === 'string') nq.legacyExplanation = q.legacyExplanation;
       // 先到先得：主库先于题池加载，重复 ID 以主库为准
       if (st.byId[nq.id]) return;
       st.byId[nq.id] = nq;
@@ -205,6 +215,7 @@
     if (st.manifest) return Promise.resolve(st.manifest);
     if (st.manifestP) return st.manifestP;
     st.manifestP = fetchJson(baseUrl(moduleId) + 'manifest.json').then(function (m) {
+      if (st !== store[moduleId]) throw new Error('来源已切换');
       if (!isObj(m)) throw new Error('manifest.json 格式异常');
       st.manifest = m;
       st.manifestP = null;
@@ -283,8 +294,12 @@
       var entry = resolveShard(moduleId, key);
       if (!entry) return Promise.reject(new Error('未找到分片：' + key));
       if (st.shards[entry.key]) return st.shards[entry.key].promise;
-      var p = fetchJson(baseUrl(moduleId) + entry.file).then(function (data) {
-        var added = absorb(st, data, moduleId, null);
+      var p = Promise.all([
+        fetchJson(baseUrl(moduleId) + entry.file),
+        global.ZZMcqFormat?.read(moduleId, entry.file, moduleId === 'xingce' ? access?.signal : undefined)
+      ]).then(function ([data, overlay]) {
+        if (st !== store[moduleId]) throw new Error('来源已切换');
+        var added = absorb(st, data, moduleId, null, overlay);
         st.shards[entry.key] = { promise: p, entry: entry, loaded: true, added: added };
         var rows = Array.isArray(data) ? data : data.questions || [];
         return { entry: entry, added: added, ids: rows.map(function (q) { return q && q.id; }).filter(Boolean) };
@@ -358,9 +373,12 @@
     var p = ready.then(function () {
       var declared = manifestPools(moduleId).filter(function (x) { return x.id === n; })[0];
       var url = declared ? baseUrl(moduleId) + declared.file : baseUrl(moduleId) + 'pool-' + n + '.json';
-      return fetchJsonOptional(url).then(function (data) {
-        if (!data) return null;
-        var added = absorb(st, data, moduleId, n);
+      return Promise.all([
+        fetchJsonOptional(url),
+        n === 'zhengzhi' && global.ZZMcqFormat?.read('zhengzhi', 'zhengzhi.json')
+      ]).then(function ([data, overlay]) {
+        if (!data || st !== store[moduleId]) return null;
+        var added = absorb(st, data, moduleId, n, overlay);
         return { pool: n, url: url, added: added };
       });
     }).catch(function () {
@@ -518,11 +536,17 @@
 
   /** 测试/切换模块时清空缓存。 */
   function reset(moduleId) {
+    if (!moduleId || moduleId === 'xingce') {
+      access?.abort();
+      access = null;
+      for (const url of Object.keys(inflight)) if (url.startsWith('/data/xingce/')) delete inflight[url];
+    }
     if (moduleId) delete store[str(moduleId)];
     else store = Object.create(null);
   }
 
   global.ZZQuizData = {
+    setControlledAccess,
     loadManifest: loadManifest,
     getManifest: getManifest,
     shardEntries: shardEntries,

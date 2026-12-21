@@ -400,8 +400,23 @@ function gongjiChoice(id) {
   return gongjiChoices.get(id);
 }
 
-// 混合卷可引用受控题目。撤权后隐藏其修订，保存普通题时也不得覆盖这些修订。
-const restrictedEdit = id => /^(?:xc-|xingce)/i.test(id);
+// 混刷的题目、材料及错题复练键（来源:题号）都可能引用受控内容。
+const restrictedEdit = id => /(?:^|:)(?:xc-|xingce)/i.test(id);
+const mixedBanks = new Set(['moni', 'cuoti', 'chongci']);
+const mixedRecords = ['mcqEdits', 'expMarks', 'hl', 'ans', 'wrong', 'drawings'];
+
+// GET 只投影可见部分。PUT 永远从当前库恢复受控项，即使客户端整组省略或尝试覆盖。
+function protectMixedRecords(state, prior) {
+  for (const field of mixedRecords) {
+    const rows = state[field];
+    if (rows && typeof rows === 'object' && !Array.isArray(rows)) {
+      for (const key of Object.keys(rows)) if (restrictedEdit(key)) delete rows[key];
+    } else if (Object.hasOwn(state, field)) delete state[field];
+    for (const [key, value] of Object.entries(prior?.[field] || {})) {
+      if (restrictedEdit(key)) (state[field] ??= {})[key] = value;
+    }
+  }
+}
 
 function cleanMcqEdits(raw, moduleId) {
   const clean = {};
@@ -893,12 +908,7 @@ const server = http.createServer(async (req, res) => {
       if (!user) return sendJson(res, 401, { error: '请先登录' });
       if (req.method === 'GET') {
         const data = loadUserStudyState(user.id, id);
-        if (id === 'moni' && !canAccessModule(user, 'xingce')) {
-          for (const field of ['mcqEdits', 'expMarks']) {
-            const entries = data.state?.[field];
-            for (const key of Object.keys(entries || {})) if (restrictedEdit(key)) delete entries[key];
-          }
-        }
+        if (mixedBanks.has(id) && !canAccessModule(user, 'xingce')) protectMixedRecords(data.state);
         return sendJson(res, 200, data);
       }
 
@@ -906,21 +916,17 @@ const server = http.createServer(async (req, res) => {
       if (!canAccessModule(user, id)) return sendJson(res, 404, { error: 'Not found' });
       const wrapped = legacy ? body?.state && typeof body.state === 'object' : Object.hasOwn(body ?? {}, 'state');
       const st = wrapped ? body.state : body;
-      if (!legacy && (!st || typeof st !== 'object')) return sendJson(res, 400, { error: '请求格式错误' });
+      // JSON arrays discard named properties when serialized, including restored private records.
+      if (!legacy && (!st || typeof st !== 'object' || (mixedBanks.has(id) && Array.isArray(st)))) {
+        return sendJson(res, 400, { error: '请求格式错误' });
+      }
       const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
       const supportsMargins = ['gongji', 'zhengzhi', 'zhishiku', 'moni'].includes(id);
-      const prior = supportsMargins ? loadUserStudyState(user.id, id).state : null;
+      const filterMixed = mixedBanks.has(id) && !canAccessModule(user, 'xingce');
+      const prior = supportsMargins || filterMixed ? loadUserStudyState(user.id, id).state : null;
       if (supportsMargins && !Array.isArray(clean)) protectMargins(clean, st, prior, id);
-      if (id === 'moni' && !canAccessModule(user, 'xingce')) {
-        for (const field of ['mcqEdits', 'expMarks']) {
-          if (!clean[field] || typeof clean[field] !== 'object' || Array.isArray(clean[field])) delete clean[field];
-          for (const key of Object.keys(clean[field] || {})) if (restrictedEdit(key)) delete clean[field][key];
-          for (const [key, value] of Object.entries(prior?.[field] || {})) {
-            if (restrictedEdit(key)) (clean[field] ??= {})[key] = value;
-          }
-        }
-      }
+      if (filterMixed) protectMixedRecords(clean, prior);
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
         return sendJson(res, 413, { error: '学习数据超出容量限制' });

@@ -1,0 +1,32 @@
+{
+  "group": "X4",
+  "shards": [
+    "xingce/shuliang"
+  ],
+  "total": 80,
+  "translatedIds": [],
+  "recalculatedCount": 80,
+  "conflicts": [
+    {
+      "id": "xc-l-172",
+      "type": "等可能假设"
+    },
+    {
+      "id": "xc-l-180",
+      "type": "比例基准"
+    },
+    {
+      "id": "xc-l-195",
+      "type": "多解"
+    },
+    {
+      "id": "xc-l-221",
+      "type": "降价步长"
+    },
+    {
+      "id": "xc-l-231",
+      "type": "降价步长"
+    }
+  ],
+  "selfAuditPassed": true
+}

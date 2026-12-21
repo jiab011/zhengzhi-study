@@ -166,6 +166,18 @@
     return out;
   }
 
+  // Offsets from two explanation editions cannot be unioned before projection.
+  // Keep their original quotations and revisions intact across normalize / guest merge.
+  function mergePart(part, ranges) {
+    if (part !== 'exp' && part !== 'explain') return mergeRanges(ranges);
+    const unique = new Map();
+    if (Array.isArray(ranges)) for (const raw of ranges) {
+      const item = normalizeRange(raw);
+      if (item) unique.set(JSON.stringify(item), item);
+    }
+    return [...unique.values()];
+  }
+
   var PART_RE = /^[a-z][a-z0-9.]*$/i;
 
   function normalizeHl(raw) {
@@ -178,7 +190,7 @@
       var clean = Object.create(null);
       Object.keys(parts).forEach(function (part) {
         if (!PART_RE.test(part)) return;
-        var merged = mergeRanges(parts[part]);
+        var merged = mergePart(part, parts[part]);
         if (merged.length) clean[part] = merged;
       });
       if (Object.keys(clean).length) out[slotKey] = clean;
@@ -421,7 +433,9 @@
   }
 
   function projectExplanation(id) {
-    return global.document?.body?.dataset?.bank === 'moni' && !/^(?:xc-|xingce)/i.test(id);
+    // 错题本的模拟题复练直接写回原模块，必须原样携带未展示的批注。
+    const bank = global.document?.body?.dataset?.bank;
+    return (bank === 'moni' || bank === 'cuoti') && !/^(?:xc-|xingce)/i.test(id);
   }
   function cleanExpMarks(raw) {
     const out = Object.create(null);
@@ -432,15 +446,16 @@
       for (const m of marks) {
         if (!isObj(m) || !['hl', 'note'].includes(m.kind)) continue;
         const { start, end, kind } = m;
-        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start) continue;
-        if (typeof m.q !== 'string' || end - start !== m.q.length || !m.q.trim()) continue;
         if (m.kind === 'note' && projectExplanation(qid)) {
-          // 用对象本身作键，保留原顺序、旧色、扩展字段和无 ID 的同文多注。
+          // 引文或坐标缺失时仍允许从待定位入口找回正文。投影时单独验证位置。
           if (typeof m.note === 'string' && m.note.trim()) byId.set(m, m);
           continue;
         }
+        if (!Number.isSafeInteger(start) || start < 0 || !Number.isSafeInteger(end) || end <= start) continue;
+        if (typeof m.q !== 'string' || end - start !== m.q.length || !m.q.trim()) continue;
         const id = typeof m.id === 'string' && m.id ? m.id.slice(0, 100) : kind + '-' + start + '-' + end;
         const mark = { start, end, kind, id, q: m.q, t: Number.isFinite(m.t) ? m.t : 0 };
+        if (typeof m.expRev === 'string' && /^[a-f0-9]{8}$/.test(m.expRev)) mark.expRev = m.expRev;
         if (kind === 'note') {
           if (typeof m.note !== 'string' || !m.note.trim()) continue;
           mark.note = m.note.trim().slice(0, 2000);
@@ -659,7 +674,7 @@
       if (!base) { out[slot] = add; changed = true; return; }
       Object.keys(add).forEach(function (part) {
         var before = base[part] || [];
-        var merged = mergeRanges(before.concat(add[part]));
+        var merged = mergePart(part, before.concat(add[part]));
         if (JSON.stringify(merged) !== JSON.stringify(before)) {
           if (!out[slot] || out[slot] === base) out[slot] = Object.assign(Object.create(null), base);
           out[slot][part] = merged;

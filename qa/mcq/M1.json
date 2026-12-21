@@ -1,0 +1,296 @@
+{
+  "group": "M1",
+  "shards": [
+    "moni/falv",
+    "moni/makesi"
+  ],
+  "total": 140,
+  "translatedIds": [
+    "moni.BS02.29",
+    "moni.BS02.30",
+    "moni.BS03.30",
+    "moni.BS05.30",
+    "moni.BS06.29",
+    "moni.BS07.29",
+    "moni.BS08.30",
+    "moni.BS09.30",
+    "moni.JS01.9",
+    "moni.JS02.7",
+    "moni.JS03.5",
+    "moni.JS03.6",
+    "moni.JS03.10",
+    "moni.JS03.11",
+    "moni.JS03.12",
+    "moni.JS04.5",
+    "moni.JS04.7",
+    "moni.JS05.20",
+    "moni.JS05.22",
+    "moni.JS06.5",
+    "moni.JS06.12",
+    "moni.JS06.13",
+    "moni.JS06.14",
+    "moni.JS06.15",
+    "moni.OC01.24",
+    "moni.OC02.6",
+    "moni.OC03.10",
+    "moni.OC04.8",
+    "moni.OC05.18",
+    "moni.OC07.18",
+    "moni.OC08.18",
+    "moni.OC09.18",
+    "moni.QM01.16",
+    "moni.QM03.16",
+    "moni.QM03.17",
+    "moni.QM04.18",
+    "moni.QM07.18"
+  ],
+  "conceptSwapIds": [
+    "moni.BS01.25",
+    "moni.BS01.26",
+    "moni.BS02.25",
+    "moni.BS02.26",
+    "moni.BS03.25",
+    "moni.BS03.26",
+    "moni.BS04.25",
+    "moni.BS05.26",
+    "moni.BS06.25",
+    "moni.BS06.26",
+    "moni.BS07.10",
+    "moni.BS07.26",
+    "moni.BS08.26",
+    "moni.BS09.25",
+    "moni.JS01.10",
+    "moni.JS01.23",
+    "moni.JS01.24",
+    "moni.JS01.26",
+    "moni.JS02.18",
+    "moni.JS02.19",
+    "moni.JS02.20",
+    "moni.JS03.25",
+    "moni.JS03.26",
+    "moni.JS05.30",
+    "moni.OC01.8",
+    "moni.OC01.25",
+    "moni.OC02.8",
+    "moni.OC02.11",
+    "moni.OC02.15",
+    "moni.OC02.20",
+    "moni.OC02.23",
+    "moni.OC03.1",
+    "moni.OC03.19",
+    "moni.OC03.24",
+    "moni.OC03.26",
+    "moni.OC03.28",
+    "moni.OC04.5",
+    "moni.OC04.9",
+    "moni.OC04.10",
+    "moni.OC04.17",
+    "moni.OC04.19",
+    "moni.OC04.22",
+    "moni.OC05.26",
+    "moni.OC05.29",
+    "moni.OC06.26",
+    "moni.OC06.29",
+    "moni.OC07.24",
+    "moni.OC07.26",
+    "moni.OC08.26",
+    "moni.OC09.26",
+    "moni.QM01.19",
+    "moni.QM01.20",
+    "moni.QM01.22",
+    "moni.QM02.19",
+    "moni.QM02.20",
+    "moni.QM02.21",
+    "moni.QM02.23",
+    "moni.QM03.19",
+    "moni.QM03.20",
+    "moni.QM03.21",
+    "moni.QM03.22",
+    "moni.QM04.20",
+    "moni.QM04.21",
+    "moni.QM04.23",
+    "moni.QM05.20",
+    "moni.QM05.21",
+    "moni.QM06.20",
+    "moni.QM06.21",
+    "moni.QM07.20",
+    "moni.QM07.21",
+    "moni.QM07.22",
+    "moni.QM07.23",
+    "moni.QM08.11",
+    "moni.QM08.12",
+    "moni.QM08.13",
+    "moni.QM08.15",
+    "moni.QM09.13",
+    "moni.QM10.14",
+    "moni.BS01.30",
+    "moni.BS02.29",
+    "moni.BS02.30",
+    "moni.BS03.29",
+    "moni.BS03.30",
+    "moni.BS04.29",
+    "moni.BS05.30",
+    "moni.BS06.29",
+    "moni.BS07.13",
+    "moni.BS07.29",
+    "moni.BS08.30",
+    "moni.BS09.30",
+    "moni.JS01.9",
+    "moni.JS02.7",
+    "moni.JS03.5",
+    "moni.JS03.6",
+    "moni.JS03.7",
+    "moni.JS03.10",
+    "moni.JS03.11",
+    "moni.JS03.12",
+    "moni.JS03.17",
+    "moni.JS04.5",
+    "moni.JS04.7",
+    "moni.JS05.20",
+    "moni.JS06.5",
+    "moni.JS06.11",
+    "moni.JS06.12",
+    "moni.JS06.13",
+    "moni.JS06.14",
+    "moni.JS06.15",
+    "moni.OC01.7",
+    "moni.OC01.24",
+    "moni.OC02.6",
+    "moni.OC02.18",
+    "moni.OC03.8",
+    "moni.OC03.10",
+    "moni.OC04.8",
+    "moni.OC06.18",
+    "moni.OC07.18",
+    "moni.OC08.18",
+    "moni.OC09.18",
+    "moni.QM01.16",
+    "moni.QM02.16",
+    "moni.QM02.18",
+    "moni.QM03.16",
+    "moni.QM03.17",
+    "moni.QM04.18",
+    "moni.QM04.19",
+    "moni.QM05.18",
+    "moni.QM05.19",
+    "moni.QM06.17",
+    "moni.QM06.19",
+    "moni.QM07.17",
+    "moni.QM07.18",
+    "moni.QM08.10",
+    "moni.QM09.11",
+    "moni.QM09.12",
+    "moni.QM10.13"
+  ],
+  "conflicts": [
+    {
+      "id": "moni.BS05.26",
+      "answer": "C",
+      "reason": "题库按所列六份文件的施行日统计①②③⑤⑥。若严格限于法律、行政法规，③属司法解释、⑥属部门规章，只有①②⑤三项，A也有解释空间。",
+      "sources": [
+        "https://www.court.gov.cn/fabu/xiangqing/497181.html",
+        "https://www.miit.gov.cn/gyhxxhb/jgsj/cyzcyfgs/bmgz/xxtxl/art/2026/art_f729621047ec4c30bcdd5cd4101f9568.html"
+      ]
+    },
+    {
+      "id": "moni.BS08.26",
+      "answer": "B",
+      "reason": "收购不必然造成债权债务同归一人。B须按吸收合并、主体合一且不损害第三人利益理解，单纯股权收购时甲仍负债。",
+      "sources": [
+        "https://www.court.gov.cn/zixun/xiangqing/233181.html"
+      ]
+    },
+    {
+      "id": "moni.JS01.23",
+      "answer": "C",
+      "reason": "C按受胁迫者仍有一定选择余地理解。A相约竞驶也可能构成危险驾驶共同犯罪，不能只凭三十多万元财损认定各自构成交通肇事罪，尚缺事故责任、无能力赔偿数额等条件。",
+      "sources": [
+        "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2025/art_890f1333b6284c3cbb225c3cd2647c4b.html",
+        "https://jtgl.beijing.gov.cn/jgj/jgxx/flfg/qt/119847/index.html"
+      ]
+    },
+    {
+      "id": "moni.JS05.30",
+      "answer": "A",
+      "reason": "A按普通数额标准判断。D没收十万元违法所得是否达到听证门槛取决于适用机关和地域，行政处罚法未统一规定这一数额。",
+      "sources": [
+        "https://www.samr.gov.cn/zfjcj/tzgg/art/2023/art_b19dcd23188b43bead02bf3a04c316b1.html",
+        "https://tfs.mof.gov.cn/caizhengbuling/202201/t20220124_3784602.htm"
+      ]
+    },
+    {
+      "id": "moni.OC04.9",
+      "answer": "B",
+      "reason": "B采用保安仅能协助开柜、无权处分寄存物的理解。题干同时写明保安核实后亲手交付，需复核其有无处分地位，以排除A三角诈骗。"
+    },
+    {
+      "id": "moni.OC06.26",
+      "answer": "C",
+      "reason": "C须证明足以危害公共安全、危险性与放火等相当且行为人放任危害后果。明知故障仍驾驶不能单独排除轻信可以避免，若属过失还须考察A。",
+      "sources": [
+        "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2025/art_890f1333b6284c3cbb225c3cd2647c4b.html"
+      ]
+    },
+    {
+      "id": "moni.OC07.26",
+      "answer": "C",
+      "reason": "C覆盖故意高空抛物且情节严重的基础行为。致人重伤还可能构成B或其他重罪，刑法第二百九十一条之二要求竞合时依处罚较重的规定定罪，原解析一概排除B有疑。",
+      "sources": [
+        "https://www.samr.gov.cn/zw/zfxxgk/fdzdgknr/bgt/art/2025/art_890f1333b6284c3cbb225c3cd2647c4b.html",
+        "https://www.spp.gov.cn/spp/llyj/202102/t20210201_508161.shtml"
+      ]
+    },
+    {
+      "id": "moni.QM08.11",
+      "answer": "A",
+      "reason": "A按一级预警对应红色判定。特别重大是事件分级用语，不宜与预警级别直接等同，预警尚须考虑紧急程度、发展势态和可能危害。",
+      "sources": [
+        "https://app.www.gov.cn/govdata/gov/202502/25/524896/article.html"
+      ]
+    },
+    {
+      "id": "moni.JS03.6",
+      "answer": "B",
+      "reason": "B写竹、岩相依，D写水暖与鸭子感知之间的关系。题库取B并以实践获得感知解释D，但题问只要求能够体现联系，D也可成立。"
+    },
+    {
+      "id": "moni.JS03.12",
+      "answer": "D",
+      "reason": "保留D。与题干高度对应的《人的正确思想是从哪里来的？》署一九六三年五月，题干所标新民主主义革命时期存疑。",
+      "sources": [
+        "https://dangjian.people.com.cn/n/2015/0316/c117092-26697670.html"
+      ]
+    },
+    {
+      "id": "moni.JS05.22",
+      "answer": "C",
+      "reason": "C按引用语境侧重生态文明。A、B、D的诗文本义分别偏重乘胜追击、远大志向和审慎决策，只看字面难以唯一归为人民至上，需结合引用场合。",
+      "sources": [
+        "https://www.fmprc.gov.cn/web/gjhdq_676201/gjhdqzz_681964/sgwyh_682446/zyjh_682456/202104/t20210422_9183963.shtml",
+        "https://www.moe.gov.cn/jyb_xwfb/moe_176/202103/t20210331_523725.html"
+      ]
+    },
+    {
+      "id": "moni.JS06.14",
+      "answer": "B",
+      "reason": "保留题源待核说明。③原文缺“中国”二字，原解析按完整名称判定，B按此口径保留。",
+      "sources": [
+        "https://www.news.cn/politics/leaders/20240331/f4651cf3cd4f42f6a71541acc1372059/c.html"
+      ]
+    },
+    {
+      "id": "moni.OC03.10",
+      "answer": "A",
+      "reason": "A直接对应运动变化。C若按发挥主观能动性与尊重客观规律相统一理解，也能解释反对脱离实际的空想，原题单选唯一性待复核。"
+    },
+    {
+      "id": "moni.QM09.12",
+      "answer": "D",
+      "reason": "D前半句正确，可变资本用于购买劳动力。后半句将剩余价值的唯一源泉表述为可变资本不够严谨，严格说是雇佣工人的剩余劳动。",
+      "sources": [
+        "https://lswhxy.suda.edu.cn/_upload/article/files/d4/d2/acb6b86e430ca2cf2ec9b1fc889d/d2f28f03-e95b-4608-801c-c0a9f0a2dddf.pdf#page=58"
+      ]
+    }
+  ],
+  "selfAuditPassed": true
+}

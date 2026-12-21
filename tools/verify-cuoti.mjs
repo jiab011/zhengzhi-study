@@ -47,7 +47,7 @@ function fixture() {
 
 const state = fixture(), log = [], cache = new Map();
 const browser = vm.createContext({
-  setTimeout, clearTimeout, location: { protocol: 'https:' },
+  setTimeout, clearTimeout, AbortController, location: { protocol: 'https:' },
   localStorage: {
     getItem(k) { log.push(k); return cache.get(k) ?? null; },
     setItem(k, v) { cache.set(k, v); },
@@ -70,7 +70,7 @@ const browser = vm.createContext({
   }
 });
 browser.window = browser;
-for (const f of ['quiz-cats', 'quiz-state', 'quiz-data']) vm.runInContext(read('assets/js/core/' + f + '.js'), browser);
+for (const f of ['mcq-format', 'quiz-cats', 'quiz-state', 'quiz-data']) vm.runInContext(read('assets/js/core/' + f + '.js'), browser);
 vm.runInContext(read('modules/cuoti/wrong-agg.js'), browser);
 const agg = browser.ZZWrongAgg;
 const store = browser.ZZQuizState.createStore;
@@ -103,6 +103,15 @@ assert.equal(log.some(s => s.includes('xingce')), false, log.join(' '));
 assert.deepEqual(log.filter(s => s.startsWith('/data/gongji/')).sort(), ['/data/gongji/falv.json', '/data/gongji/manifest.json']);
 assert(book.rows.find(r => r.qid === 'moni.BS01.49').material);
 assert.equal(book.rows.find(r => r.src === 'gongji').q.type, 'multi');
+const politics = json('modules/zhengzhi/explanations/zhengzhi.json').rows;
+const pooled = browser.ZZQuizData.allQuestions('moni').filter(q => q.id.startsWith('pool-'));
+assert.equal(pooled.length, 200);
+const official = new Map(politics.map(q => ['pool-' + q.id, q.body]));
+for (const q of pooled) {
+  assert.equal(q.explain, official.get(q.id));
+  assert.equal(q.legacyExplanation, pool.get(q.id).explain);
+}
+assert.equal(book.rows.find(r => r.qid === 'mcq-1-1').q.explain, official.get('pool-mcq-1-1'));
 for (const src of ['zhengzhi', 'gongji']) {
   const row = book.rows.find(r => r.src === src);
   const cfg = book.practice(row);
@@ -135,10 +144,14 @@ for (const row of book.rows.filter(r => r.ids)) {
 }
 assert.deepEqual(errors, []);
 book.destroy();
+browser.ZZQuizData.setControlledAccess(true);
 const authorized = await agg.open(allIds, { id: 1 });
 assert(authorized.rows.some(r => r.src === 'xingce'));
 assert(log.includes('/data/xingce/manifest.json'));
+assert.equal(log.filter(url => url.startsWith('/modules/xingce/explanations/')).length, 4);
 authorized.destroy();
+browser.ZZQuizData.setControlledAccess(false);
+assert.equal(browser.ZZQuizData.allQuestions('xingce').length, 0);
 log.length = 0;
 const revoked = await agg.open(publicIds, { id: 1 });
 assert.equal(log.some(s => s.includes('xingce')), false);
@@ -171,6 +184,7 @@ revoked.destroy();
   assert(!state.cuoti.mcqEdits?.[row.key]);
   await edit.saveEdit(null);
   assert.equal(row.q.answer, 'AC');
+  assert.equal(row.q.explain, json('modules/gongji/explanations/falv.json').rows.find(q => q.id === id).body);
   assert.equal(state.gongji.mcqs[id].ok, false);
   assert(!state.gongji.mcqEdits[id]);
   assert.equal(review.summary().total, count);
@@ -279,6 +293,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
     putPrefs: async prefs => uploads.push(plain(prefs.homeOrder))
   };
   if (!isHub) {
+    run('assets/js/core/mcq-format.js');
     run('assets/js/core/shell-timer.js');
     run('assets/js/core/shell-draw.js');
   }
@@ -304,7 +319,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
 
 if (JSDOM) {
   for (const grant of [false, true, false]) {
-    const { w, doc, errors } = await page(false, grant);
+    const { w, doc, errors } = await page(false, grant, grant);
     assert(doc.querySelector('.topbar-tools .shell-draw-toggle'));
     assert(!doc.querySelector('#reviewPage > .shell-draw-layer'));
     const strokes = w.ZZShell.draw.sanitizeStrokes([
@@ -370,6 +385,12 @@ if (JSDOM) {
       for (const k of ['D', 'B']) doc.querySelector(`#content input[value="${k}"]`).click();
       doc.querySelector('#content .qz-btn-primary').click();
       assert.match(doc.querySelector('.ct-feedback').textContent, /回答正确/);
+      const explanation = doc.querySelector('.ct-feedback .qz-exp');
+      const body = explanation.querySelector('[data-qz-hl-part="explain"]');
+      assert.equal(explanation.firstElementChild.textContent, '解析：');
+      assert(body.querySelector('strong') && body.querySelector('br'));
+      const expected = json('modules/gongji/explanations/falv.json').rows.find(q => q.id === 'gj-q-bs-004');
+      assert.equal(w.ZZQuizHighlight.slotText(body), expected.body.replaceAll('**', ''));
       await delay();
       assert(JSON.parse(w.localStorage.getItem('gongji_study_guest')).mcqs['gj-q-bs-004'].fixed);
       doc.querySelector('#sources [data-value="zhengzhi"]').click();

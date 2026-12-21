@@ -876,7 +876,7 @@
       }
 
       // Count-type options (e.g. "1项", "2项", "3项", "4项")
-      const isCountOpts = optValues.every(v => /^d+s*项$/.test(v.trim()));
+      const isCountOpts = optValues.every(v => /^\d+\s*项$/.test(v.trim()));
       if (isCountOpts) {
         const total = m.statements.length;
         let okCnt = 0, errCnt = 0;
@@ -910,9 +910,6 @@
 
       const hasAnyMarks = Object.keys(flags).length > 0 || Object.values(spans).some(arr => arr && arr.length > 0);
 
-      const maxOptLen = Math.max(m.options.A.length, m.options.B.length, m.options.C.length, m.options.D.length);
-      const optGridCls = maxOptLen <= 10 ? ' compact' : (maxOptLen <= 22 ? ' two-col' : '');
-
       let stmtHtml = '';
       if (m.statements && m.statements.length > 0) {
         stmtHtml = '<div class="mcq-statements">' + m.statements.map((s, si) => {
@@ -938,7 +935,8 @@
           if (k === m.answer) cls += ' opt-correct';
           else if (k === st.pick && !st.ok) cls += ' opt-wrong';
         }
-        return '<div role="button" tabindex="0" class="' + cls + '" data-mcq-id="' + m.id + '" data-opt="' + k + '">' +
+        return '<div role="button" tabindex="' + (isLocked ? -1 : 0) + '" aria-disabled="' + isLocked +
+          '" aria-pressed="' + (st?.pick === k) + '" class="' + cls + '" data-mcq-id="' + m.id + '" data-opt="' + k + '">' +
           '<span class="mcq-opt-key">' + k + '</span>' +
           '<span class="mcq-markable" data-mcq-mark-target="' + m.id + '|' + slotKey + '">' +
             renderMarkedText(m.options[k], spans[slotKey], m.id, slotKey) +
@@ -973,9 +971,11 @@
         '</div>';
       }
 
-      const expHtml = showExp
-        ? '<div class="mcq-exp"><b>简要解析：</b><span data-mcq-mark-target="' + m.id + '|exp">' +
-          ta.render(m.explanation, spans.exp, true, '', true) + '</span></div>'
+      const view = showExp && ZZMcqFormat.project(m, spans.exp, [], original);
+      const expHtml = view
+        ? ZZMcqFormat.answerNote(original, state.mcqEdits[m.id]) + '<div class="mcq-exp">' + ZZMcqFormat.title +
+          '<span data-mcq-mark-target="' + m.id + '|exp">' +
+          ta.render(m.explanation, spans.exp, true, '', true, view) + '</span></div>' + ZZMcqFormat.history(view)
         : '';
 
       return '<div class="mcq-card' + cardCls + '" data-mcq-card="' + m.id + '">' +
@@ -983,7 +983,7 @@
           '<span class="mcq-markable" data-mcq-mark-target="' + m.id + '|stem">' + renderMarkedText(m.stem, spans.stem, m.id, 'stem') + '</span>' +
         '</div>' +
         stmtHtml +
-        '<div class="mcq-options' + optGridCls + '">' + optsHtml + '</div>' +
+        '<div class="mcq-options">' + optsHtml + '</div>' +
         footHtml +
         expHtml +
       '</div>';
@@ -1472,6 +1472,12 @@
     });
 
     contentRoot.addEventListener('keydown', (e) => {
+      const option = e.target.closest('.mcq-opt:not(.is-locked)');
+      if (option && (e.key === 'Enter' || e.key === ' ')) {
+        e.preventDefault();
+        option.click();
+        return;
+      }
       const inp = e.target.closest('input.blank-input');
       if (!inp) return;
       if (e.key === 'Enter' && !e.isComposing && !isComposingInput && e.keyCode !== 229) {
@@ -1792,8 +1798,11 @@
 
     function mcqData(slot) {
       const [mid, key] = slot.dataset.mcqMarkTarget.split('|');
+      const list = state.mcqMarks[mid]?.spans?.[key] || [];
+      const original = key === 'exp' && mcqMap.get(mid)?.mcq;
       return {
-        list: state.mcqMarks[mid]?.spans?.[key] || [],
+        list,
+        view: original ? ZZMcqFormat.project(ZZQuizState.effective(original, state.mcqEdits[mid]), list, [], original) : null,
         set(list) {
           const prior = state.mcqMarks[mid];
           const mark = { flags: {}, ...prior, spans: { ...prior?.spans } };
@@ -3079,8 +3088,8 @@
   }
 
   function start() {
-    Promise.all([loadData(), loadBlankOverridesInitial()])
-      .then(([data, ov]) => boot(data, ov))
+    Promise.all([loadData(), loadBlankOverridesInitial(), ZZMcqFormat.read('zhengzhi', 'zhengzhi.json')])
+      .then(([data, ov, overlay]) => boot(ZZMcqFormat.politics(data, overlay), ov))
       .catch(showFatal);
   }
 

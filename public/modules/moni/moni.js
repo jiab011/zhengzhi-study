@@ -275,7 +275,9 @@
     const term = raw.trim().toLowerCase();
     return questions.filter(q => {
       const m = q.materialId && material(q.materialId);
-      return [q.stem, ...q.options, q.explain, ...q.tags, m?.title, m?.text, JSON.stringify(m?.table || '')]
+      const effective = ZZQuizState.effective(q, store.get().mcqEdits[q.id]);
+      const explanation = current?.mode === 'exam' && !current.isSubmitted() ? '' : ZZMcqFormat.parse(effective.explain).plain;
+      return [q.stem, ...q.options, explanation, ...q.tags, m?.title, m?.text, JSON.stringify(m?.table || '')]
         .join(' ').toLowerCase().includes(term);
     });
   }
@@ -364,6 +366,7 @@
       const granted = !!user && modules.data.some(m => m.id === 'xingce');
       auth.setUser(user);
       allowed = bank === 'moni' && granted;
+      D.setControlledAccess(allowed || (bank === 'xingce' && granted));
       if (bank === 'xingce' && !granted) {
         if (subbar) subbar.hidden = true;
         content.textContent = '请登录有访问权限的账号。';
@@ -380,14 +383,17 @@
       if (!questions.length) throw Error('empty');
       if (bank === 'moni') {
         const mix = store.get().mix;
-        const hasExtras = ZZQuizState.getActiveWrongIds(store.get()).some(id => !D.getQuestion(bank, id));
-        if (mix.include.zhengzhi || hasExtras) {
+        const wrong = ZZQuizState.getActiveWrongIds(store.get());
+        if (mix.include.zhengzhi || wrong.some(id => id.startsWith('pool-mcq-'))) {
           await D.loadPool(bank, 'zhengzhi');
           if (disposed) return;
           pools.zhengzhi = D.allQuestions(bank).filter(q => q.pool === 'zhengzhi');
         }
         if (disposed) return;
-        if (allowed && (mix.include.xingce || hasExtras)) {
+        const needsExtra = params.get('view') === 'wrongbook'
+          ? wrong.some(id => /^(?:xc-|xingce)/i.test(id))
+          : params.get('from') === 'mix' && mix.include.xingce;
+        if (allowed && needsExtra) {
           try {
             const extra = await D.loadManifest('xingce');
             if (disposed) return;

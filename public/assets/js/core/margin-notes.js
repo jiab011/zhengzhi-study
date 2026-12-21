@@ -1150,12 +1150,15 @@
   // 各答题区沿用划词工具的同一 list/set 适配器。每次提交前重取列表、核对对象引用。
   function markNotes(slot, adapter, variant = 'mcq', scopeKey) {
     const notes = [];
-    for (const m of adapter(slot).list) {
+    const { list, view } = adapter(slot);
+    for (const [index, m] of list.entries()) {
       if (m?.kind !== 'note' || m.deleted || !m.note) continue;
       // 无引文的旧批注只能待定位，不能把修订后的同偏移文字伪装成原选区。
-      const quote = typeof m.q === 'string' ? m.q : '';
+      const location = view ? view.projected[index] : m;
+      const quote = location?.q || (typeof m.q === 'string' ? m.q : '');
       notes.push({
-        body: m.note, color: m.noteColor, quote, slotEl: slot, start: m.start, end: m.end, variant, scopeKey,
+        body: m.note, color: m.noteColor, quote, slotEl: slot, variant, scopeKey,
+        unresolved: !location, start: location?.start, end: location?.end,
         change(update) {
           if (!slot.isConnected) return false;
           const data = adapter(slot);

@@ -9,6 +9,7 @@
   const layers = new Map(), undo = [], pending = new Map();
   let drawMode = false, tool = 'pen', color = 'black', width = 'medium';
   let toggle, bar, session, lastKey, armed, clearTimer, frame, blockedClick;
+  let playback;
   const option = '.qz-opt,.mcq-opt,.gj-mcq-opt';
   // v1 uses the whole layer, v2 a named region with a pixel y. Only v3 is image-relative.
   const imageAnchor = /^img:(?:(?:images|explainImages):(?:0|[1-9]\d{0,2})|optionImages:[0-7])$/;
@@ -146,6 +147,7 @@
     const next = new Map(anchors.map(([key, el]) => [key, el]));
     for (const [key, layer] of layers) {
       if (next.get(key) === layer.el && layer.svg.parentNode === layer.el) continue;
+      if (playback?.layer === layer) playback.close();
       if (session?.layer === layer) cancel();
       observer?.unobserve(layer.el);
       layer.el.classList.remove('shell-draw-host', 'draw-legacy');
@@ -337,6 +339,58 @@
     layer.svg.replaceChildren(...Array.from(groups.values(), st => pathFor(layer, st, base)).filter(Boolean));
   }
 
+  // v1/v2 did not record the old column count or viewport. Replay the same
+  // points in an inert copy. Never move a live answer, edit a stroke or save.
+  function canReplay(layer) {
+    return global.ZZMcqFormat && layer?.strokes.some(st => st.v !== 3) && layer.el.querySelector(option);
+  }
+
+  function replay() {
+    const layer = targetLayer();
+    if (playback || !canReplay(layer) || layer.el.closest('[inert]')) return;
+    const dialog = document.createElement('dialog');
+    dialog.className = 'mcq-ink-preview';
+    dialog.setAttribute('aria-label', '笔迹回看');
+    dialog.innerHTML = '<header><b>笔迹回看</b><label>原排布 <select>' +
+      '<option value="2">两列</option><option value="4">四列</option><option value="1">单列</option>' +
+      '</select></label><button type="button">关闭</button></header>' +
+      '<p>选择书写时的排布。原屏宽和换行可能不同，回看不会改动笔迹。</p><div></div>';
+    // Keep duplicate IDs and question selectors out of search, grading, TA and the drawing host.
+    const root = dialog.lastElementChild.attachShadow({ mode: 'open' });
+    const el = layer.el.cloneNode(true);
+    el.inert = true;
+    el.querySelectorAll('.shell-draw-layer').forEach(node => node.remove());
+    const svg = layer.svg.cloneNode(false);
+    svg.removeAttribute('data-draw-key');
+    el.append(svg);
+    el.style.width = layer.el.getBoundingClientRect().width + 'px';
+    const copy = { el, svg, strokes: layer.strokes };
+    const redraw = () => { if (dialog.open) render(copy); };
+    const resize = global.ResizeObserver && new ResizeObserver(redraw);
+    root.addEventListener('load', redraw, true);
+    root.append(...Array.from(document.querySelectorAll('link[rel=stylesheet]'), link => link.cloneNode()), el);
+    const columns = dialog.querySelector('select');
+    columns.onchange = () => {
+      for (const group of el.querySelectorAll('.gj-mcq-options,.mcq-options,.qz-opts')) {
+        group.style.gridTemplateColumns = 'repeat(' + columns.value + ',minmax(0,1fr))';
+      }
+      redraw();
+    };
+    const close = () => {
+      if (playback?.layer !== layer) return;
+      playback = null;
+      resize?.disconnect();
+      dialog.close();
+      dialog.remove();
+    };
+    playback = { layer, close };
+    dialog.oncancel = dialog.querySelector('button').onclick = close;
+    document.body.append(dialog);
+    dialog.showModal();
+    columns.onchange();
+    resize?.observe(el);
+  }
+
   function hit(path, a, b) {
     const r = 8 + Number(path.getAttribute('stroke-width')) / 2;
     const box = path.getBoundingClientRect();
@@ -513,6 +567,7 @@
     bar.querySelector('[data-undo]').disabled = !undo.length && !layer;
     bar.querySelector('[data-clear]').disabled = !layer;
     bar.querySelector('[data-retry]').hidden = !pending.size;
+    bar.querySelector('[data-replay]').hidden = !canReplay(layer);
     if (armed && layer?.key !== armed) disarm();
   }
 
@@ -536,6 +591,7 @@
   const observer = global.ResizeObserver && new ResizeObserver(remeasure);
 
   function setOn(on) {
+    if (!on) playback?.close();
     if (!!on === drawMode) return;
     const view = document.querySelector('body > :is(main,.shell,.gj-shell)');
     const anchor = document.elementFromPoint?.(innerWidth * .55, innerHeight * .45)?.closest('.shell-draw-host,.gj-unit-card,.unit-card');
@@ -582,6 +638,7 @@
       <button type="button" data-draw="tool" value="eraser">橡皮</button>
       <button type="button" data-undo title="撤销上一笔 (Ctrl+Z)">撤销</button>
       <button type="button" data-clear>清空</button>
+      <button type="button" data-replay hidden title="按旧排布回看本题笔迹">回看</button>
       <button type="button" data-retry hidden title="超限或存储失败，撤销或精简后重试">未保存 重试</button>
       <button type="button" data-done>完成</button>`;
     topbar.after(bar);
@@ -589,12 +646,13 @@
     bar.querySelector('[data-done]').onclick = () => setOn(false);
     bar.querySelector('[data-undo]').onclick = undoDrawAction;
     bar.querySelector('[data-clear]').onclick = clearPage;
+    bar.querySelector('[data-replay]').onclick = replay;
     bar.querySelector('[data-retry]').onclick = () => {
       pending.forEach((strokes, key) => save(key, strokes));
       update();
     };
     document.addEventListener('keydown', e => {
-      if (!drawMode || e.target.closest?.('input,textarea,[contenteditable=true]')) return;
+      if (!drawMode || playback || e.target.closest?.('input,textarea,[contenteditable=true]')) return;
       if (e.key === 'Escape' && !document.body.classList.contains('clock-open')) setOn(false);
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z') {
         e.preventDefault();
@@ -614,6 +672,7 @@
     }, true);
     global.addEventListener('scroll', () => { if (drawMode) update(); }, { passive: true });
     global.addEventListener('resize', remeasure);
+    global.addEventListener('pagehide', () => playback?.close());
     global.addEventListener('beforeunload', e => {
       if (pending.size) { e.preventDefault(); e.returnValue = true; }
     });

@@ -87,7 +87,7 @@
       if (row.w.cleared || (src && src !== row.src) || (cat && cat !== row.cat) || (twice.checked && !row.twice)) return false;
       if (!term) return true;
       const { q, material } = row;
-      return [q.stem, ...q.options, q.explain, material?.text, material?.title, ZZQuizCats.labelOf(q.cat, q.sub)]
+      return [q.stem, ...q.options, window.ZZMcqFormat?.parse(q.explain).plain ?? q.explain, material?.text, material?.title, ZZQuizCats.labelOf(q.cat, q.sub)]
         .join('\n').toLowerCase().includes(term);
     }).sort((a, b) => (sort.value === 'twice' && b.twice - a.twice) || (b.w.l || 0) - (a.w.l || 0));
   }
@@ -107,10 +107,12 @@
     const { key } = row;
     const hl = window.ZZQuizHighlight;
     const ranges = part => hl.readRanges(cfg.getState(), key, part);
+    const projection = () => window.ZZMcqFormat?.project(row.q, [], ranges('explain'), row.original);
     hl.attach(host, {
+      projection: (_, part) => part === 'explain' ? projection() : null,
       getState: cfg.getState, persist: cfg.save,
       rerender(el, _, part) {
-        el.innerHTML = part === 'explain' ? E.explainHtml(row.q.explain, ranges(part)) : E.rich(hl.slotText(el), ranges(part));
+        el.innerHTML = part === 'explain' ? E.explainHtml(row.q.explain, ranges(part), projection()) : E.rich(hl.slotText(el), ranges(part));
       }
     });
     sessions.push({ destroy: () => hl.detach(host) });
@@ -126,11 +128,12 @@
         <div class="qz-q-stem"${hl.slotAttrs(key, 'stem')}>${E.rich(q.stem, ranges('stem'))}</div>
         <div class="qz-opts">${q.options.map((text, i) => {
           const k = String.fromCharCode(65 + i);
-          return `<label class="qz-opt"><input type="checkbox" value="${k}"><b>${k}</b> <span${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
+          return `<label class="qz-opt"><input type="checkbox" value="${k}"><span class="qz-opt-key">${k}</span>` +
+            `<span class="qz-opt-text"${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
         }).join('')}</div>
         <div class="qz-q-foot"><button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button>
           ${ZZMcqEditor.button(row.original, cfg.getEdit())}</div>
-        <p class="ct-feedback" aria-live="polite"></p></section>`;
+        <div class="ct-feedback" aria-live="polite"></div></section>`;
       const submit = host.querySelector('button');
       const edit = host.querySelector('[data-mcq-edit]');
       edit.onclick = () => ZZMcqEditor.open(edit, row.original, cfg.getEdit(), async draft => {
@@ -138,7 +141,10 @@
         draw(previous || cfg.lastPick());
       });
       host.onchange = event => {
-        if (event.target.closest('.qz-opts')) submit.disabled = !host.querySelector('.qz-opts :checked');
+        if (event.target.closest('.qz-opts')) {
+          event.target.closest('.qz-opt').classList.toggle('is-selected', event.target.checked);
+          submit.disabled = !host.querySelector('.qz-opts :checked');
+        }
       };
       submit.onclick = () => {
         const pick = A.normMcqAnswer([...host.querySelectorAll('.qz-opts :checked')].map(x => x.value));
@@ -152,12 +158,21 @@
         for (const input of host.querySelectorAll('.qz-opts input')) {
           input.checked = pick.includes(input.value);
           input.disabled = true;
-          if (q.answer.includes(input.value)) input.parentNode.classList.add('is-correct');
-          else if (input.checked) input.parentNode.classList.add('is-wrong');
+          const option = input.parentNode;
+          option.classList.remove('is-selected');
+          option.classList.add('is-locked');
+          if (q.answer.includes(input.value)) {
+            option.classList.add(input.checked ? 'is-correct' : 'is-missed');
+            if (!input.checked) option.insertAdjacentHTML('beforeend', '<span class="mcq-missed">漏选</span>');
+          } else if (input.checked) option.classList.add('is-wrong');
         }
         host.querySelector('.qz-badge').textContent = ok ? '已掌握' : ZZQuizState.getWrongBadge(row.w);
+        const view = projection();
+        const body = `<div class="qz-exp-body"${hl.slotAttrs(key, 'explain')}>${E.explainHtml(q.explain, ranges('explain'), view)}</div>`;
         host.querySelector('.ct-feedback').innerHTML =
-          `<strong>${ok ? '回答正确，已移出错题本' : '回答错误'} · 你的选择 ${pick} · 正确答案 ${esc(q.answer)}</strong><br><span${hl.slotAttrs(key, 'explain')}>${E.explainHtml(q.explain, ranges('explain'))}</span>`;
+          `<strong>${ok ? '回答正确，已移出错题本' : '回答错误'} · 你的选择 ${pick} · 正确答案 ${esc(q.answer)}</strong>` +
+          E.explanationCard(q, row.original, cfg.getEdit(), body, view);
+        window.ZZShell?.draw?.refresh();
         submit.textContent = '重做本题';
         submit.onclick = () => draw();
         if (ok && result?.prevWrong) {
@@ -222,6 +237,7 @@
     auth.setUser(me.user);
     const ids = A.visibleSources(modules.data.map(m => m.id));
     granted = ids.includes('xingce');
+    if (window.ZZMcqFormat) ZZQuizData.setControlledAccess(!!me.user && granted);
     for (const id of ids) names.set(id, modules.data.find(m => m.id === id).title);
     src = names.has(params.get('src')) ? params.get('src') : '';
     book = await A.open(ids, me.user, notice, counts);

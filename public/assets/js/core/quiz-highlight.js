@@ -46,6 +46,7 @@
 
   /** 文本指纹：FNV-1a 32 位，8 位十六进制。 */
   function fingerprint(text) {
+    if (global.ZZMcqFormat) return global.ZZMcqFormat.revision(text || '');
     var s = typeof text === 'string' ? text : '';
     var h = 0x811c9dc5;
     for (var i = 0; i < s.length; i++) {
@@ -60,21 +61,9 @@
    * 未成对的 ** 原样保留为字面文本。
    */
   function parseBold(src) {
-    var s = typeof src === 'string' ? src : '';
-    var re = /\*\*([\s\S]+?)\*\*/g;
-    var text = '';
-    var bold = [];
-    var last = 0;
-    var m;
-    while ((m = re.exec(s))) {
-      if (m[1].length === 0) continue;
-      text += s.slice(last, m.index);
-      bold.push([text.length, text.length + m[1].length]);
-      text += m[1];
-      last = m.index + m[0].length;
-    }
-    text += s.slice(last);
-    return { text: text, bold: mergeIntervals(bold) };
+    const parsed = global.ZZMcqFormat?.parse(src);
+    return parsed ? { text: parsed.plain, bold: mergeIntervals(parsed.boldRanges) } :
+      { text: String(src || ''), bold: [] };
   }
 
   function normalizeRange(raw) {
@@ -171,10 +160,10 @@
     if (!src) return '';
     var base = typeof o.base === 'number' ? o.base : 0;
     var bold = mergeIntervals(o.bold || []).filter(function (b) { return b.s >= 0 && b.e <= src.length && b.e > b.s; });
-    var hl = o.ranges ? locate(src, o.ranges) : [];
+    const hl = o.view ? mergeIntervals(o.view.highlights) : o.ranges ? locate(src, o.ranges) : [];
     var marks = hl.map(function (r) { return [r.s, r.e]; });
-
-    var cuts = [0, src.length];
+    const prefix = o.view ? global.ZZMcqFormat.titleLength(src) : 0;
+    var cuts = [0, prefix, src.length];
     bold.forEach(function (b) { cuts.push(b.s, b.e); });
     marks.forEach(function (m) { cuts.push(m[0], m[1]); });
     cuts.sort(function (a, b) { return a - b; });
@@ -195,7 +184,7 @@
       }
       if (inHl) seg = '<mark class="' + HL_CLASS + '" data-qz-s="' + (s + base) + '" data-qz-e="' + (e + base) + '">' + seg + '</mark>';
       if (inBold) seg = '<strong class="qz-exp-kw">' + seg + '</strong>';
-      out += seg;
+      out += e <= prefix ? '<span class="mcq-verbatim-title">' + seg + '</span>' : seg;
     }
     return out;
   }
@@ -235,24 +224,34 @@
     if (e <= s) return false;
     if (!src.slice(s, e).trim()) return false;
     var fp = fingerprint(src);
-    var merged = mergeIntervals(readRanges(state, slotKey, part).concat([{ s: s, e: e, q: '', rev: fp }]));
+    const ranges = readRanges(state, slotKey, part);
+    // Never combine offsets from an older edition with the current selection.
+    const preserve = part === 'exp' || part === 'explain';
+    const belongs = r => r?.rev === fp && r.s >= 0 && r.e > r.s && r.e <= src.length &&
+      (!r.q || r.q === src.slice(r.s, r.e).slice(0, 24));
+    const keep = preserve ? ranges.filter(r => !belongs(r)) : [];
+    const current = preserve ? ranges.filter(belongs) : ranges;
+    var merged = mergeIntervals(current.concat([{ s: s, e: e, q: '', rev: fp }]));
     merged.forEach(function (r) {
       r.q = src.slice(r.s, r.e).slice(0, 24);
       r.rev = fp;
     });
-    return writeRanges(state, slotKey, part, merged);
+    return writeRanges(state, slotKey, part, keep.concat(merged));
   }
 
   /**
    * 移除包含 [s, e) 的那一整段连续高亮（点击高亮即消失）。
    * 一段高亮可能由多次划选合并、又被 **加粗** 切成多个 <mark>，按存储区间整体移除。
    */
-  function removeRangeAt(state, slotKey, part, text, s, e) {
+  function removeRangeAt(state, slotKey, part, text, s, e, view) {
     var src = typeof text === 'string' ? text : '';
     if (!isObj(state) || !isObj(state.hl)) return false;
     if (typeof s !== 'number' || typeof e !== 'number' || e <= s) return false;
     var raw = readRanges(state, slotKey, part);
-    if (!raw.length) return false;
+    if (view) {
+      const hit = new Set(view.highlights.filter(r => r.s < e && r.e > s).map(r => r.record));
+      return hit.size > 0 && writeRanges(state, slotKey, part, raw.filter(r => !hit.has(r)));
+    }
 
     var target = null;
     locate(src, raw).forEach(function (r) {
@@ -520,7 +519,7 @@
       if (isNaN(s) || isNaN(en) || en <= s) return;
       var key = slot.getAttribute(SLOT_ATTR);
       var part = slot.getAttribute(PART_ATTR);
-      if (!removeRangeAt(getState(), key, part, slotText(slot), s, en)) return;
+      if (!removeRangeAt(getState(), key, part, slotText(slot), s, en, o.projection?.(key, part))) return;
       persist();
       rerender(slot, key, part);
     }
@@ -602,6 +601,7 @@
     locate: locate,
     renderRichText: renderRichText,
     readRanges: readRanges,
+    writeRanges: writeRanges,
     addRange: addRange,
     removeRangeAt: removeRangeAt,
     pruneSlot: pruneSlot,

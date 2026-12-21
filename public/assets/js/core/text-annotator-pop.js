@@ -139,23 +139,18 @@
     return start < 0 || start !== text.lastIndexOf(m.q) ? null : { ...m, start, end: start + m.q.length };
   }
 
-  function render(raw, marks, bold = false, strong = '', projectNotes = false) {
-    let text = String(raw || ''), ranges = [];
-    if (bold) {
-      let removed = 0;
-      text = text.replace(/\*\*([\s\S]+?)\*\*/g, (_, word, pos) => {
-        ranges.push([pos - removed, pos - removed + word.length]);
-        removed += 4;
-        return word;
-      });
-    }
-    const points = new Set([0, text.length, ...ranges.flat()]);
+  function render(raw, marks, bold = false, strong = '', projectNotes = false, view) {
+    const parsed = bold && (view || global.ZZMcqFormat?.parse(raw));
+    const text = parsed ? parsed.plain : String(raw || '');
+    const ranges = parsed ? parsed.boldRanges : [];
+    const prefix = view ? global.ZZMcqFormat.titleLength(text) : 0;
+    const points = new Set([0, prefix, text.length, ...ranges.flat()]);
     const parts = [];
     let notes = '', html = '';
     if (Array.isArray(marks)) marks.forEach((m, i) => {
       if (projectNotes && (m?.kind === 'note' || m?.deleted)) return;
       if (!m || !Number.isInteger(m.start) || !Number.isInteger(m.end)) return;
-      const r = locate(text, m);
+      const r = view ? view.projected[i] : locate(text, m);
       if (r && r.start >= 0 && r.end <= text.length && r.end > r.start) {
         points.add(r.start);
         points.add(r.end);
@@ -173,7 +168,7 @@
         const kind = m.kind === 'note' ? 'line' : m.kind === 'err' ? 'err' : 'hl';
         part = `<span class="ta-${kind}" data-hl="${Number(m.c) || 0}" data-ta-index="${m.i}">${part}</span>`;
       }
-      html += part;
+      html += end <= prefix ? '<span class="mcq-verbatim-title">' + part + '</span>' : part;
       start = end;
     }
     return html + notes;
@@ -206,7 +201,8 @@
       const start = plain(before).length + raw.indexOf(q);
       const data = adapter(slot);
       function add(kind, extras) {
-        return data.set([...data.list, { start, end: start + q.length, q, kind, id: id(), t: Date.now(), ...extras }]);
+        return data.set([...data.list, { start, end: start + q.length, q, kind, id: id(), t: Date.now(),
+          ...(data.view && { expRev: data.view.rev }), ...extras }]);
       }
       open({ variant, rect: range.getBoundingClientRect(), focus: slot.closest('[tabindex],button'),
         highlight: c => add('hl', { c }), error: () => add('err'),

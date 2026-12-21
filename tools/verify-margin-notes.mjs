@@ -1130,12 +1130,21 @@ async function guestSimulation() {
   await delay(400);
   await click(answer);
   await until(() => !!$('.qz-exp [data-ta-exp]') && !!$('.mn-layer[data-layout]'));
+  const id = await run(s => $(s).dataset.taExp, exp);
+  const official = JSON.parse(read('public/modules/moni/explanations/falv.json')).rows.find(row => row.id === id);
+  const plain = official.body.replaceAll('**', '');
+  assert.equal(await run(s => $(s).textContent, exp), plain);
+  assert(await run(s => $(s).previousElementSibling.textContent === '解析：' &&
+    !$(s).matches('[data-qz-hl-slot]') && !$(s).querySelector('br') && !!$(s).querySelector('strong'), exp));
   const before = await geometry('.qz-q', '.qz-exp', '.qz-q-stem', '.qz-opt');
   await annotate(exp, '依据', '模拟解析' + longText);
   await freeNote('.qz-exp', '模拟页边口诀');
   assert.deepEqual(await geometry('.qz-q', '.qz-exp', '.qz-q-stem', '.qz-opt'), before);
   assert.equal(await run(() => $$('.qz-q:first-child .qz-hl').length), 2);
   const guest = await localState('moni');
+  const mark = guest.expMarks[id][0];
+  assert.equal(plain.slice(mark.start, mark.end), '依据');
+  assert.equal(mark.expRev, await run(s => ZZMcqFormat.revision($(s).textContent), exp));
   assert.equal(guest.marginNotes[0].target.part, 'exp');
   assert.equal(guest.marginNotes[0].target.blockId, Object.keys(guest.expMarks)[0]);
   await run(() => $$('.qz-q')[1].querySelector('.qz-opt').click());
@@ -1378,10 +1387,15 @@ async function offlinePolitics() {
   assert(await run(() => !!window.ZZMarginNotes &&
     getComputedStyle($('.mn-layer')).position === 'fixed' &&
     !![...document.scripts].find(s => s.src.endsWith('/margin-notes.js') && s.src.startsWith('file:'))));
+  const online = JSON.parse(read('public/modules/zhengzhi/explanations/zhengzhi.json'));
+  assert.deepEqual(await run(() => window.ZZ_ZHENGZHI_EXPLANATIONS_V1), online);
+  await click('[data-mcq-toggle-exp="mcq-2-20"]');
+  assert.equal(await run(() => $('[data-mcq-mark-target="mcq-2-20|exp"]').textContent),
+    online.rows.find(row => row.id === 'mcq-2-20').body.replaceAll('**', ''));
   await annotate(zzPara, '改革开放', '离线政治');
   assert.equal((await localState('zhengzhi')).notes['u-1-b-0'][0].content, '离线政治');
   assert.deepEqual(errors, []);
-  console.log('Chrome politics offline: file-relative scripts, CSS and guest persistence passed.');
+  console.log('Chrome politics offline: 200 official explanations, file-relative scripts, CSS and guest persistence passed.');
 }
 
 const bookPage = '/zhishiku#k-4-1-06-02';

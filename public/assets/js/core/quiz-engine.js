@@ -19,6 +19,7 @@
   'use strict';
 
   var HL = global.ZZQuizHighlight || null;
+  const format = global.ZZMcqFormat;
   var ST = global.ZZQuizState || null;
   var CATS = global.ZZQuizCats || null;
   var DATA = global.ZZQuizData || null;
@@ -69,17 +70,29 @@
   }
 
   /** 解析文本：`**关键词**` → <strong class="qz-exp-kw">，与划过高亮共存。 */
-  function explainHtml(explain, ranges) {
-    var src = normText(explain);
+  function explainHtml(explain, ranges, view) {
+    const src = normText(explain);
     if (!src) return '';
     if (HL) {
-      var p = HL.parseBold(src);
-      return HL.renderRichText(p.text, { ranges: ranges || [], bold: p.bold });
+      const parsed = view ? { text: view.plain, bold: view.boldRanges } : HL.parseBold(src);
+      return HL.renderRichText(parsed.text, { ranges, bold: parsed.bold, view });
     }
-    // 兜底（未加载 quiz-highlight.js）：先转义，再加粗
-    return esc(src)
-      .replace(/\*\*([\s\S]+?)\*\*/g, '<strong class="qz-exp-kw">$1</strong>')
-      .replace(/\n/g, '<br>');
+    const { plain, boldRanges } = format?.parse(src) || { plain: src, boldRanges: [] };
+    let pos = 0, html = '';
+    for (const [start, end] of boldRanges) {
+      html += esc(plain.slice(pos, start)) + '<strong class="qz-exp-kw">' + esc(plain.slice(start, end)) + '</strong>';
+      pos = end;
+    }
+    return (html + esc(plain.slice(pos))).replace(/\n/g, '<br>');
+  }
+
+  // One body slot per question. The heading, answer notice, media and archived
+  // quotations never take part in the selectable text or its offsets.
+  function explanationCard(q, original, entry, body, view) {
+    return (format?.answerNote(original, entry) || '') + '<div class="qz-exp">' +
+      (format?.title || '<b>解析：</b>') + body +
+      imagesHtml(q.explainImages, 'qz-img qz-img-sm', null, 'explainImages') + '</div>' +
+      (format?.history(view) || '');
   }
 
   function rangesOf(env, slotKey, part) {
@@ -684,7 +697,6 @@
         env.slots[q.id + '|' + part] = function () { return rich(text, rangesOf(env, q.id, part)); };
       })(String.fromCharCode(65 + i), q.options[i]);
     }
-    env.slots[q.id + '|exp'] = function () { return explainHtml(q.explain, rangesOf(env, q.id, 'exp')); };
   }
 
   function entryFor(cfg, id) {
@@ -717,6 +729,7 @@
    */
   function questionHtml(q, v, env) {
     const cfg = env?.cfg || {};
+    const original = cfg.originalQuestion || q;
     const editButton = !v.examPending && (v.revealed || cfg.inWrongBook) && global.ZZMcqEditor
       ? global.ZZMcqEditor.button(cfg.originalQuestion || q, entryFor(cfg, q.id)) : '';
     if (!v.examPending) q = effectiveQuestion(q, cfg);
@@ -751,11 +764,7 @@
         if (normOptImg) hasOptImgs = true;
       }
     }
-    var twoCol = q.options.length === 4 && (hasOptImgs || q.options.every(function (opt) {
-      var t = normText(opt).trim();
-      return t.length > 0 && t.length <= 22 && t.indexOf('\n') < 0;
-    }));
-    var opts = '<div class="qz-opts' + (twoCol ? ' is-two-col' : '') + (hasOptImgs ? ' has-opt-imgs' : '') + '" role="group" aria-label="选项">';
+    var opts = '<div class="qz-opts' + (hasOptImgs ? ' has-opt-imgs' : '') + '" role="group" aria-label="选项">';
     for (var i = 0; i < q.options.length; i++) {
       var letter = LETTERS.charAt(i);
       var part = 'opt' + letter;
@@ -824,11 +833,7 @@
       foot = '<div class="qz-q-foot" role="status">' + res + editButton +
         (v.canRedo ? '<button type="button" class="qz-link" data-qz-act="redo" data-qz-qid="' + esc(id) + '">重做本题</button>' : '') +
         '</div>';
-      if (str(q.explain)) {
-        exp = '<div class="qz-exp"><span class="qz-exp-label">解析</span>' +
-          explanationSlot(q, env) +
-          imagesHtml(q.explainImages, 'qz-img qz-img-sm', null, 'explainImages') + '</div>';
-      }
+      if (str(q.explain)) exp = explanationSlot(q, original, env);
     }
 
     var stateCls = v.revealed ? (v.ok ? ' is-ok' : ' is-err') : (picked ? ' is-picked' : '');
@@ -836,31 +841,40 @@
       head + stem + figs + opts + tip + foot + exp + '</article>';
   }
 
-  // This slot deliberately has no data-qz-hl-slot. Automatic yellow
-  // highlighting keeps its original event delegation on all other slots.
-  function explanationSlot(q, env) {
-    const id = q.id, raw = normText(q.explain);
+  function explanationSlot(q, original, env) {
+    const id = q.id, entry = entryFor(env?.cfg || {}, id);
     if (!env?.cfg?.enableExpAnnotator || !global.ZZTextAnnotator) {
-      return '<div class="qz-exp-body"' + slotAttrs(id, 'exp') + '>' + explainHtml(raw, rangesOf(env, id, 'exp')) + '</div>';
+      const project = () => format?.project(q, [], rangesOf(env, id, 'exp'), original);
+      const view = project();
+      const render = current => explainHtml(q.explain, rangesOf(env, id, 'exp'), current);
+      if (env) env.slots[id + '|exp'] = Object.assign(() => render(project()), { project });
+      const body = '<div class="qz-exp-body"' + slotAttrs(id, 'exp') + '>' + render(view) + '</div>';
+      return explanationCard(q, original, entry, body, view);
     }
-    env.explanations.set(id, raw);
-    return '<div class="qz-exp-body" data-ta-exp="' + esc(id) + '">' + expData(env, id).html() + '</div>';
+    // Only a revealed simulation explanation uses TA. No HL slot on this body.
+    env.explanations.set(id, { q, original });
+    const data = expData(env, id);
+    const body = '<div class="qz-exp-body" data-ta-exp="' + esc(id) + '">' + data.html() + '</div>';
+    return explanationCard(q, original, entry, body, data.view);
   }
 
   function expData(env, id, slot) {
-    const raw = env.explanations.get(id), st = stateOf(env.cfg);
-    const text = HL.parseBold(raw).text;
-    const legacy = HL.locate(text, rangesOf(env, id, 'exp')).map(({s, e}) =>
-      ({ start: s, end: e, kind: 'hl', legacy: true, q: text.slice(s,e) }));
-    const list = [...(st.expMarks?.[id] || []), ...legacy];
+    const source = env.explanations.get(id), st = stateOf(env.cfg);
+    const own = st.expMarks?.[id] || [];
+    const view = format.project(source.q, own, rangesOf(env, id, 'exp'), source.original);
+    const legacy = view.highlights.map(({s, e, record}) =>
+      ({ start: s, end: e, kind: 'hl', record, q: view.plain.slice(s,e) }));
+    const list = [...own, ...legacy];
+    view.projected.push(...legacy);
     return {
-      list,
-      html: () => global.ZZTextAnnotator.render(raw, list, true, 'qz-exp-kw', usesMargins(env, id)),
+      list, view,
+      html: () => global.ZZTextAnnotator.render(view.raw, list, true, 'qz-exp-kw', usesMargins(env, id), view),
       set(next) {
-        if (!slot?.isConnected || env.explanations.get(id) !== raw) return false;
+        if (!slot?.isConnected || env.explanations.get(id) !== source) return false;
         const marks = st.expMarks ||= Object.create(null);
         const prior = marks[id], priorHl = st.hl?.[id]?.exp;
-        for (const m of legacy) if (!next.includes(m)) HL.removeRangeAt(st, id, 'exp', text, m.start, m.end);
+        const removed = new Set(legacy.filter(m => !next.includes(m)).map(m => m.record));
+        if (removed.size) HL.writeRanges(st, id, 'exp', priorHl.filter(m => !removed.has(m)));
         marks[id] = next.filter(m => !legacy.includes(m));
         if (!marks[id].length) delete marks[id];
         // Avoid writing a rejected draft into local storage before rolling back.
@@ -872,7 +886,10 @@
           if (priorHl) (st.hl[id] ||= {}).exp = priorHl;
           return false;
         }
-        slot.innerHTML = expData(env, id).html();
+        const updated = expData(env, id);
+        slot.innerHTML = updated.html();
+        const history = slot.closest('.qz-exp').nextElementSibling;
+        if (history?.matches('.mcq-exp-history')) history.outerHTML = format.history(updated.view);
       }
     };
   }
@@ -1088,6 +1105,7 @@
         persist: function () {
           if (env.cfg && typeof env.cfg.save === 'function') env.cfg.save();
         },
+        projection: (key, part) => env.slots[key + '|' + part]?.project?.(),
         rerender: function (slotEl, key, part) {
           var fn = env.slots[key + '|' + part];
           if (fn) slotEl.innerHTML = fn();
@@ -1257,6 +1275,8 @@
       doc.removeEventListener('keydown', onKey, true);
       env.detachAnnotations?.();
       env.detachMargins?.();
+      env.explanations?.clear();
+      env.slots = {};
       if (HL) HL.detach(container);
       delete container.__qzEnv;
     };
@@ -2476,6 +2496,7 @@
     esc: esc,
     rich: rich,
     explainHtml: explainHtml,
+    explanationCard: explanationCard,
     sanitizeSvg: sanitizeSvg,
     figureHtml: figureHtml,
     imagesHtml: imagesHtml,

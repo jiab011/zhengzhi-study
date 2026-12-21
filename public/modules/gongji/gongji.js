@@ -2701,39 +2701,14 @@
     return m ? ('T' + m[1]) : String(id || '');
   }
 
-  function parseExplanationBold(raw) {
-    var src = String(raw == null ? '' : raw);
-    var re = /\*\*((?:(?!\*\*|\n).)+?)\*\*/g;
-    var plainParts = [];
-    var boldRanges = [];
-    var last = 0;
-    var pos = 0;
-    var m;
-    while ((m = re.exec(src)) !== null) {
-      if (m.index > last) {
-        var before = src.slice(last, m.index);
-        plainParts.push(before);
-        pos += before.length;
-      }
-      var kw = m[1];
-      if (!kw.trim()) {
-        plainParts.push(m[0]);
-        pos += m[0].length;
-      } else {
-        boldRanges.push({ start: pos, end: pos + kw.length });
-        plainParts.push(kw);
-        pos += kw.length;
-      }
-      last = re.lastIndex;
-    }
-    if (last < src.length) {
-      plainParts.push(src.slice(last));
-    }
-    return { plainText: plainParts.join(''), boldRanges: boldRanges };
-  }
-
-  function renderMcqExplanationText(raw, key) {
-    return ta.render(raw, state.mcqMarks[key], true, 'gj-exp-kw', true);
+  function renderMcqExplanation(original, q, key) {
+    const marks = state.mcqMarks[key];
+    const view = ZZMcqFormat.project(q, marks, [], original);
+    return ZZMcqFormat.answerNote(original, state.mcqEdits[q.id]) +
+      '<div class="gj-mcq-exp">' + ZZMcqFormat.title +
+      '<span class="gj-mcq-markable" data-gj-mcq-mark="' + esc(key) + '">' +
+      ta.render(view.raw, marks, true, 'gj-exp-kw', true, view) + '</span></div>' +
+      ZZMcqFormat.history(view);
   }
 
   function renderMcqMarkedText(text, key) {
@@ -2766,12 +2741,6 @@
     if (st) cardCls += isMcqResolved(st) ? ' is-ok' : ' is-err';
 
     var options = getMcqOptionsList(q);
-    var maxOptLen = 0;
-    options.forEach(function (o) {
-      if (o.text.length > maxOptLen) maxOptLen = o.text.length;
-    });
-    var gridCls = maxOptLen <= 10 ? ' is-compact' : (maxOptLen <= 22 ? ' is-two-col' : '');
-
     var statementsHtml = '';
     if (Array.isArray(q.statements) && q.statements.length > 0) {
       statementsHtml = '<div class="gj-mcq-statements">' + q.statements.map(function (line, idx) {
@@ -2810,16 +2779,14 @@
         cls += ' is-selected';
       }
 
-      var keyCls = 'gj-opt-key' + (isMulti ? ' is-box' : '');
       var roleAttrs = isMulti
         ? ' role="checkbox" aria-checked="' + (isLocked ? picked.indexOf(k) !== -1 : draftSet.has(k)) + '"'
-        : ' role="button"';
+        : ' role="button" aria-pressed="' + (picked === k) + '"';
       var lockAttrs = isLocked ? ' aria-disabled="true" tabindex="-1"' : ' tabindex="0"';
-      var keyLabel = isMulti && !isLocked && draftSet.has(k) ? '✓' : k;
 
       return (
         '<div class="' + cls + '" data-gj-mcq-opt="' + esc(q.id) + '|' + esc(k) + '"' + roleAttrs + lockAttrs + '>' +
-          '<span class="' + keyCls + '">' + esc(keyLabel) + '</span>' +
+          '<span class="gj-opt-key">' + esc(k) + '</span>' +
           '<span class="gj-opt-text gj-mcq-markable" data-gj-mcq-mark="' + esc(optMarkKey) + '">' + renderMcqMarkedText(opt.text, optMarkKey) + '</span>' +
           tagHtml +
         '</div>'
@@ -2860,9 +2827,7 @@
       '</div>';
 
     var expMarkKey = q.id + ':exp';
-    var expHtml = showExp
-      ? '<div class="gj-mcq-exp"><b>解析：</b><span class="gj-mcq-markable" data-gj-mcq-mark="' + esc(expMarkKey) + '">' + renderMcqExplanationText(q.explanation, expMarkKey) + '</span></div>'
-      : '';
+    var expHtml = showExp ? renderMcqExplanation(original, q, expMarkKey) : '';
 
     var dupBadge = q.dupOf
       ? '<span class="gj-dup-badge" title="与 ' + esc(formatMcqDisplayNum(q.dupOf)) + ' 考点重复，进度独立记账">重复题 · 同 ' + esc(formatMcqDisplayNum(q.dupOf)) + '</span>'
@@ -2878,7 +2843,7 @@
         '</div>' +
         '<div class="gj-mcq-stem gj-mcq-markable" data-gj-mcq-mark="' + esc(stemMarkKey) + '">' + renderMcqMarkedText(q.stem || '', stemMarkKey) + '</div>' +
         statementsHtml +
-        '<div class="gj-mcq-options' + gridCls + '">' + optsHtml + '</div>' +
+        '<div class="gj-mcq-options">' + optsHtml + '</div>' +
         multiBarHtml +
         footHtml +
         expHtml +
@@ -3528,7 +3493,7 @@
       }
       q = ZZQuizState.effective(q, state.mcqEdits[q.id]);
       if (q.explanation) {
-        var expPlain = parseExplanationBold(q.explanation).plainText;
+        var expPlain = ZZMcqFormat.parse(q.explanation).plain;
         var ef = makeSearchField('exp', expPlain, 200, '解析：');
         if (ef) qFields.push(ef);
       }
@@ -3564,9 +3529,12 @@
     const sec = manifest.sections.find(s => s.id === id);
     if (!sec || !/^(falv|makesi|zhengzhi|wenshi|shengqing|jingji|gongwen)$/.test(id) ||
         sec.file !== id + '.json') return Promise.reject(Error('板块无效'));
-    const task = fetch('/data/gongji/' + sec.file,{credentials:'same-origin',redirect:'error'})
-      .then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); })
-      .then(data => {
+    const task = Promise.all([
+      fetch('/data/gongji/' + sec.file, { credentials:'same-origin', redirect:'error' })
+        .then(r => { if (!r.ok) throw Error('HTTP ' + r.status); return r.json(); }),
+      ZZMcqFormat.read('gongji', sec.file),
+    ]).then(([source, overlay]) => {
+        const data = { ...source, mcqs: ZZMcqFormat.merge(source.mcqs, overlay) };
         if (data.sectionId !== id || data.schemaVersion !== 1 || !Array.isArray(data.units)) throw Error('板块格式异常');
         sectionCache.set(id,data);
         return data;
@@ -4918,8 +4886,11 @@
 
   function mcqData(slot) {
     const key = slot.dataset.gjMcqMark;
+    const list = state.mcqMarks[key] || [];
+    const original = key.endsWith(':exp') && mcqMap.get(key.slice(0, -4));
     return {
-      list: state.mcqMarks[key] || [],
+      list,
+      view: original ? ZZMcqFormat.project(ZZQuizState.effective(original, state.mcqEdits[original.id]), list, [], original) : null,
       set(list) {
         const prior = state.mcqMarks[key];
         if (list.length) state.mcqMarks[key] = list;
