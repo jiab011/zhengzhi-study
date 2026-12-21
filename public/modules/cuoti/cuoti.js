@@ -40,6 +40,7 @@
   }
   function reloadForAccessChange() {
     knowledge?.dispose(true);
+    book?.purge();
     dispose();
     history.replaceState(null, '', location.pathname);
     location.reload();
@@ -115,7 +116,8 @@
         el.innerHTML = part === 'explain' ? E.explainHtml(row.q.explain, ranges(part), projection()) : E.rich(hl.slotText(el), ranges(part));
       }
     });
-    sessions.push({ destroy: () => hl.detach(host) });
+    const detach = ZZTriMarks.bind(host, cfg.marks);
+    sessions.push({ destroy: () => { detach(); hl.detach(host); } });
     host.addEventListener('click', event => {
       if (hl.wasDrag() || hl.isMarkTarget(event.target)) event.preventDefault();
     });
@@ -128,20 +130,20 @@
         <div class="qz-q-stem"${hl.slotAttrs(key, 'stem')}>${E.rich(q.stem, ranges('stem'))}</div>
         <div class="qz-opts">${q.options.map((text, i) => {
           const k = String.fromCharCode(65 + i);
-          return `<label class="qz-opt"><input type="checkbox" value="${k}"><span class="qz-opt-key">${k}</span>` +
-            `<span class="qz-opt-text"${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`;
+          return ZZTriMarks.row(cfg.getState(), key, k, `<label class="qz-opt"><input type="checkbox" value="${k}"><span class="qz-opt-key">${k}</span>` +
+            `<span class="qz-opt-text"${hl.slotAttrs(key, 'opt' + k)}>${E.rich(text, ranges('opt' + k))}</span></label>`);
         }).join('')}</div>
-        <div class="qz-q-foot"><button type="button" class="qz-btn qz-btn-primary" disabled>提交答案</button>
+        <div class="qz-q-foot"><button type="button" class="qz-btn qz-btn-primary" data-ct-submit disabled>提交答案</button>
           ${ZZMcqEditor.button(row.original, cfg.getEdit())}</div>
         <div class="ct-feedback" aria-live="polite"></div></section>`;
-      const submit = host.querySelector('button');
+      const submit = host.querySelector('[data-ct-submit]');
       const edit = host.querySelector('[data-mcq-edit]');
       edit.onclick = () => ZZMcqEditor.open(edit, row.original, cfg.getEdit(), async draft => {
         await cfg.saveEdit(draft);
         draw(previous || cfg.lastPick());
       });
       host.onchange = event => {
-        if (event.target.closest('.qz-opts')) {
+        if (event.target.matches('.qz-opts input[type=checkbox]')) {
           event.target.closest('.qz-opt').classList.toggle('is-selected', event.target.checked);
           submit.disabled = !host.querySelector('.qz-opts :checked');
         }

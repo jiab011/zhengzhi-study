@@ -9,7 +9,7 @@
   const restricted = id => /^(?:xc-|xingce)/i.test(id);
   const repeated = w => !!w.twice || w.n >= 2;
   // Keep the synchronous desk count independent of network/manifest loading.
-  const aliases = { 'moni.OC02.4': 'moni.JS06.26', 'moni.OC02.17': 'moni.JS04.25', 'moni.QM01.27': 'moni.JS04.25' };
+  const aliases = S.aliases;
 
   function active(stateMap, visibleIds) {
     const rows = new Map();
@@ -104,7 +104,7 @@
         out.set(q.id, q.deprecated ? null : {
           id: q.id, cat: section.id, sub: null, qType: q.qType,
           type: q.qType === '多选' ? 'multi' : 'single',
-          stem: [q.stem, ...(q.statements || [])].join('\n'),
+          stem: [q.stem, ...(q.statements || [])].join('\n'), statements: q.statements,
           options: q.options.map(o => o.text), answer: normMcqAnswer(q.answer),
           explain: q.explanation || '', legacyExplanation: q.legacyExplanation
         });
@@ -156,7 +156,10 @@
       let q;
       if (src === 'zhengzhi') {
         const pooled = politics?.get('pool-' + qid);
-        if (pooled) q = { ...pooled, id: qid };
+        if (pooled) {
+          const tail = pooled.stem.split('\n').slice(1);
+          q = { ...pooled, id: qid, statements: tail.every(line => /^[①-⑩]/.test(line)) ? tail : [] };
+        }
       } else if (src === 'gongji') {
         q = basics?.get(qid);
         if (q === null) continue;
@@ -197,7 +200,7 @@
         try { states[src] = await latest(src); }
         catch { onNotice('部分学习进度暂时无法读取，请刷新重试。'); }
       } else {
-        stores[src] = S.createStore(src, { onNotice });
+        stores[src] = S.createStore(src, { onNotice, hasAccess: () => ids.includes('xingce') });
         states[src] = await stores[src].hydrate(user);
       }
     }));
@@ -258,6 +261,7 @@
       }
       return {
         mode: 'practice', inWrongBook: true, startUnanswered: true, canonical: x => x,
+      marks: store.marks,
         getState: store.get, save: store.save,
         originalQuestion: row.original,
         lastPick() {
@@ -311,6 +315,7 @@
       knowledge:{manifest:projection.manifest,gongji:id => projection.shards.get(id)},
       summary: () => summarize(rows, ids),
       flush: () => Promise.all([...Object.values(pending), ...Object.values(stores).map(s => s.flush())]),
+    purge: () => Object.values(stores).forEach(s => s.purge()),
       destroy: () => Object.values(stores).forEach(s => s.destroy())
     };
   }

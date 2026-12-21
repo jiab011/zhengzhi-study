@@ -8,11 +8,11 @@
   const subbar = $('subbar'), subbarMain = $('subbarMain');
   const search = $('search'), searchClear = $('searchClear');
   const params = new URLSearchParams(location.search);
-  const store = ZZQuizState.createStore(bank, { onNotice: msg => $('notice').textContent = msg });
+  const store = ZZQuizState.createStore(bank, { hasAccess: () => canReadControlled, onNotice: msg => $('notice').textContent = msg });
   const auth = ZZAuth.mountAuthUI({
     authArea: $('authArea'), modal: $('authModal'), onAuthChange: invalidateAccess
   });
-  let current, questions, user, cat, sub, special, allowed;
+  let current, questions, user, cat, sub, special, allowed, canReadControlled;
   let disposed = false, accessSeq = 0, knowledge, view, committed = '', cursor = 0, checking;
   const restricted = () => bank === 'xingce' || !!allowed;
   function dispose() {
@@ -39,6 +39,7 @@
   function invalidateAccess() {
     knowledge?.dispose(true);
     ZZKnowledge.accessChanged();
+    store.purge();
     dispose();
     if (bank === 'xingce') location.replace('/');
     else location.reload();
@@ -59,6 +60,7 @@
     if (seq !== accessSeq || disposed) return false;
     if (!ok) {
       knowledge?.dispose(true);
+      store.purge();
       dispose();
       if (bank === 'xingce') location.replace('/');
       else location.reload();
@@ -78,6 +80,7 @@
     enableExpAnnotator: bank === 'moni',
     marginScopeKey: id => 'q:' + id,
     syncMargins: () => store.getUser() && store.isCloudReady() ? store.flush() : true,
+    marks: store.marks,
     moduleId: bank, getState: store.get, sourceState: store.get, save: store.save,
     onEdited() { progress(); store.flush(); },
     record(id, pick, ok, ctx) {
@@ -364,10 +367,12 @@
       user = profile.user;
       window.ZZShell?.draw?.setUser?.(user);
       const granted = !!user && modules.data.some(m => m.id === 'xingce');
+      canReadControlled = granted;
       auth.setUser(user);
       allowed = bank === 'moni' && granted;
       D.setControlledAccess(allowed || (bank === 'xingce' && granted));
       if (bank === 'xingce' && !granted) {
+        store.purge(user);
         if (subbar) subbar.hidden = true;
         content.textContent = '请登录有访问权限的账号。';
         return;

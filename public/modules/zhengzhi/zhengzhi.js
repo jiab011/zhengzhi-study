@@ -114,12 +114,16 @@
   let syncDirty = false;
   let syncStatus = 'ok'; // 'ok' | 'syncing' | 'err'
 
+  const tri = window.ZZTriMarks;
+  let triJournal, inFlight, fullPending = false;
   function emptyState() {
-    return { blanks: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, notes: {}, marginNotes: [], xhHighlights: {} };
+    return { optMarks: {}, pkMarks: {}, blanks: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, notes: {}, marginNotes: [], xhHighlights: {} };
   }
   function normalizeStateObj(parsed) {
     if (!parsed || typeof parsed !== 'object') return emptyState();
+    const { optMarks, pkMarks } = tri.snapshot(parsed, 'zhengzhi');
     return {
+      optMarks, pkMarks,
       blanks: parsed.blanks && typeof parsed.blanks === 'object' ? parsed.blanks : {},
       pk: parsed.pk && typeof parsed.pk === 'object' ? parsed.pk : {},
       mcqEdits: ZZQuizState.cleanEdits(parsed.mcqEdits),
@@ -147,9 +151,10 @@
     } catch (e) {}
     return emptyState();
   }
+  function cacheText() { return JSON.stringify(triJournal ? triJournal.cache(state) : state); }
   function saveLocalOnly() {
     if (ZZReturnAnchor.reader) return;
-    try { localStorage.setItem(getActiveStorageKey(), JSON.stringify(state)); } catch (e) { return false; }
+    try { localStorage.setItem(getActiveStorageKey(), cacheText()); } catch (e) { return false; }
   }
 
   let state = ZZReturnAnchor.reader ? emptyState() : loadStateFromStorage(GUEST_KEY);
@@ -163,32 +168,57 @@
   }
 
   function flushCloudSync(keepalive) {
+    if (inFlight) return inFlight;
     if (!IS_ONLINE || !currentUser || !syncDirty) return;
     syncDirty = false;
     setSyncDot('syncing');
     const owner = currentUser;
-    return fetch('/api/modules/zhengzhi/state', {
+    const full = fullPending;
+    const packet = triJournal.send(state, !full);
+    saveLocalOnly();
+    const body = { state: packet.body, ...packet.extra };
+    if (tri.size(body) > 2 * 1024 * 1024) {
+      syncDirty = true;
+      setSyncDot('err');
+      showToast('待同步记录超出容量限制，本机已保留草稿');
+      return false;
+    }
+    fullPending = false;
+    inFlight = fetch('/api/modules/zhengzhi/state', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'same-origin',
       keepalive: !!keepalive,
-      body: JSON.stringify({ state }),
+      body: JSON.stringify(body),
     }).then(async r => {
       await r.json();
       if (owner !== currentUser) return false;
       if (!r.ok) throw Error();
-      setSyncDot('ok');
+      triJournal.ack();
+      saveLocalOnly();
+      setSyncDot(syncDirty ? 'syncing' : 'ok');
       return true;
     }).catch(() => {
-      if (owner === currentUser) { syncDirty = true; setSyncDot('err'); }
+      if (owner === currentUser) {
+        if (full) fullPending = true;
+        syncDirty = true;
+        setSyncDot('err');
+        showToast('本机已保留草稿，云端同步失败，请联网后刷新核对');
+      }
       return false;
+    }).then(ok => {
+      if (owner !== currentUser) return false;
+      inFlight = null;
+      return ok && syncDirty ? flushCloudSync(keepalive) : ok;
     });
+    return inFlight;
   }
 
-  function saveState(requireLocal = false) {
+  function saveState(requireLocal = false, markOnly = false) {
     if (ZZReturnAnchor.reader) return false;
     if (saveLocalOnly() === false && requireLocal) return false;
     if (IS_ONLINE && currentUser) {
+      if (!markOnly) fullPending = true;
       syncDirty = true;
       setSyncDot('syncing');
       clearTimeout(syncTimer);
@@ -257,6 +287,7 @@
     });
   }
 
+  window.addEventListener('online', () => flushCloudSync(false));
   window.addEventListener('pagehide', () => {
     flushCloudSync(true);
     flushBlankOverridesSync(true);
@@ -829,12 +860,13 @@
       }
 
       return '<div class="pk-item' + stateClass + '" data-pk-key="' + pkKey + '">' +
-        '<div class="pk-row">' +
+        '<div class="pk-row tri-pit">' +
           '<div class="pk-sentence-wrap">' +
             '<span class="pk-num">' + item.num + '.</span>' +
             '<span class="pk-text" data-pk-text="' + pkKey + '">' + sentenceHtml + '</span>' +
           '</div>' +
-          '<div class="pk-btns">' + btnsHtml + '</div>' +
+        tri.self(state, pkKey) +
+        '<div class="pk-btns"><span class="tri-answer">作答</span>' + btnsHtml + '</div>' +
         '</div>' +
         fbHtml +
       '</div>';
@@ -857,10 +889,10 @@
       if (isComboOpts) {
         // Positive stem: marking statement ② as ✗ eliminates any option containing ②
         // Negative stem: marking statement ① as ✓ eliminates any option containing ①
-        const elimFlag = isNegStem ? 'ok' : 'err';
+        const elimFlag = isNegStem ? 'v' : 'x';
         const excludedSyms = [];
         m.statements.forEach((s, si) => {
-          if (flags[si] === elimFlag) {
+          if (tri.flag(flags[si]) === elimFlag) {
             const sym = (s.match(/^([①②③④⑤⑥⑦⑧⑨⑩])/) || [])[1];
             if (sym) excludedSyms.push(sym);
           }
@@ -881,8 +913,8 @@
         const total = m.statements.length;
         let okCnt = 0, errCnt = 0;
         for (let si = 0; si < total; si++) {
-          if (flags[si] === 'ok') okCnt++;
-          else if (flags[si] === 'err') errCnt++;
+          if (tri.flag(flags[si]) === 'v') okCnt++;
+          else if (tri.flag(flags[si]) === 'x') errCnt++;
         }
         if (okCnt > 0 || errCnt > 0) {
           const minPossible = isNegStem ? errCnt : okCnt;
@@ -908,20 +940,17 @@
       const isLocked = !!st;
       const eliminatedOpts = isLocked ? new Set() : getEliminatedOptions(m, flags);
 
-      const hasAnyMarks = Object.keys(flags).length > 0 || Object.values(spans).some(arr => arr && arr.length > 0);
+      const hasAnyMarks = Object.values(spans).some(arr => arr && arr.length > 0);
 
       let stmtHtml = '';
       if (m.statements && m.statements.length > 0) {
         stmtHtml = '<div class="mcq-statements">' + m.statements.map((s, si) => {
           const slotKey = 's' + si;
-          const flag = flags[si];
-          const flagCls = flag === 'ok' ? ' flag-ok' : (flag === 'err' ? ' flag-err' : '');
-          const flagTxt = flag === 'ok' ? '✓' : (flag === 'err' ? '✗' : '标');
           return '<div class="mcq-stmt-row">' +
             '<div class="mcq-markable" data-mcq-mark-target="' + m.id + '|' + slotKey + '">' +
               renderMarkedText(s, spans[slotKey], m.id, slotKey) +
             '</div>' +
-            '<button type="button" class="stmt-flag-btn' + flagCls + '" data-stmt-flag="' + m.id + '|' + si + '" title="点击切换个人判断标记（✓/✗）">' + flagTxt + '</button>' +
+          tri.statement(state, m.id, si) +
           '</div>';
         }).join('') + '</div>';
       }
@@ -930,18 +959,17 @@
         const slotKey = 'o' + k;
         let cls = 'mcq-opt';
         if (isLocked) cls += ' is-locked';
-        if (!isLocked && eliminatedOpts.has(k)) cls += ' opt-eliminated';
         if (st) {
           if (k === m.answer) cls += ' opt-correct';
           else if (k === st.pick && !st.ok) cls += ' opt-wrong';
         }
-        return '<div role="button" tabindex="' + (isLocked ? -1 : 0) + '" aria-disabled="' + isLocked +
+        return tri.row(state, m.id, k, '<div role="button" tabindex="' + (isLocked ? -1 : 0) + '" aria-disabled="' + isLocked +
           '" aria-pressed="' + (st?.pick === k) + '" class="' + cls + '" data-mcq-id="' + m.id + '" data-opt="' + k + '">' +
           '<span class="mcq-opt-key">' + k + '</span>' +
           '<span class="mcq-markable" data-mcq-mark-target="' + m.id + '|' + slotKey + '">' +
             renderMarkedText(m.options[k], spans[slotKey], m.id, slotKey) +
           '</span>' +
-        '</div>';
+        '</div>', eliminatedOpts.has(k));
       }).join('');
 
       const showExp = (!!st || !!mk.showExp) && !!m.explanation;
@@ -956,7 +984,7 @@
             : '<span></span>') +
           '<div class="mcq-foot-right">' +
             (st || showExp ? ZZMcqEditor.button(original, state.mcqEdits[m.id]) : '') +
-            (hasAnyMarks ? '<button type="button" class="mini-btn" data-mcq-clear-marks="' + m.id + '">清除标记</button>' : '') +
+            (hasAnyMarks ? '<button type="button" class="mini-btn" data-mcq-clear-marks="' + m.id + '">清批注</button>' : '') +
             (!st && m.explanation ? '<button type="button" class="mini-btn" data-mcq-toggle-exp="' + m.id + '">' + (mk.showExp ? '收起解析' : '看解析') + '</button>' : '') +
             (st ? '<button type="button" class="mini-btn" data-mcq-reset="' + m.id + '">重做</button>' : '') +
           '</div>' +
@@ -1459,6 +1487,13 @@
     document.addEventListener('compositionend', () => { isComposingInput = false; });
 
     const contentRoot = document.getElementById('contentRoot');
+  if (!ZZReturnAnchor.reader) tri.bind(contentRoot, {
+    bank: 'zhengzhi', getState: () => state, save: () => saveState(true, true), notice: showToast,
+    infer(id, key) {
+      const m = mcqMap.get(id)?.mcq;
+      return !!m && !state.mcqs[id] && getEliminatedOptions(m, state.mcqMarks[id]?.flags).has(key);
+    }
+  });
 
     contentRoot.addEventListener('input', (e) => {
       const inp = e.target.closest('input.blank-input');
@@ -2289,20 +2324,6 @@
       }
 
       // 4. MCQ statement quick personal ✓/✗ flag
-      const flagBtn = e.target.closest('[data-stmt-flag]');
-      if (flagBtn) {
-        const [mcqId, siStr] = flagBtn.dataset.stmtFlag.split('|');
-        const si = parseInt(siStr, 10);
-        if (!state.mcqMarks[mcqId]) state.mcqMarks[mcqId] = { flags: {}, spans: {} };
-        if (!state.mcqMarks[mcqId].flags) state.mcqMarks[mcqId].flags = {};
-        const cur = state.mcqMarks[mcqId].flags[si];
-        if (!cur) state.mcqMarks[mcqId].flags[si] = 'ok';
-        else if (cur === 'ok') state.mcqMarks[mcqId].flags[si] = 'err';
-        else delete state.mcqMarks[mcqId].flags[si];
-        saveState();
-        rerenderMcqCard(mcqId);
-        return;
-      }
 
       // 5. MCQ clear personal marks / toggle explanation / reset
       const clearMarksBtn = e.target.closest('[data-mcq-clear-marks]');
@@ -2311,7 +2332,6 @@
         if (state.mcqMarks[mid]) {
           const notes = Object.values(state.mcqMarks[mid].spans || {}).flat().some(m => m.kind === 'note');
           if (notes && !ta.confirmClear(clearMarksBtn)) return;
-          state.mcqMarks[mid].flags = {};
           state.mcqMarks[mid].spans = {};
         }
         saveState();
@@ -2470,10 +2490,11 @@
 
     document.getElementById('btnResetAll').addEventListener('click', () => {
       const who = currentUser ? ('账号「' + currentUser.username + '」') : '当前游客';
-      if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录吗？（个人拓展笔记与重点高亮会自动保留）')) return;
+      if (!confirm('确定要清空' + who + '的所有挖空、排坑与选择题作答记录及辅助标记吗？（个人拓展笔记与重点高亮会自动保留）')) return;
       const preservedNotes = state.notes || {};
       const preservedHl = state.xhHighlights || {};
       state = Object.assign(emptyState(), { mcqEdits: state.mcqEdits, marginNotes: state.marginNotes, mcqMarks: state.mcqMarks });
+    for (const item of Object.values(state.mcqMarks)) if (item?.flags) item.flags = {};
       state.notes = preservedNotes;
       state.xhHighlights = preservedHl;
       if (!currentUser) {
@@ -2771,11 +2792,17 @@
       confirmed = true;
       window.ZZShell?.draw?.setUser?.(user);
       syncStatus = 'ok';
-      syncDirty = false;
+      fullPending = syncDirty = false;
+    clearTimeout(syncTimer);
+    inFlight = null;
       state = normalizeStateObj(serverState);
       const guest = loadStateFromStorage(GUEST_KEY);
       let merged = ZZQuizState.mergeEdits(state, guest.mcqEdits);
       const local = loadStateFromStorage(getActiveStorageKey());
+    let cache;
+    try { cache = JSON.parse(localStorage.getItem(getActiveStorageKey())); } catch {}
+    triJournal = IS_ONLINE ? tri.journal('zhengzhi', user.id, state, cache, true) : null;
+    if (triJournal?.conflict) showToast('另一页已更改同一标记，已保留云端版本');
       if (ZZQuizState.mergeMargins(state, local.marginNotes)) merged = true;
       if (ZZQuizState.mergeMargins(state, guest.marginNotes)) merged = true;
       // Imports are a union. Keep the account's existing flags and every distinct guest note.
@@ -2803,6 +2830,7 @@
           combine(own.spans ||= {}, mark.spans);
         }
       }
+    if (tri.mergeGuest(state, guest, 'zhengzhi') || triJournal?.changed) merged = true;
       const editedIds = Object.keys(guest.mcqEdits);
       for (const id of editedIds) {
         const original = mcqMap.get(id)?.mcq;
@@ -2824,9 +2852,9 @@
         guest.marginNotes = ZZQuizState.unmergedMargins(state, guest);
         if (guest.marginNotes.length) showToast('未合并的页边笔记已保留在游客记录中');
         guest.xhHighlights = {};
-        guest.mcqMarks = {};
+      Object.assign(guest, tri.remainder(state, guest, 'zhengzhi'));
         try {
-          if (localStorage.getItem(getActiveStorageKey()) === JSON.stringify(state)) {
+          if (localStorage.getItem(getActiveStorageKey()) === cacheText()) {
             localStorage.setItem(GUEST_KEY, JSON.stringify(guest));
           }
         } catch {}
@@ -2863,12 +2891,14 @@
         closeAllPopovers();
         margins?.destroy();
         currentUser = null;
+      triJournal = inFlight = null;
+      clearTimeout(syncTimer);
         knowledge?.dispose(true);
         ZZKnowledge.accessChanged();
         applySearch('');
         connectKnowledge();
         window.ZZShell?.draw?.setUser?.(null);
-        syncDirty = false;
+        fullPending = syncDirty = false;
         const adminModal = document.getElementById('adminUsersModal');
         if (adminModal) adminModal.classList.remove('show');
         state = loadStateFromStorage(GUEST_KEY);

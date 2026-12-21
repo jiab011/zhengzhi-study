@@ -874,66 +874,6 @@ body.sidebar-collapsed .sidebar { display: none; }
   background: #FEF08A;
   color: #44321F;
 }
-.stmt-flag-btn {
-  flex-shrink: 0;
-  height: 22px;
-  min-width: 26px;
-  padding: 0 6px;
-  border-radius: 5px;
-  border: 1px dashed var(--border-strong);
-  background: transparent;
-  color: var(--ink-subtle);
-  font-size: 11.5px;
-  font-weight: 700;
-  cursor: pointer;
-  user-select: none;
-  margin-top: 2px;
-  transition: all 0.12s;
-}
-.stmt-flag-btn:hover { border-style: solid; border-color: var(--note); color: var(--note); background: var(--note-soft); }
-.stmt-flag-btn.flag-ok {
-  border-style: solid;
-  border-color: var(--green-border);
-  background: var(--green-soft);
-  color: var(--green);
-}
-.stmt-flag-btn.flag-err {
-  border-style: solid;
-  border-color: var(--red-border);
-  background: var(--red-soft);
-  color: var(--red);
-}
-
-.mcq-opt.opt-eliminated {
-  opacity: 0.34;
-  background: rgba(244, 244, 245, 0.55);
-  border-style: dashed;
-  border-color: var(--border-strong);
-}
-.mcq-opt.opt-eliminated:hover {
-  opacity: 0.62;
-}
-.mcq-opt.opt-eliminated .mcq-opt-key {
-  position: relative;
-  color: var(--ink-subtle);
-  border-color: #CBD5E1;
-}
-.mcq-opt.opt-eliminated .mcq-opt-key::after {
-  content: "";
-  position: absolute;
-  left: -3px;
-  right: -3px;
-  top: 50%;
-  height: 2px;
-  background: rgba(220, 38, 38, 0.72);
-  transform: rotate(-38deg);
-  border-radius: 2px;
-  pointer-events: none;
-}
-.mcq-opt.opt-eliminated .mcq-markable {
-  text-decoration: line-through;
-  text-decoration-color: rgba(113, 113, 122, 0.65);
-}
 .mcq-foot {
   margin-top: 8px;
   display: flex;

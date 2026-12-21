@@ -95,7 +95,7 @@
   var editingTipBlocks = new Set();   // blockIds currently in private tip edit mode
   var multiDrafts = new Map();        // mcqId -> Set<string>
   var mcqPeekExp = new Set();         // mcqId -> user clicked "看解析" before answering
-  var stmtFlags = new Map();          // `${mcqId}|${idx}` -> 'ok' | 'err'
+  const tri = window.ZZTriMarks;
   var quizFilter = 'all';             // 'all' | 'todo' | 'wrong' | 'multi'
   var showDuplicates = false;
   const pendingSections = new Map();
@@ -526,6 +526,7 @@
       v: 1, contentVersion: 2, lectureView: 'official', personalEdits: {},
       blanks: {},
       pk: {},
+      optMarks: {}, pkMarks: {}, stmtFlags: {},
       mcqs: {},
       mcqEdits: {},
       hl: {},
@@ -542,6 +543,7 @@
   // Snapshot before normalising. Never evict highlights, private edits, or unknown fields to make a PUT fit.
   function normalizeState(value) {
     const raw = structuredClone(value || {});
+    const { optMarks, pkMarks } = tri.snapshot(raw, 'gongji');
     const ui = raw.ui || {};
     const normalized = { ...emptyState(), ...raw };
     for (const field of ['pk', 'blanks', 'mcqs', 'mcqEdits', 'textEdits', 'personalEdits', 'tipEdits', 'notes', 'mcqMarks', 'hl', 'drawings']) {
@@ -550,6 +552,8 @@
     }
     return {
       ...normalized,
+      optMarks, pkMarks,
+      stmtFlags: raw.stmtFlags && typeof raw.stmtFlags === 'object' ? raw.stmtFlags : {},
       marginNotes: ZZQuizState.cleanMargins(raw.marginNotes),
       ui: {
         ...ui,
@@ -572,6 +576,7 @@
   function hasProgressEntries(st) {
     if (!st || typeof st !== 'object') return false;
     return (
+      ['optMarks', 'pkMarks', 'stmtFlags'].some(f => Object.keys(st[f] || {}).length) ||
       Object.keys(st.blanks || {}).length > 0 ||
       Object.keys(st.pk || {}).length > 0 ||
       Object.keys(st.mcqEdits || {}).length > 0 ||
@@ -592,6 +597,7 @@
     var guestSt = normalizeState(guestStateRaw);
     var merged = normalizeState(userSt);
     var changed = ZZQuizState.mergeMargins(merged, guestSt.marginNotes);
+    if (tri.mergeGuest(merged, guestSt, 'gongji')) changed = true;
 
     ['pk', 'mcqs'].forEach(function (bucket) {
       var gMap = guestSt[bucket];
@@ -744,6 +750,13 @@
   function reconcile(base, mine, remote, field = '') {
     if (same(base, mine)) return remote;
     if (same(base, remote) || same(mine, remote) || field === 'ui') return mine;
+    if (['optMarks', 'pkMarks', 'stmtFlags'].includes(field)) {
+      // Deleting the last letter also removes the question container, never its other letters.
+      if ((!mine || !remote) && [base, mine, remote].some(v => v && typeof v === 'object')) {
+        const merged = reconcile(base || {}, mine || {}, remote || {}, field + ':row');
+        return Object.keys(merged).length ? merged : undefined;
+      }
+    }
     const versions = [base, mine, remote];
     if (versions.every(v => v == null || Array.isArray(v)) && mine && remote &&
         versions.every(v => !v || v.every(x => x?.id))) {
@@ -827,9 +840,13 @@
           if (err.status !== 409 || ++retries > 3 || seq !== authSeq) throw err;
           const latest = await request(path);
           if (seq !== authSeq) return false;
+          let paintOnly = false;
           if (isState) {
             const remote = toCurrent(latest.state, latest.revision);
-            state = normalizeState(reconcile(stateBase, state, remote));
+            const merged = normalizeState(reconcile(stateBase, state, remote));
+            const rest = ({ optMarks, pkMarks, stmtFlags, ...other }) => other;
+            paintOnly = same(rest(state), rest(merged));
+            state = merged;
             stateBase = remote;
             stateRevision = latest.revision;
             resumeView();
@@ -840,7 +857,8 @@
             blankUndo.length = 0;
           }
           cacheDraft();
-          refreshLecture();
+          if (paintOnly) tri.refresh(contentRoot, state);
+          else refreshLecture();
         }
       }
       if (seq !== authSeq) return false;
@@ -2097,13 +2115,14 @@
 
     return (
       '<div class="' + cardCls + '" data-gj-pk-card="' + esc(pkId) + '" data-gj-pk-id="' + esc(pkId) + '">' +
-        '<div class="gj-pk-top">' +
+        '<div class="gj-pk-top tri-pit">' +
           '<div class="gj-pk-wrong-wrap">' +
             '<span class="gj-pk-num">' + esc(meta.num) + '.</span>' +
             (item.isExtended ? '<span class="gj-extension">拓展</span>' : '') +
             '<span class="gj-pk-text" data-gj-pk-text="' + esc(pkId) + '">' + renderPkSentenceHtml(item, st) + '</span>' +
           '</div>' +
-          '<div class="gj-pk-actions">' + actionsHtml + '</div>' +
+        tri.self(state, pkId) +
+        '<div class="gj-pk-actions"><span class="tri-answer">作答</span>' + actionsHtml + '</div>' +
         '</div>' +
         revealHtml +
       '</div>'
@@ -2160,15 +2179,11 @@
     var statementsHtml = '';
     if (Array.isArray(q.statements) && q.statements.length > 0) {
       statementsHtml = '<div class="gj-mcq-statements">' + q.statements.map(function (line, idx) {
-        var fKey = q.id + '|' + idx;
         var stmtMarkKey = q.id + ':stmt:' + idx;
-        var fl = stmtFlags.get(fKey);
-        var fCls = fl === 'ok' ? ' is-ok' : (fl === 'err' ? ' is-err' : '');
-        var fTxt = fl === 'ok' ? '✓' : (fl === 'err' ? '✗' : '标');
         return (
           '<div class="gj-mcq-stmt-row">' +
             '<div class="gj-stmt-text gj-mcq-markable" data-gj-mcq-mark="' + esc(stmtMarkKey) + '">' + renderMcqMarkedText(line, stmtMarkKey) + '</div>' +
-            '<button class="gj-stmt-flag' + fCls + '" type="button" data-gj-stmt-flag="' + esc(fKey) + '" title="个人临时标记（✓/✗）">' + fTxt + '</button>' +
+          tri.statement(state, q.id, idx) +
           '</div>'
         );
       }).join('') + '</div>';
@@ -2200,7 +2215,7 @@
         : ' role="button" aria-pressed="' + (picked === k) + '"';
       var lockAttrs = isLocked ? ' aria-disabled="true" tabindex="-1"' : ' tabindex="0"';
 
-      return (
+      return tri.row(state, q.id, k,
         '<div class="' + cls + '" data-gj-mcq-opt="' + esc(q.id) + '|' + esc(k) + '"' + roleAttrs + lockAttrs + '>' +
           '<span class="gj-opt-key">' + esc(k) + '</span>' +
           '<span class="gj-opt-text gj-mcq-markable" data-gj-mcq-mark="' + esc(optMarkKey) + '">' + renderMcqMarkedText(opt.text, optMarkKey) + '</span>' +
@@ -4888,8 +4903,8 @@
   // Reset progress
   if (btnReset) {
     btnReset.addEventListener('click', function () {
-      if (!confirm('确定清空「公共基础知识」的全部作答记录吗？（重点高亮、手账笔记、涂鸦与个人批注将保留）')) return;
-      state = { ...state, blanks: {}, pk: {}, mcqs: {} };
+      if (!confirm('确定清空「公共基础知识」的全部作答记录和辅助标记吗？（重点高亮、手账笔记、涂鸦与个人批注将保留）')) return;
+      state = { ...state, optMarks: {}, pkMarks: {}, stmtFlags: {}, blanks: {}, pk: {}, mcqs: {} };
       practiceUndo.clear();
       multiDrafts.clear();
       mcqPeekExp.clear();
@@ -5219,6 +5234,17 @@
       showDuplicates = !!e.target.checked;
       renderQuizView();
     }
+  });
+
+  tri.bind(contentRoot, {
+    bank: 'gongji', getState: () => state, notice: showToast,
+    save() {
+      const pending = syncDirty;
+      if (persistState(false) !== false) return true;
+      syncDirty = pending;
+      return false;
+    },
+    enabled: () => !reading && !!versionSession && !globalEditMode
   });
 
   contentRoot.addEventListener('click', function (e) {
@@ -5585,17 +5611,6 @@
     }
 
     // Statement personal ✓/✗ flag
-    var stmtBtn = e.target.closest('[data-gj-stmt-flag]');
-    if (stmtBtn) {
-      var fKey = stmtBtn.dataset.gjStmtFlag;
-      var cur = stmtFlags.get(fKey);
-      if (!cur) stmtFlags.set(fKey, 'ok');
-      else if (cur === 'ok') stmtFlags.set(fKey, 'err');
-      else stmtFlags.delete(fKey);
-      var midStmt = fKey.split('|')[0];
-      rerenderMcq(midStmt);
-      return;
-    }
 
     // Clear all personal marks on an MCQ card
     var clearMcqMarksBtn = e.target.closest('[data-gj-mcq-clear-marks]');
@@ -5755,7 +5770,7 @@
     state = emptyState();
     blankOverrides = { contentVersion: 2, added: {} };
     stateBase = blankBase = null;
-    multiDrafts.clear(); mcqPeekExp.clear(); stmtFlags.clear();
+    multiDrafts.clear(); mcqPeekExp.clear();
     openUnits.clear(); openPractice.clear(); practiceUndo.clear(); blankUndo.length = 0;
     sectionSearchDocs.clear();
     slotMap.clear(); blankMap.clear();
@@ -5837,6 +5852,7 @@
         // Guest blanks and their scores belong to this device, not to the next account.
         if (guest.contentVersion === 2) localStorage.setItem(GUEST_KEY, JSON.stringify({
           ...guest, notes: {}, pk: {}, mcqs: {}, mcqEdits: {}, mcqMarks: {}, hl: {},
+          ...tri.remainder(state, guest, 'gongji'),
           marginNotes: rest, drawings: transfer.deferredInk,
         }));
       }

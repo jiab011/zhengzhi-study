@@ -81,12 +81,12 @@
     return res;
   }
 
-  async function putModuleState(moduleId, state, keepalive) {
+  async function putModuleState(moduleId, state, keepalive, extra) {
     const guard = moduleId === 'gongji' && lectureGuards.get(state);
     const res = await requestJson('/api/modules/' + encodeURIComponent(moduleId) + '/state', {
       method: 'PUT',
       keepalive: !!keepalive,
-      body: { ...guard, state },
+      body: { ...extra, ...guard, state },
     });
     if (guard && res.ok) guard.revision = res.data.revision;
     return res;

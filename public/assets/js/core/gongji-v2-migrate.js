@@ -499,7 +499,7 @@
     const add = (field, key, value, i) => records.push({
       path: i == null ? [field, key] : [field, key, i], field, key, value,
     });
-    for (const field of ['textEdits', 'tipEdits', 'blanks', 'pk', 'mcqs', 'mcqEdits', 'mcqMarks',
+    for (const field of ['textEdits', 'tipEdits', 'blanks', 'pk', 'mcqs', 'optMarks', 'pkMarks', 'stmtFlags', 'mcqEdits', 'mcqMarks',
       'hl', 'notes', 'marginNotes', 'drawings', 'disabled', 'added']) {
       const rows = (field === 'added' || field === 'disabled' ? config : st)[field];
       for (const [key, value] of entries(rows)) {

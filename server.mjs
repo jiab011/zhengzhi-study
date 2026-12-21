@@ -6,6 +6,7 @@ import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import gongjiV2 from './public/assets/js/core/gongji-v2-migrate.js';
+import Tri from './public/assets/js/core/tri-marks.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = parseInt(process.env.PORT || '3004', 10);
@@ -443,7 +444,7 @@ function gongjiChoice(id) {
 // 混刷的题目、材料及错题复练键（来源:题号）都可能引用受控内容。
 const restrictedEdit = id => /(?:^|:)(?:xc-|xingce)/i.test(id);
 const mixedBanks = new Set(['moni', 'cuoti', 'chongci']);
-const mixedRecords = ['mcqEdits', 'expMarks', 'hl', 'ans', 'wrong', 'drawings'];
+const mixedRecords = ['mcqEdits', 'expMarks', 'hl', 'ans', 'wrong', 'drawings', 'optMarks'];
 
 // GET 只投影可见部分。PUT 永远从当前库恢复受控项，即使客户端整组省略或尝试覆盖。
 function protectMixedRecords(state, prior) {
@@ -457,6 +458,107 @@ function protectMixedRecords(state, prior) {
     }
   }
 }
+// Fixed catalogues only. Reject cross-bank and invented IDs even for well-formed keys.
+const triBanks = new Set([...mixedBanks, 'xingce', 'gongji', 'zhengzhi']);
+const triCatalogues = new Map();
+function triCatalogue(bank) {
+  if (triCatalogues.has(bank)) return triCatalogues.get(bank);
+  const questions = new Map(), pits = new Set();
+  const read = file => JSON.parse(fs.readFileSync(path.join(PUBLIC_ROOT, 'data', bank, file), 'utf8'));
+  const add = q => questions.set(q.id, { letters: Array.isArray(q.options) ?
+    'ABCD'.slice(0, q.options.length) : Object.keys(q.options).join(''), count: q.statements?.length || 0 });
+  if (bank === 'gongji') {
+    for (const section of read('manifest.json').sections) {
+      const data = read(section.file);
+      data.mcqs.forEach(add);
+      for (const u of data.units) for (const g of u.paikengGroups) for (const it of g.items) pits.add(it.id);
+    }
+  } else if (bank === 'zhengzhi') {
+    for (const p of read('zhengzhi.json').parts) for (const c of p.chapters) for (const u of c.units) {
+      u.mcqs.forEach(add);
+      u.paikengGroups.forEach((g, gi) => g.items.forEach((_, i) => pits.add(u.id + '-pk-' + gi + '-' + i)));
+    }
+  } else if (bank === 'cuoti') {
+    for (const src of ['gongji', 'zhengzhi']) {
+      for (const [id, spec] of triCatalogue(src).questions) questions.set(src + ':' + id, spec);
+    }
+  } else {
+    const manifest = read('manifest.json');
+    for (const f of manifest.shards || manifest.categories) read(f.file).questions.forEach(add);
+    if (bank === 'moni') read('pool-zhengzhi.json').questions.forEach(add);
+  }
+  const aliases = bank === 'moni' ? read('aliases.json') : {};
+  for (const [old, id] of Object.entries(aliases)) if (questions.has(id)) questions.set(old, questions.get(id));
+  const result = { questions, pits, aliases };
+  triCatalogues.set(bank, result);
+  return result;
+}
+
+function triAllowed(bank, hide = false) {
+  return (id, field, key) => {
+    if (!triBanks.has(bank)) return false;
+    if (field === 'pkMarks') return triCatalogue(bank).pits.has(id);
+    const mixed = mixedBanks.has(bank) && restrictedEdit(id);
+    if (mixed && hide) return false;
+    const q = triCatalogue(mixed ? 'xingce' : bank).questions.get(id);
+    return !!q && (field === 'stmtFlags' ? Number(key) < q.count : q.letters.includes(key));
+  };
+}
+
+function cleanTriState(st, bank) {
+  delete st.triPatch;
+  delete st._triPatch;
+  delete st._triFlight;
+  delete st._triAfter;
+  delete st._triOnly;
+  if (!triBanks.has(bank)) {
+    delete st.optMarks;
+    delete st.pkMarks;
+    return st;
+  }
+  const marks = Tri.snapshot(st, bank, triAllowed(bank));
+  if (bank === 'moni' && Object.keys(marks.optMarks).length) {
+    Tri.canonicalize(marks.optMarks, triCatalogue('moni').aliases);
+  }
+  if (Object.hasOwn(st, 'optMarks')) st.optMarks = marks.optMarks;
+  if (!marks.pkMarks) delete st.pkMarks;
+  else if (Object.hasOwn(st, 'pkMarks')) st.pkMarks = marks.pkMarks;
+  if (bank === 'cuoti' && Object.hasOwn(st, 'stmtFlags')) st.stmtFlags = marks.stmtFlags;
+  if ((mixedBanks.has(bank) && bank !== 'cuoti') || bank === 'xingce') delete st.stmtFlags;
+  return st;
+}
+
+// Gongji has its own revision guard. Other clients send only changed leaves. A legacy
+// full save can seed a field once, but must not resurrect a subsequently cancelled mark.
+function mergeTriState(clean, prior, bank, body, hide) {
+  cleanTriState(clean, bank);
+  if (!triBanks.has(bank)) return true;
+  const protocol = body?.triVersion === 1 || !!body?.triPatch;
+  const keys = ['optMarks', 'pkMarks'];
+  if (bank === 'cuoti') keys.push('stmtFlags');
+  for (const k of keys) {
+    if (k === 'pkMarks' && !['gongji','zhengzhi'].includes(bank)) continue;
+    if (prior[k] && (bank !== 'gongji' || !(k in clean))) clean[k] = { ...prior[k] };
+    else if (protocol && bank !== 'gongji') delete clean[k];
+  }
+  if (bank === 'zhengzhi' && protocol) {
+    // flags share their parent with spans/showExp. Never replace those siblings.
+    for (const rec of Object.values(clean.mcqMarks)) {
+      if (rec && typeof rec === 'object' && rec.flags) rec.flags = {};
+    }
+    for (const [id, rec] of Object.entries(prior.mcqMarks || {})) {
+      if (rec?.flags && !(id in Object.prototype) && id !== 'prototype') {
+        clean.mcqMarks[id] = { ...clean.mcqMarks[id], flags: rec.flags };
+      }
+    }
+  }
+  const patch = body?.triPatch;
+  if (bank === 'moni' && patch?.optMarks && typeof patch.optMarks === 'object') {
+    Tri.canonicalize(patch.optMarks, triCatalogue('moni').aliases);
+  }
+  return bank === 'gongji' || Tri.apply(clean, patch, bank, triAllowed(bank, hide));
+}
+
 
 function cleanMcqEdits(raw, moduleId) {
   const clean = {};
@@ -496,6 +598,8 @@ function cleanStudyState(st) {
 
   const notes = cleanMarginNotes(st.marginNotes);
   if (notes) clean.marginNotes = notes;
+  for (const k of ['optMarks', 'pkMarks']) if (Object.hasOwn(st, k)) clean[k] = st[k];
+  if (clean.optMarks || clean.pkMarks) cleanTriState(clean, 'zhengzhi');
   return clean;
 }
 
@@ -745,10 +849,11 @@ function loadUserStudyState(userId, id) {
   }
   const politics = !id || id === 'zhengzhi';
   if (row) {
-    try {
-      const parsed = JSON.parse(row.state_json);
-      return { state: politics ? cleanStudyState(parsed) : parsed, updatedAt: row.updated_at || 0 };
-    } catch { /* A malformed legacy row should not prevent login. */ }
+    let parsed;
+    try { parsed = JSON.parse(row.state_json); } catch { /* A malformed legacy row should not prevent login. */ }
+    if (parsed && typeof parsed === 'object') {
+      return { state: politics ? cleanStudyState(parsed) : cleanTriState(parsed, id), updatedAt: row.updated_at || 0 };
+    }
   }
   return { state: politics ? emptyStudyState() : {}, updatedAt: 0 };
 }
@@ -1089,18 +1194,25 @@ const server = http.createServer(async (req, res) => {
       const wrapped = legacy ? body?.state && typeof body.state === 'object' : Object.hasOwn(body ?? {}, 'state');
       const st = wrapped ? body.state : body;
       // JSON arrays discard named properties when serialized, including restored private records.
-      if (!legacy && (!st || typeof st !== 'object' || ((mixedBanks.has(id) || id === 'gongji') && Array.isArray(st)))) {
+      if ((!legacy && (!st || typeof st !== 'object')) || (triBanks.has(id) && Array.isArray(st))) {
         return sendJson(res, 400, { error: '请求格式错误' });
       }
-      const clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
+      if (getAuthUser(req)?.id !== user.id) return sendJson(res, 401, { error: '请重新登录' });
+      if (wrapped && body.ownerId != null && body.ownerId !== user.id) {
+        return sendJson(res, 409, { error: '账号已变化，请刷新' });
+      }
+      let clean = id === 'zhengzhi' ? cleanStudyState(st ?? {}) : st;
       if (id !== 'zhengzhi' && Object.hasOwn(clean, 'mcqEdits')) clean.mcqEdits = cleanMcqEdits(clean.mcqEdits, id);
       const supportsMargins = ['gongji', 'zhengzhi', 'zhishiku', 'moni'].includes(id);
       const filterMixed = mixedBanks.has(id) && !canAccessModule(user, 'xingce');
-      const saved = supportsMargins || filterMixed ? loadUserStudyState(user.id, id) : null;
+      if (triBanks.has(id) && (st?.optMarks || st?.pkMarks)) {
+        const visible = Tri.snapshot(st, id, key => !filterMixed || !restrictedEdit(key));
+        if (!Tri.within(visible)) return sendJson(res, 413, { error: '辅助标记超出容量限制' });
+      }
+      const saved = supportsMargins || triBanks.has(id) ? loadUserStudyState(user.id, id) : null;
       const prior = saved?.state;
       let guard;
       if (id === 'gongji') {
-        if (getAuthUser(req)?.id !== user.id) return sendJson(res, 401, { error: '请重新登录' });
         const v2 = st.contentVersion === 2;
         // Legacy clients can still edit a legacy account, but never replace a v2 state.
         if ((v2 && (!wrapped || body.ownerId !== user.id || body.revision !== saved.updatedAt)) ||
@@ -1113,8 +1225,14 @@ const server = http.createServer(async (req, res) => {
         }
         guard = { revision: saved.updatedAt, archive: v2 && prior.contentVersion !== 2 };
       }
-      if (supportsMargins && !Array.isArray(clean)) protectMargins(clean, st, prior, id);
+      // An auxiliary click must not overwrite a newer answer or note from another tab.
+      if (wrapped && body.triOnly === true && triBanks.has(id) && !guard) clean = structuredClone(prior);
+      else if (supportsMargins && !Array.isArray(clean)) protectMargins(clean, st, prior, id);
+      if (!mergeTriState(clean, prior || {}, id, wrapped ? body : null, filterMixed)) {
+        return sendJson(res, 409, { error: '辅助标记已在另一页面修改，请刷新核对' });
+      }
       if (filterMixed) protectMixedRecords(clean, prior);
+      if (!Tri.within(Tri.snapshot(clean, id))) return sendJson(res, 413, { error: '辅助标记超出容量限制' });
       const serialized = JSON.stringify(clean);
       if (Buffer.byteLength(serialized, 'utf8') > MAX_STATE_BYTES) {
         return sendJson(res, 413, { error: '学习数据超出容量限制' });

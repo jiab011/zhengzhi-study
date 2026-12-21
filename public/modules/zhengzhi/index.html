@@ -23,6 +23,7 @@
 </script>
 <link rel="stylesheet" href="../../assets/css/knowledge.css">
 <link rel="stylesheet" href="../../assets/css/mcq.css">
+<link rel="stylesheet" href="../../assets/css/tri-marks.css">
 <script src="../../assets/js/core/return-anchor.js"></script>
 </head>
 <body>
@@ -147,7 +148,7 @@
       ? ['../../data/zhengzhi/zhengzhi.data.js', 'explanations.offline.js', 'progress.js', 'zhengzhi.js']
       : ['/modules/zhengzhi/progress.js', '/modules/zhengzhi/zhengzhi.js'];
     var core = isFile ? '../../assets/js/core/' : '/assets/js/core/';
-    scripts.unshift(core + 'mcq-format.js', core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'margin-notes.js', core + 'shell-timer.js', core + 'shell-draw.js');
+    scripts.unshift(core + 'tri-marks.js', core + 'mcq-format.js', core + 'quiz-state.js', core + 'mcq-editor.js', core + 'note-popover.js', core + 'text-annotator-pop.js', core + 'margin-notes.js', core + 'shell-timer.js', core + 'shell-draw.js');
     if (window.ZZReturnAnchor?.reader) scripts = scripts.filter(src => !/shell-(timer|draw)/.test(src));
     scripts.unshift(core + 'knowledge-search.js');
     scripts.forEach(function (src) {

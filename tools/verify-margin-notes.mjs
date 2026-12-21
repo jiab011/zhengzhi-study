@@ -172,7 +172,7 @@ const executable = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/App
   'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/google-chrome', '/usr/bin/chromium',
   '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(n => n && existsSync(n));
 assert(executable, 'Set CHROME_PATH to a local Chrome executable');
-const temp = mkdtempSync(join(tmpdir(), 'mn-check-'));
+let temp;
 const app = createServer((req, res) => {
   const file = req.url === '/' ? ['text/html', html] : req.url === '/margin-notes.js' ?
     ['text/javascript', code] : req.url === '/margin-notes.css' ? ['text/css', css] : null;
@@ -689,11 +689,11 @@ function studyPage() {
   const visible = s => $$(s).filter(el => el.getClientRects().length);
   Object.assign(window, { $, $$, rect, frames, click, center, geometry, state, row, visible });
 }
-async function go(path, ready) {
+async function go(path, ready, margin = true) {
   await mouse(2, 1);
   await send('Page.navigate', { url: base + path });
-  await until((path, sel) => location.href === path && document.readyState === 'complete' &&
-    window.ZZMarginNotes && !!document.querySelector(sel), base + path, ready);
+  await until((path, sel, margin) => location.href === path && document.readyState === 'complete' &&
+    (!margin || window.ZZMarginNotes) && !!document.querySelector(sel), base + path, ready, margin);
   await run(studyPage);
   await settle();
   assert.deepEqual(errors, []);
@@ -1860,44 +1860,56 @@ async function lectureCounts() {
   console.log('Chrome 57 units, 114 folded panels, six empty sets, 104 tables (29 headerless), 952 rows, 237 LF, two marginalia and 829 pits (34 extended).');
 }
 
-try {
-  await start();
-  await widths();
-  await cards();
-  await preview();
-  await drawer();
-  await createNote();
-  await dynamicContent();
-  await clippingAndTeardown();
-  await startStudy();
-  await size(1440, 940);
-  await guestBooks();
-  await guestSimulation();
-  const reference = await guestReference();
-  const guests = {};
-  for (const bank of ['gongji', 'zhengzhi', 'moni']) guests[bank] = await seedLegacy(bank);
-  await signIn();
-  await referenceAccount(reference);
-  for (const bank of Object.keys(guests)) await cloudNotes(bank, guests[bank]);
-  await simulateAnswers();
-  await stableBlanks();
-  await headerAlignment();
-  await lectureV2();
-  await offlinePolitics();
-  assert.deepEqual(errors, []);
-  console.log('Chrome hosts: 0 console errors, 0 page exceptions.');
-} finally {
-  ws?.close();
-  if (chrome?.exitCode === null) {
-    const exited = once(chrome, 'exit');
-    chrome.kill();
-    await exited;
+// Reuse the isolated browser and SQLite harness for the marks integration suite.
+export async function withStudyChrome(check) {
+  temp = mkdtempSync(join(tmpdir(), 'mn-check-'));
+  try {
+    await start();
+    if (check) {
+      await startStudy();
+      await check({ send, run, go: (p,s) => go(p,s,false), size, until, settle, click, center, signIn, point, key, openGongji, cloud, writes, base });
+      assert.deepEqual(errors, []);
+      return;
+    }
+    await widths();
+    await cards();
+    await preview();
+    await drawer();
+    await createNote();
+    await dynamicContent();
+    await clippingAndTeardown();
+    await startStudy();
+    await size(1440, 940);
+    await guestBooks();
+    await guestSimulation();
+    const reference = await guestReference();
+    const guests = {};
+    for (const bank of ['gongji', 'zhengzhi', 'moni']) guests[bank] = await seedLegacy(bank);
+    await signIn();
+    await referenceAccount(reference);
+    for (const bank of Object.keys(guests)) await cloudNotes(bank, guests[bank]);
+    await simulateAnswers();
+    await stableBlanks();
+    await headerAlignment();
+    await lectureV2();
+    await offlinePolitics();
+    assert.deepEqual(errors, []);
+    console.log('Chrome hosts: 0 console errors, 0 page exceptions.');
+  } finally {
+    ws?.close();
+    if (chrome?.exitCode === null) {
+      const exited = once(chrome, 'exit');
+      chrome.kill();
+      await exited;
+    }
+    if (appServer?.exitCode === null) {
+      const exited = once(appServer, 'exit');
+      appServer.kill();
+      await exited;
+    }
+    app.close();
+    rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
   }
-  if (appServer?.exitCode === null) {
-    const exited = once(appServer, 'exit');
-    appServer.kill();
-    await exited;
-  }
-  app.close();
-  rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 120 });
 }
+
+if (import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await withStudyChrome();

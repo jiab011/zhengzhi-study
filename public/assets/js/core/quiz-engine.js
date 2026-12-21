@@ -472,8 +472,6 @@
     };
   }
 
-  var ZOOM_ICON_SVG = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    '<circle cx="7" cy="7" r="4.5" /><path d="M10.4 10.4L14 14M5.2 7h3.6M7 5.2v3.6" /></svg>';
 
   function imagesHtml(images, cls, figures, field = 'images') {
     var list = Array.isArray(images) ? images : [];
@@ -689,9 +687,32 @@
     return '<span class="qz-badge qz-badge-' + (badge.kind === 'twice' ? 'twice' : 'once') + '">' + esc(badge.text) + '</span>';
   }
 
+  // Wrong-book lecture questions historically keep all statements in the stem slot.
+  // Preserve that exact string (including each LF) and its single highlight coordinate space.
+  function stemHtml(q, env) {
+    const ranges = rangesOf(env, q.id, 'stem');
+    const adapter = env?.cfg.marks;
+    if (!adapter || !q.statements?.length) return rich(q.stem, ranges);
+    const suffix = '\n' + q.statements.join('\n');
+    if (!q.stem.endsWith(suffix)) return rich(q.stem, ranges);
+    const source = q.stem.slice(0, -suffix.length);
+    const highlights = HL?.locate(q.stem, ranges) || [];
+    let base = 0;
+    function line(text) {
+      const part = highlights.filter(r => r.s < base + text.length && r.e > base)
+        .map(r => ({ s: Math.max(r.s - base, 0), e: Math.min(r.e - base, text.length) }));
+      const html = HL ? HL.renderRichText(text, { base, view: { highlights: part } }) : esc(text);
+      base += text.length + 1;
+      return html;
+    }
+    return line(source) + q.statements.map((s, i) =>
+      '<br hidden><span class="tri-statement"><span>' + line(s) + '</span>' +
+      global.ZZTriMarks.statement(adapter.getState(), q.id, i) + '</span>').join('');
+  }
+
   function registerQuestionSlots(env, q) {
     if (!env) return;
-    env.slots[q.id + '|stem'] = function () { return rich(q.stem, rangesOf(env, q.id, 'stem')); };
+    env.slots[q.id + '|stem'] = function () { return stemHtml(q, env); };
     for (var i = 0; i < q.options.length; i++) {
       (function (part, text) {
         env.slots[q.id + '|' + part] = function () { return rich(text, rangesOf(env, q.id, part)); };
@@ -751,7 +772,7 @@
         : '') +
       '</header>';
 
-    var stem = '<div class="qz-q-stem"' + slotAttrs(id, 'stem') + '>' + rich(q.stem, rangesOf(env, id, 'stem')) + '</div>';
+    var stem = '<div class="qz-q-stem"' + slotAttrs(id, 'stem') + '>' + stemHtml(q, env) + '</div>';
     var figs = (q.svg ? figureHtml(q.svg) : '') + imagesHtml(q.images);
 
     var rawOptImgs = Array.isArray(q.optionImages) ? q.optionImages : null;
@@ -760,6 +781,12 @@
     if (rawOptImgs) {
       for (var oi = 0; oi < q.options.length; oi++) {
         var normOptImg = normalizeImage(rawOptImgs[oi]);
+        // A literal formula transcription is redundant only if the entire labelled
+        // expression matches. Graphs and unknown images always retain direct zoom.
+        const formula = '选项' + LETTERS[oi] + '公式图';
+        const alt = normOptImg?.alt || '';
+        if (alt.startsWith(formula) && /^[，：]/.test(alt.slice(formula.length)) &&
+            alt.slice(formula.length + 1) === q.options[oi] && q.options[oi].trim()) normOptImg = null;
         optImgs.push(normOptImg);
         if (normOptImg) hasOptImgs = true;
       }
@@ -783,33 +810,21 @@
       }
       var optImg = hasOptImgs ? optImgs[i] : null;
       var optText = normText(q.options[i]).trim();
+      var media = '';
       if (optImg) {
-        cls += ' has-img';
-        if (!optText) cls += ' is-img-only';
         var zoomAlt = optImg.alt || ('选项 ' + letter);
-        var mediaHtml = '<span class="qz-opt-media" data-qz-hl-skip>' +
-          '<img class="qz-opt-img" data-draw-image="img:optionImages:' + i + '" loading="lazy" decoding="async" src="' + esc(optImg.src) + '" alt="' + esc(optImg.alt) + '"' +
-          (optImg.w > 0 ? ' width="' + optImg.w + '"' : '') + (optImg.h > 0 ? ' height="' + optImg.h + '"' : '') + '>' +
-          '<span class="qz-opt-zoom" role="button" tabindex="0" data-qz-opt-zoom data-qz-zoom-src="' + esc(optImg.src) + '" data-qz-zoom-alt="' + esc(zoomAlt) + '"' +
-          ' aria-label="' + esc('放大查看选项 ' + letter + ' 配图') + '" title="放大查看">' + ZOOM_ICON_SVG + '</span>' +
-          '</span>';
-        opts += '<button type="button" class="' + cls + '" data-qz-opt="' + letter + '" aria-pressed="' + (isPicked ? 'true' : 'false') + '"' +
-          (v.revealed ? ' aria-disabled="true"' : '') + '>' +
-          '<span class="qz-opt-head">' +
-            '<span class="qz-opt-key" data-qz-hl-skip>' + letter + '</span>' +
-            (optText ? '<span class="qz-opt-text"' + slotAttrs(id, part) + '>' + rich(q.options[i], rangesOf(env, id, part)) + '</span>' : '') +
-            tag +
-          '</span>' +
-          mediaHtml +
-          '</button>';
-      } else {
-        opts += '<button type="button" class="' + cls + '" data-qz-opt="' + letter + '" aria-pressed="' + (isPicked ? 'true' : 'false') + '"' +
-          (v.revealed ? ' aria-disabled="true"' : '') + '>' +
-          '<span class="qz-opt-key" data-qz-hl-skip>' + letter + '</span>' +
-          '<span class="qz-opt-text"' + slotAttrs(id, part) + '>' + rich(q.options[i], rangesOf(env, id, part)) + '</span>' +
-          tag +
-          '</button>';
+        media = '<button type="button" class="qz-opt-media" data-qz-hl-skip data-qz-opt-zoom data-qz-zoom-src="' +
+          esc(optImg.src) + '" data-qz-zoom-alt="' + esc(zoomAlt) + '" aria-label="放大查看选项 ' + letter + ' 配图">' +
+          '<img class="qz-opt-img" data-draw-image="img:optionImages:' + i + '" loading="lazy" decoding="async" src="' +
+          esc(optImg.src) + '" alt="' + esc(optImg.alt) + '"' + (optImg.w > 0 ? ' width="' + optImg.w + '"' : '') +
+          (optImg.h > 0 ? ' height="' + optImg.h + '"' : '') + '></button>';
       }
+      const control = '<button type="button" class="' + cls + '" data-qz-opt="' + letter + '" aria-pressed="' +
+        (isPicked ? 'true' : 'false') + '"' + (v.revealed ? ' aria-disabled="true"' : '') + '>' +
+        '<span class="qz-opt-key" data-qz-hl-skip>' + letter + '</span>' +
+        (optText ? '<span class="qz-opt-text"' + slotAttrs(id, part) + '>' +
+          rich(q.options[i], rangesOf(env, id, part)) + '</span>' : '') + tag + '</button>';
+      opts += cfg.marks ? global.ZZTriMarks.row(cfg.marks.getState(), id, letter, control, false, media) : control + media;
     }
     opts += '</div>';
 
@@ -1095,6 +1110,9 @@
     if (shared) return shared;
     var doc = container.ownerDocument || global.document;
     var env = { cfg: cfg, slots: {}, owner: container };
+    if (cfg.marks) env.detachMarks = global.ZZTriMarks.bind(container, {
+      ...cfg.marks, enabled: () => cfg.marks.enabled() && !env.paused?.()
+    });
 
     if (HL) {
       HL.attach(container, {
@@ -1269,6 +1287,7 @@
     doc.addEventListener('keydown', onKey, true);
     env.closeZoom = closeZoom;
     env.destroy = function () {
+      env.detachMarks?.();
       closeZoom();
       container.removeEventListener('click', onClickCapture, true);
       container.removeEventListener('click', onClick);
@@ -1361,6 +1380,7 @@
     var elapsedMs = 0;
     var runningSince = null;
     var paused = false;
+    env.paused = () => paused;
     var countUp = false;
     var endedAt = 0;
     var finalDurMs = 0;

@@ -297,6 +297,7 @@ async function page(isHub, grant = false, signedIn = false, cloudOrder) {
     putPrefs: async prefs => uploads.push(plain(prefs.homeOrder))
   };
   if (!isHub) {
+    run('assets/js/core/tri-marks.js');
     run('assets/js/core/mcq-format.js');
     run('assets/js/core/shell-timer.js');
     run('assets/js/core/shell-draw.js');

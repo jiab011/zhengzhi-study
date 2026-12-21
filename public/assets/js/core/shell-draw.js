@@ -287,7 +287,7 @@
     if (!anchor || anchor === 'R') return layer.svg.getBoundingClientRect();
     const el = slots[anchor] ? layer.el.querySelector(slots[anchor])
       : [...layer.el.querySelectorAll(option)].find(o => optionKey(o) === anchor);
-    const r = el?.getBoundingClientRect();
+    const r = (el?.closest('[data-tri-row]') || el)?.getBoundingClientRect();
     return r?.width && r.height ? r : null;
   }
 
@@ -436,7 +436,7 @@
     const onImage = box && imageAnchor.test(img.dataset.drawImage) &&
       e.clientX >= box.left && e.clientX <= box.left + box.width &&
       e.clientY >= box.top && e.clientY <= box.top + box.height;
-    const opt = e.target.closest(option);
+    const opt = e.target.closest(option) || e.target.closest('[data-tri-row]')?.querySelector(option);
     const anchor = onImage ? img.dataset.drawImage
       : (opt && optionKey(opt)) || Object.keys(slots).find(k => e.target.closest(slots[k])) || 'R';
     const rect = onImage ? box : anchorRect(layer, anchor);

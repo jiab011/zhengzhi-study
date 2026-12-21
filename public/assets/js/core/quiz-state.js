@@ -23,12 +23,15 @@
 (function (global) {
   'use strict';
 
+  const tri = global.ZZTriMarks;
   var SOFT_LIMIT = Math.round(1.6 * 1024 * 1024);
   var HARD_LIMIT = 2 * 1024 * 1024;
   var MAX_SESSIONS = 20;
   var SYNC_DELAY = 450;      // 停手后多久同步
   var SYNC_MAX_WAIT = 4000;  // 连续作答时最长多久必须同步一次
   var PENDING_SUFFIX = '_pending';
+  // Also used by the wrong book before the full simulation catalogue is loaded.
+  const aliases = Object.freeze({ 'moni.OC02.4': 'moni.JS06.26', 'moni.OC02.17': 'moni.JS04.25', 'moni.QM01.27': 'moni.JS04.25' });
   var MERGED_SUFFIX = '_guest_merged';
 
   function isObj(v) {
@@ -471,6 +474,7 @@
   function emptyState() {
     return {
       v: 1,
+      optMarks: {},
       mcqEdits: Object.create(null),
       expMarks: Object.create(null),
       ans: Object.create(null),
@@ -486,6 +490,12 @@
   function normalizeState(raw) {
     var st = emptyState();
     if (!isObj(raw)) return st;
+    if (tri) {
+      const marks = tri.snapshot(raw, 'cuoti');
+      st.optMarks = marks.optMarks;
+      tri.canonicalize(st.optMarks, aliases);
+      if (Object.keys(marks.stmtFlags).length) st.stmtFlags = marks.stmtFlags;
+    }
     st.mcqEdits = cleanEdits(raw.mcqEdits);
     st.expMarks = cleanExpMarks(raw.expMarks);
     if (raw.marginNotes) st.marginNotes = cleanMargins(raw.marginNotes);
@@ -701,7 +711,7 @@
     var wrong = mergeWrong(A.wrong, B.wrong, m);
     var hl = mergeHl(A.hl, B.hl);
 
-    var mix = Object.keys(A.mix.plan).length ? A.mix : B.mix;
+    var mix = Object.keys(A.mix.plan).length || !Object.keys(B.mix.plan).length ? A.mix : B.mix;
     var mixChanged = JSON.stringify(mix) !== JSON.stringify(A.mix);
 
     var sessMap = Object.create(null);
@@ -735,6 +745,7 @@
       expMarks[id] = combined;
     }
     var merged = normalizeState({
+      optMarks: A.optMarks, stmtFlags: A.stmtFlags,
       expMarks,
       marginNotes: A.marginNotes,
       v: 1,
@@ -746,6 +757,8 @@
       sessions: sessions,
       ui: ui
     });
+    // Never union a stale local snapshot during recovery. Replay pending leaves at hydrate.
+    const guestMarks = m === 'guest' && tri?.mergeGuest(merged, B, 'cuoti');
     const marginsChanged = mergeMargins(merged, B.marginNotes);
     var edited = mergeEdits(merged, B.mcqEdits);
     // A newer guest attempt can win even when the account's custom key wins.
@@ -755,7 +768,7 @@
     });
     return {
       merged: merged,
-      changed: marginsChanged || JSON.stringify(merged.expMarks) !== JSON.stringify(A.expMarks) || edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
+      changed: !!guestMarks || marginsChanged || JSON.stringify(merged.expMarks) !== JSON.stringify(A.expMarks) || edited || ans.changed || wrong.changed || hl.changed || mixChanged || sessChanged || uiChanged
     };
   }
 
@@ -865,6 +878,73 @@
     var firstDirtyAt = 0;
     var seq = 0;
     var destroyed = false;
+    let journal, inFlight, granted = false, fullPending = false;
+    const allowed = qid => granted || !tri?.controlled(qid);
+    function visible(st, allow) {
+      if (!st || !tri || allow) return st;
+      for (const bucket of ['optMarks', 'stmtFlags', 'ans', 'wrong', 'hl', 'drawings', 'mcqEdits', 'expMarks']) {
+        for (const key of Object.keys(st[bucket] || {})) if (tri.controlled(key)) delete st[bucket][key];
+      }
+      for (const field of ['_triPatch', '_triFlight', '_triAfter']) {
+        for (const rows of Object.values(st[field] || {})) for (const key of Object.keys(rows || {})) {
+          if (tri.controlled(key)) delete rows[key];
+        }
+      }
+      return st;
+    }
+    function purge(account = user) {
+      if (!tri || !account) return;
+      granted = false;
+      visible(state, false);
+      // Only touch this identity. A controlled store cannot fall back to a cached paper.
+      for (const bank of ['moni', 'cuoti', 'chongci', 'xingce']) {
+        const key = userKey(bank, account.id);
+        try {
+          if (bank === 'xingce') {
+            storage.removeItem(key);
+            storage.removeItem(key + PENDING_SUFFIX);
+          } else {
+            const raw = storage.getItem(key);
+            if (!raw) continue;
+            const filtered = JSON.stringify(visible(JSON.parse(raw), false));
+            if (filtered !== raw) storage.setItem(key, filtered);
+          }
+        } catch { /* session is already invalid */ }
+      }
+    }
+    function guestCopy() {
+      // A guest has no entitlement to a controlled cache, even after a previous session.
+      const key = guestKey(id);
+      try {
+        if (id === 'xingce') { storage.removeItem(key); return null; }
+        const raw = storage.getItem(key);
+        if (!raw) return null;
+        const clean = visible(JSON.parse(raw), false);
+        const filtered = JSON.stringify(clean);
+        if (filtered !== raw) storage.setItem(key, filtered);
+        return normalizeState(clean);
+      } catch { return null; }
+    }
+    function budget() {
+      // A new mark must never evict an older answer on save, retry or hydration.
+      const overhead = byteLength(JSON.stringify({ optMarks: state.optMarks, stmtFlags: state.stmtFlags }));
+      return enforceBudget(state, { soft: Math.min(HARD_LIMIT, SOFT_LIMIT + overhead) });
+    }
+    function cache() {
+      const disk = journal ? journal.cache(state) : state;
+      if (!fullPending && disk._triPatch) disk._triOnly = true;
+      const json = JSON.stringify(disk);
+      storage.setItem(activeKey(), json);
+      return json;
+    }
+    const marks = {
+      bank: id, getState: () => state, notice, limit: SOFT_LIMIT,
+      enabled: () => !destroyed && (id !== 'xingce' || granted),
+      save() {
+        const result = save(false, true);
+        return !result.localError && !result.overHard;
+      }
+    };
 
     function emit(status) {
       try { onSync(status); } catch (e) { /* UI 回调不应影响状态 */ }
@@ -902,16 +982,20 @@
       }
     }
 
-    function save(skipCloud) {
-      var res = enforceBudget(state);
+    function save(skipCloud, markOnly) {
+      visible(state, granted);
+      const res = markOnly ? { evicted: 0, overHard: byteLength(JSON.stringify(state)) > HARD_LIMIT } : budget();
+      if (markOnly && res.overHard) return res;
       if (res.evicted > 0) {
         notice('学习记录体积接近上限，已自动清理较早的 ' + res.evicted + ' 条作答记录（错题与高亮完整保留）', 4200);
       }
+      if (!skipCloud && !markOnly) fullPending = true;
       try {
-        storage.setItem(activeKey(), res.json);
         if (user && !skipCloud) storage.setItem(activeKey() + PENDING_SUFFIX, '1');
+        res.json = cache();
       } catch (e) {
         res.localError = true;
+        if (markOnly) return res;
         notice('本机存储写入失败（可能是浏览器隐私模式或空间已满），本次进度可能未保存', 4200);
       }
       if (res.overHard) {
@@ -930,9 +1014,10 @@
     function flush(keepalive) {
       if (destroyed) return Promise.resolve(false);
       clearTimer();
+      if (inFlight) return inFlight;
       if (!dirty || !user || !cloudReady || !api || !isOnline()) return Promise.resolve(false);
       var my = seq;
-      var res = enforceBudget(state);
+      var res = fullPending ? budget() : { overHard: false };
       if (res.overHard) {
         dirty = true;
         emit('err');
@@ -941,24 +1026,44 @@
       }
       dirty = false;
       emit('syncing');
-      return api.putModuleState(id, state, !!keepalive).then(function (r) {
+      const full = fullPending;
+      const packet = journal?.send(state, !full);
+      if (packet && tri.size({ ...packet.extra, state: packet.body }) > HARD_LIMIT) {
+        dirty = true;
+        emit('err');
+        notice('待同步记录超出容量限制，请精简后重试');
+        return Promise.resolve(false);
+      }
+      try { cache(); } catch { /* previous pending snapshot remains */ }
+      fullPending = false;
+      inFlight = api.putModuleState(id, packet?.body || state, !!keepalive, packet?.extra).then(function (r) {
         if (my !== seq || destroyed) return false;
         if (r && r.ok) {
+          journal?.ack();
+          try { cache(); } catch { notice('本机缓存更新失败，请刷新核对云端进度'); }
           if (!dirty) {
             try { storage.removeItem(activeKey() + PENDING_SUFFIX); } catch (e) { /* ignore */ }
           }
           emit('ok');
           return true;
         }
+        notice('进度仅保存于本机，云端同步失败，请刷新核对');
         dirty = true;
         emit('err');
         return false;
       }, function () {
         if (my !== seq || destroyed) return false;
+        notice('进度仅保存于本机，云端同步失败，请联网后重试');
         dirty = true;
         emit('err');
         return false;
+      }).then(ok => {
+        if (my !== seq || destroyed) return false;
+        if (!ok && full) fullPending = true;
+        inFlight = null;
+        return ok && dirty ? flush(keepalive) : ok;
       });
+      return inFlight;
     }
 
     /**
@@ -967,27 +1072,35 @@
      * 登出：只读游客记录。
      */
     function hydrate(nextUser) {
+      if (user && user.id !== nextUser?.id) purge();
+      fullPending = false;
+      journal = inFlight = null;
       var my = ++seq;
       user = nextUser && nextUser.id != null ? nextUser : null;
+      granted = !!user && o.hasAccess?.() === true;
+      if (!granted) purge();
       cloudReady = false;
       dirty = false;
       clearTimer();
 
       if (!user) {
-        state = loadLocal(guestKey(id)) || emptyState();
+        state = guestCopy() || emptyState();
         emit('local');
         return Promise.resolve(state);
       }
 
       var key = userKey(id, user.id);
-      var guest = loadLocal(guestKey(id));
+      if (id === 'xingce' && tri && !granted) return Promise.resolve(state = emptyState());
+      var guest = guestCopy();
       var guestSig = guest ? signature(JSON.stringify(guest)) : '';
       try {
         // 云端读取失败时，游客记录已并入本机账号副本但游客副本仍保留；记下并入的是哪一份，
         // 下次登录不再把同一份重复合并（否则错题次数会被重复累加）
         if (guest && storage.getItem(key + MERGED_SUFFIX) === guestSig) guest = null;
       } catch (e) { /* ignore */ }
-      var localUser = loadLocal(key);
+      let localDraft;
+      try { localDraft = JSON.parse(storage.getItem(key)); } catch {}
+      var localUser = visible(loadLocal(key), granted);
       var req = api && isOnline()
         ? Promise.resolve(api.getModuleState(id)).catch(function () { return null; })
         : Promise.resolve(null);
@@ -995,34 +1108,47 @@
       return req.then(function (res) {
         if (my !== seq || destroyed) return state;
         var server = res && res.ok && res.data && isObj(res.data.state) ? res.data.state : null;
+        if (!server && granted) {
+          purge();
+          if (id === 'xingce') throw Error('无法核实访问权限，请重新登录');
+        }
+        visible(server, granted);
+        visible(localUser, granted);
+        visible(localDraft, granted);
         var base = server || localUser;
         var changed = false;
 
         if (server && localUser) {
           var pending = null;
           try { pending = storage.getItem(key + PENDING_SUFFIX); } catch (e) { /* ignore */ }
-          if (pending) {
+          if (pending && !localDraft?._triOnly) {
             var rec = mergeStates(server, localUser, 'recover');
             base = rec.merged;
             changed = rec.changed;
           }
         }
 
+        base = normalizeState(base);
+        journal = tri?.journal(id, user.id, base, localDraft, !!server, allowed);
+        if (journal?.conflict) notice('另一页已更改同一标记，已保留云端版本');
         var m = mergeStates(base, guest, 'guest');
-        changed = changed || m.changed;
+        const onlyMarks = !!journal?.changed && !changed && !m.changed;
+        changed = changed || m.changed || onlyMarks;
         cloudReady = !!server;
         state = m.merged;
         if (localUser && Object.keys(localUser.ui).length) state.ui = localUser.ui;
 
-        var saved = save(!changed); // 有合并改动 → 立即同步上云；无改动 → 只落本地，不发多余的 PUT
+        var saved = save(!changed, onlyMarks); // 有合并改动 → 立即同步上云；无改动 → 只落本地，不发多余的 PUT
         try {
           if (cloudReady && saved && saved.json) {
             // 游客记录已完整并入账号并落盘 → 清掉游客副本，避免下次登录重复合并
             if (storage.getItem(key) === saved.json && !saved.overHard) {
               const rest = guest && unmergedMargins(state, guest);
-              if (rest?.length) {
-                storage.setItem(guestKey(id), JSON.stringify({ marginNotes: rest }));
-                notice('页边笔记已达上限，未合并的笔记已保留在游客记录中');
+              const remaining = guest && tri?.remainder(state, guest, id);
+              const marksLeft = remaining && Object.values(remaining).some(map => Object.keys(map).length);
+              if (rest?.length || marksLeft) {
+                storage.setItem(guestKey(id), JSON.stringify({ ...remaining, marginNotes: rest }));
+                notice('未合并的笔记或标记已保留在游客记录中');
               } else storage.removeItem(guestKey(id));
             }
           } else if (!cloudReady && guest) {
@@ -1054,6 +1180,7 @@
       return state;
     }
 
+    function retry() { if (user && cloudReady && dirty) flush(false); }
     function onPageHide() {
       flush(true);
     }
@@ -1063,6 +1190,7 @@
     }
 
     if (global.addEventListener) {
+      global.addEventListener('online', retry);
       global.addEventListener('pagehide', onPageHide);
       if (global.document && global.document.addEventListener) global.document.addEventListener('visibilitychange', onVisibility);
     }
@@ -1071,13 +1199,17 @@
       destroyed = true;
       seq++;
       clearTimer();
+      journal = null;
+      state = emptyState();
       if (global.removeEventListener) {
+        global.removeEventListener('online', retry);
         global.removeEventListener('pagehide', onPageHide);
         if (global.document && global.document.removeEventListener) global.document.removeEventListener('visibilitychange', onVisibility);
       }
     }
 
     return {
+      marks, purge,
       moduleId: id,
       get: function () { return state; },
       getUser: function () { return user; },
@@ -1094,6 +1226,7 @@
   }
 
   global.ZZQuizState = {
+    aliases,
     optionKeys, multiple, normAnswer, cleanEdit, cleanEdits, effective, commitEdit, mergeEdits, regrade,
     cleanMargins, mergeMargins, unmergedMargins, MAX_MARGIN_NOTES,
     SOFT_LIMIT: SOFT_LIMIT,

@@ -656,6 +656,7 @@ async function quizAccess(admin, member) {
   await exercise('xingce', member.id);
   // The same source ID may be stored directly or inside a material, review or drawing key.
   const hidden = {
+    optMarks: { 'xc-l-016': { A: '?', C: 'v' } },
     mcqEdits: { 'xc-l-001': { answer: 'D', explanation: '不可见' } },
     expMarks: { 'xc-l-001': [{ kind: 'note', note: '授权前不可见' }] },
     hl: {
@@ -667,6 +668,7 @@ async function quizAccess(admin, member) {
     drawings: { 'moni:xingce:practice:q:xc-l-001': [{ v: 2, anchor: 'B', pts: [[0.1, 10]] }] }
   };
   const visible = {
+    optMarks: {},
     mcqEdits: { 'moni.BS01.25': { answer: 'B' } },
     expMarks: { 'moni.BS01.25': [{ kind: 'hl', c: 2, start: 0, end: 1, q: '甲' }] },
     hl: { 'moni.BS01.25': { exp: [[0, 1]] } }, ans: {}, wrong: {}, drawings: {}
@@ -692,10 +694,13 @@ async function quizAccess(admin, member) {
       forged[field][Object.keys(rows)[0]] = { answer: 'A' };
       forged[field]['xc-w-002'] = { answer: 'B' };
     }
+    forged.optMarks['xc-l-016'] = { A: 'x' };
+    forged.pkMarks = { 'gj-mk-pk01': '?' };
     await api(url, 'PUT', { state: forged });
     assert.deepEqual((await api(url)).state, edited);
     // A subsequent partial or old-client save must not drop the invisible fields either.
     await api(url, 'PUT', { state: { ...edited, drawings: [], wrong: undefined } });
+    await api(url, 'PUT', { state: edited, triPatch: { optMarks: { 'xc-l-016': { A: ['?', null] } } } });
     assert.deepEqual((await api(url)).state, edited);
   }
   cookie = admin;
@@ -703,9 +708,9 @@ async function quizAccess(admin, member) {
   cookie = regular;
   for (const url of urls) {
     assert.deepEqual((await api(url)).state, withHidden(edited));
-    await api(url, 'PUT', { state: previous.get(url) });
+    await api(url, 'PUT', { state: previous.get(url), triPatch: { optMarks: { 'xc-l-016': { A: ['?', null], C: ['v', null] } } } });
   }
-  console.log('[PASS] Four controlled explanation shards and six private state maps across revoke, edit and regrant');
+  console.log('[PASS] Four controlled explanation shards and seven private state maps across revoke, edit and regrant');
   cookie = admin;
   await api(endpoint, 'PUT', { modules: [] });
   cookie = regular;
@@ -971,6 +976,8 @@ async function fixtures(tmp) {
   const migration = 'public/assets/js/core/gongji-v2-migrate.js';
   fs.mkdirSync(path.dirname(path.join(tmp,migration)),{recursive:true});
   fs.copyFileSync(path.join(root,migration),path.join(tmp,migration));
+  const marks = 'public/assets/js/core/tri-marks.js';
+  fs.copyFileSync(path.join(root, marks), path.join(tmp, marks));
   const dir = path.join(tmp, 'public/modules');
   for (const [id, order] of [['alpha', 20], ['beta', 5], ['disabled', 1]]) {
     const folder = path.join(dir, id);

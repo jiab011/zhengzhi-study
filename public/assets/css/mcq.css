@@ -51,7 +51,7 @@
   outline: 2px solid var(--blue);
   outline-offset: 2px;
 }
-:is(.gj-mcq-opt, .mcq-opt, .qz-opt):not(.is-locked, .is-selected, .opt-eliminated):hover {
+:is(.gj-mcq-opt, .mcq-opt, .qz-opt):not(.is-locked, .is-selected):hover {
   border-color: var(--blue);
   background: var(--blue-soft);
 }
